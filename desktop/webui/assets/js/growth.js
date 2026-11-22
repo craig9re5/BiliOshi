@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"af11901b8b61fd19941ab045f58eb4ecb3941db3b47caa668ef9fb78e5562c55","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"bcf2af071c8affb87d3460a81f4a92427685902ff2cc9b1c72a47b8db1becf74"} */
+/* BiliOshi JSX {"code_sha256":"9d21f58f81a7d5b316834ad6dc5f54d825922b2ea2f9402e534a00c4f618b1e3","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"8eb5b15069a239fc9bb5b521000382a946c360cdb5cde5a97e7c751dede6cdf4"} */
 (function () {
 "use strict";
 /* Growth page: daily fan-medal intimacy per room, from Api.growth.
@@ -81,6 +81,7 @@ function GrowthPage({
   const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [selectedRoom, setSelectedRoom] = useState(null);
+  const [selectedDay, setSelectedDay] = useState(null);
   const [onlyGained, setOnlyGained] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const request = useRef(0);
@@ -96,6 +97,7 @@ function GrowthPage({
     setData(null);
     setError("");
     setSelectedRoom(null);
+    setSelectedDay(null);
     setOnlyGained(false);
     const load = async silent => {
       try {
@@ -161,30 +163,43 @@ function GrowthPage({
   const foundToday = days.indexOf(data.today);
   const todayIndex = foundToday >= 0 ? foundToday : Math.max(0, days.length - 1);
   const today = days[todayIndex] || "";
-  const todayHasRecords = rooms.some(room => cellAt(room, todayIndex).recorded);
+  const foundSelectedDay = selectedDay ? days.indexOf(selectedDay) : -1;
+  const activeDayIndex = foundSelectedDay >= 0 ? foundSelectedDay : todayIndex;
+  const activeDay = days[activeDayIndex] || today;
+  const isViewingToday = activeDayIndex === todayIndex;
+  const activeParts = dayParts(activeDay);
+  const selectDay = (day, index) => {
+    if (index === todayIndex || selectedDay === day) {
+      setSelectedDay(null);
+      setAnnouncement("已切换回今天。");
+      return;
+    }
+    const parts = dayParts(day);
+    setSelectedDay(day);
+    setAnnouncement(`已切换查看 ${parts.md} ${parts.week}。`);
+  };
+  const activeDayHasRecords = rooms.some(room => cellAt(room, activeDayIndex).recorded);
   const recordedDays = days.reduce((count, _day, index) => count + (rooms.some(room => cellAt(room, index).recorded) ? 1 : 0), 0);
   const dayValue = index => rooms.reduce((total, room) => {
     const cell = cellAt(room, index);
     return cell.recorded ? total + cell.value : total;
   }, 0);
-  const todayTotal = dayValue(todayIndex);
+  const activeDayTotal = dayValue(activeDayIndex);
   const grandTotal = rooms.reduce((total, room) => total + (Number.isFinite(room.recorded_total) ? room.recorded_total : 0), 0);
   const average = recordedDays ? Math.round(grandTotal / recordedDays) : 0;
-  let lastSample = 0;
-  let todayLast = 0;
+  let activeDayLast = 0;
   for (const room of rooms) {
-    room.cells.forEach((cell, index) => {
-      if (!cell.recorded || !Number.isFinite(cell.last_at)) return;
-      lastSample = Math.max(lastSample, cell.last_at);
-      if (index === todayIndex) todayLast = Math.max(todayLast, cell.last_at);
-    });
+    const cell = cellAt(room, activeDayIndex);
+    if (cell.recorded && Number.isFinite(cell.last_at)) {
+      activeDayLast = Math.max(activeDayLast, cell.last_at);
+    }
   }
   const followedRooms = rooms.filter(room => room.tracked);
   const activeRooms = followedRooms.filter(room => (room.recorded_total || 0) > 0 || (cellAt(room, todayIndex).value || 0) > 0);
   const visibleRooms = onlyGained ? activeRooms : followedRooms;
   const compareRooms = (left, right) => {
-    const a = cellAt(left, todayIndex);
-    const b = cellAt(right, todayIndex);
+    const a = cellAt(left, activeDayIndex);
+    const b = cellAt(right, activeDayIndex);
     if (a.recorded !== b.recorded) return a.recorded ? -1 : 1;
     if (a.recorded && b.recorded && b.value !== a.value) return b.value - a.value;
     const totalDiff = (right.recorded_total || 0) - (left.recorded_total || 0);
@@ -242,19 +257,22 @@ function GrowthPage({
       run: onOpenMonitor
     };
   }
-  const todaySub = todayHasRecords ? `${data.running ? "截至" : "上次记录"} ${chinaClock(todayLast, false)}` : data.running ? "等待首次同步" : "尚未同步";
+  const activeDaySub = activeDayHasRecords ? isViewingToday ? `${data.running ? "截至" : "上次记录"} ${chinaClock(activeDayLast, false)}` : activeDayLast ? `截至 ${chinaClock(activeDayLast, false)}` : "当日已记录" : isViewingToday ? data.running ? "等待首次同步" : "尚未同步" : "当日暂无记录";
+  const activeDayHeading = isViewingToday ? "今日" : `${activeParts.md} ${activeParts.week}`;
   const roomRow = room => {
     const todayCell = cellAt(room, todayIndex);
+    const dayCell = cellAt(room, activeDayIndex);
     const name = room.name || `直播间 ${room.room}`;
     const isSelected = selectedRoom === room.room;
     const image = images?.[room.uid];
-    const todayMissing = !todayCell.recorded;
-    const todayLabel = todayMissing ? room.tracked ? "尚未同步" : "未记录" : `${todayCell.value > 0 ? "+" : ""}${numberText(todayCell.value)}`;
-    const todayClass = `growth-room-today${todayMissing ? " missing" : todayCell.value === 0 ? " zero" : ""}`;
+    const dayMissing = !dayCell.recorded;
+    const dayLabel = dayMissing ? isViewingToday && room.tracked ? "尚未同步" : "未记录" : `${dayCell.value > 0 ? "+" : ""}${numberText(dayCell.value)}`;
+    const dayClass = `growth-room-today${dayMissing ? " missing" : dayCell.value === 0 ? " zero" : ""}`;
     const totalGain = room.recorded_total || 0;
     const hasDays = Boolean(room.recorded_days);
     const totalLabel = hasDays ? totalGain > 0 ? `+${numberText(totalGain)}` : "0" : "无记录";
     const totalClass = `growth-room-total${!hasDays ? " missing" : totalGain === 0 ? " zero" : ""}`;
+    const todayMissing = !todayCell.recorded;
     const statusTag = !hasDays && todayMissing ? "尚无同步记录" : hasDays && totalGain === 0 && (todayMissing || todayCell.value === 0) ? "近7日无增量" : "";
     const medalTag = room.medal_name ? `${room.medal_name}${room.level ? ` Lv.${room.level}` : ""}` : "";
     const subTag = [medalTag, statusTag].filter(Boolean).join(" · ");
@@ -287,18 +305,19 @@ function GrowthPage({
     }, room.cells.map((cell, index) => {
       const missing = !cell.recorded;
       const zero = !missing && cell.value === 0;
+      const isActiveBar = index === activeDayIndex;
       const height = missing ? 0 : Math.max(zero ? 0 : 2, Math.round(cell.value / maxMini * 100));
       return /*#__PURE__*/React.createElement("i", {
         key: cell.day || index,
-        className: `${missing ? "missing" : zero ? "zero" : ""}${index === todayIndex && !missing && !zero ? " today" : ""}`,
+        className: `${missing ? "missing" : zero ? "zero" : ""}${isActiveBar && !missing && !zero ? " active-day" : ""}${isActiveBar && missing ? " active-missing" : ""}`,
         style: missing ? undefined : {
           height: `${height}%`
         },
         title: `${dayParts(cell.day).md} ${missing ? index === todayIndex && room.tracked ? "尚未同步" : "未记录" : `· +${numberText(cell.value)}`}`
       });
     })), /*#__PURE__*/React.createElement("span", {
-      className: todayClass
-    }, todayLabel), /*#__PURE__*/React.createElement("span", {
+      className: dayClass
+    }, dayLabel), /*#__PURE__*/React.createElement("span", {
       className: totalClass
     }, totalLabel));
   };
@@ -333,18 +352,19 @@ function GrowthPage({
   }, /*#__PURE__*/React.createElement("div", {
     className: "growth-kpis"
   }, selected ? (() => {
-    const selToday = cellAt(selected, todayIndex);
+    const selDay = cellAt(selected, activeDayIndex);
+    const selDaySub = selDay.recorded ? isViewingToday ? activeDaySub : Number.isFinite(selDay.last_at) ? `截至 ${chinaClock(selDay.last_at, false)}` : activeDaySub : isViewingToday ? "今日尚未同步" : "当日未记录";
     const selHasDays = Boolean(selected.recorded_days);
     const selTotal = selected.recorded_total || 0;
     return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
       className: "growth-kpi"
     }, /*#__PURE__*/React.createElement("span", {
       className: "growth-kpi-label"
-    }, "\u4ECA\u65E5\u4EB2\u5BC6\u5EA6"), /*#__PURE__*/React.createElement("strong", {
+    }, activeDayHeading, "\u4EB2\u5BC6\u5EA6"), /*#__PURE__*/React.createElement("strong", {
       className: "growth-kpi-value tnum"
-    }, !selToday.recorded ? "—" : `${selToday.value > 0 ? "+" : ""}${numberText(selToday.value)}`), /*#__PURE__*/React.createElement("span", {
+    }, !selDay.recorded ? "—" : `${selDay.value > 0 ? "+" : ""}${numberText(selDay.value)}`), /*#__PURE__*/React.createElement("span", {
       className: "growth-kpi-sub"
-    }, selToday.recorded ? todaySub : "今日尚未同步")), /*#__PURE__*/React.createElement("div", {
+    }, selDaySub)), /*#__PURE__*/React.createElement("div", {
       className: "growth-kpi"
     }, /*#__PURE__*/React.createElement("span", {
       className: "growth-kpi-label"
@@ -365,11 +385,11 @@ function GrowthPage({
     className: "growth-kpi"
   }, /*#__PURE__*/React.createElement("span", {
     className: "growth-kpi-label"
-  }, "\u4ECA\u65E5\u83B7\u5F97"), /*#__PURE__*/React.createElement("strong", {
+  }, activeDayHeading, "\u83B7\u5F97"), /*#__PURE__*/React.createElement("strong", {
     className: "growth-kpi-value accent tnum"
-  }, todayHasRecords ? `${todayTotal > 0 ? "+" : ""}${numberText(todayTotal)}` : "—"), /*#__PURE__*/React.createElement("span", {
+  }, activeDayHasRecords ? `${activeDayTotal > 0 ? "+" : ""}${numberText(activeDayTotal)}` : "—"), /*#__PURE__*/React.createElement("span", {
     className: "growth-kpi-sub"
-  }, todaySub)), /*#__PURE__*/React.createElement("div", {
+  }, activeDaySub)), /*#__PURE__*/React.createElement("div", {
     className: "growth-kpi"
   }, /*#__PURE__*/React.createElement("span", {
     className: "growth-kpi-label"
@@ -389,49 +409,61 @@ function GrowthPage({
     className: "growth-panel-head"
   }, /*#__PURE__*/React.createElement("div", {
     className: "growth-panel-title",
-    title: selected ? "该直播间每日观测峰值；未记录不补 0" : "柱高为当日有记录直播间的合计；未记录不补 0"
-  }, chartTitle), selected ? /*#__PURE__*/React.createElement("div", {
+    title: selected ? "该直播间每日观测峰值；点击任意日期柱条可切换当天明细" : "柱高为当日有记录直播间的合计；点击任意日期柱条可查看当天明细"
+  }, chartTitle), selected || !isViewingToday ? /*#__PURE__*/React.createElement("div", {
     className: "growth-panel-note"
-  }, /*#__PURE__*/React.createElement("button", {
+  }, !isViewingToday && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "growth-link",
+    onClick: () => setSelectedDay(null)
+  }, "\u56DE\u5230\u4ECA\u5929"), selected && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "growth-link",
     onClick: () => setSelectedRoom(null)
   }, "\u67E5\u770B\u5168\u90E8")) : null), /*#__PURE__*/React.createElement("div", {
     className: "growth-chart",
-    role: "img",
+    role: "group",
     "aria-label": chartLabel
   }, days.map((day, index) => {
     const value = chartValues[index];
     const missing = !Number.isFinite(value);
     const zero = !missing && value === 0;
     const isToday = index === todayIndex;
+    const isSelectedDay = index === activeDayIndex;
     const height = missing ? 0 : Math.max(zero ? 0 : 2, Math.round(value / maxChart * 100));
     const coverage = data.coverage?.[day] || {};
+    const parts = dayParts(day);
     const coverageText = !selected && coverage.rooms_recorded > 0 && coverage.rooms_recorded < coverage.rooms_recordable ? ` · ${coverage.rooms_recorded}/${coverage.rooms_recordable}` : "";
-    const tip = missing ? `${dayParts(day).md}` : selected ? `${dayParts(day).md} · +${numberText(value)}` : `${dayParts(day).md} · 合计 ${numberText(value)} · 当前 ${coverage.rooms_recorded}/${coverage.rooms_recordable} 间有记录`;
-    return /*#__PURE__*/React.createElement("div", {
-      className: "growth-chart-col",
+    const tip = missing ? `${parts.md} ${isToday ? "今天" : parts.week} · 暂无记录 · 点击查看当天` : selected ? `${parts.md} ${isToday ? "今天" : parts.week} · +${numberText(value)}` : `${parts.md} ${isToday ? "今天" : parts.week} · 合计 ${numberText(value)} · ${coverage.rooms_recorded}/${coverage.rooms_recordable} 间有记录`;
+    const dayAriaLabel = isToday ? `今天${missing ? "，暂无记录" : `，${numberText(value)}`}` : `${parts.md} ${parts.week}${missing ? "，暂无记录" : `，${numberText(value)}`}`;
+    return /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: `growth-chart-col${isSelectedDay ? " selected" : ""}${isToday ? " is-today" : ""}`,
       key: day,
-      title: tip
-    }, /*#__PURE__*/React.createElement("div", {
-      className: `growth-chart-value${missing ? " missing" : isToday ? " strong" : ""}`
-    }, missing ? "" : shortNumber(value)), /*#__PURE__*/React.createElement("div", {
+      "data-day": day,
+      "aria-pressed": isSelectedDay,
+      "aria-label": dayAriaLabel,
+      title: tip,
+      onClick: () => selectDay(day, index)
+    }, /*#__PURE__*/React.createElement("span", {
+      className: `growth-chart-value${missing ? " missing" : isSelectedDay ? " strong" : ""}`
+    }, missing ? "" : shortNumber(value)), /*#__PURE__*/React.createElement("span", {
       className: "growth-chart-area"
-    }, missing ? /*#__PURE__*/React.createElement("div", {
-      className: "growth-chart-missing",
+    }, missing ? /*#__PURE__*/React.createElement("span", {
+      className: `growth-chart-missing${isSelectedDay ? " active" : ""}`,
       "aria-hidden": "true"
-    }) : /*#__PURE__*/React.createElement("div", {
-      className: `growth-chart-bar${zero ? " zero" : ""}${isToday ? " today" : ""}`,
+    }) : /*#__PURE__*/React.createElement("span", {
+      className: `growth-chart-bar${zero ? " zero" : ""}${isSelectedDay ? " active" : isToday ? " today-muted" : ""}`,
       style: {
         height: `${height}%`
       }
-    })), /*#__PURE__*/React.createElement("div", {
+    })), /*#__PURE__*/React.createElement("span", {
       className: "growth-chart-day"
-    }, isToday ? /*#__PURE__*/React.createElement("strong", null, "\u4ECA\u5929") : dayParts(day).md, /*#__PURE__*/React.createElement("span", {
+    }, isToday || isSelectedDay ? /*#__PURE__*/React.createElement("strong", null, isToday ? "今天" : parts.md) : parts.md, /*#__PURE__*/React.createElement("span", {
       className: "cover"
     }, isToday ? missing ? "" : data.running ? /*#__PURE__*/React.createElement("span", {
       className: "ongoing"
-    }, "\u8FDB\u884C\u4E2D") : "未挂机" : dayParts(day).week, coverageText)));
+    }, "\u8FDB\u884C\u4E2D") : "未挂机" : parts.week, coverageText)));
   }))), /*#__PURE__*/React.createElement("section", {
     className: "growth-rooms card"
   }, /*#__PURE__*/React.createElement("div", {
@@ -454,7 +486,7 @@ function GrowthPage({
     onClick: () => setOnlyGained(true)
   }, "\u6709\u589E\u957F ", activeRooms.length))), /*#__PURE__*/React.createElement("div", {
     className: "growth-cols"
-  }, /*#__PURE__*/React.createElement("span", null, "\u76F4\u64AD\u95F4"), /*#__PURE__*/React.createElement("span", null, "\u8FD1 7 \u65E5"), /*#__PURE__*/React.createElement("span", null, "\u4ECA\u65E5"), /*#__PURE__*/React.createElement("span", null, "\u5408\u8BA1")), rowNodes.length ? rowNodes : /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("span", null, "\u76F4\u64AD\u95F4"), /*#__PURE__*/React.createElement("span", null, "\u8FD1 7 \u65E5"), /*#__PURE__*/React.createElement("span", null, isViewingToday ? "今日" : activeParts.md), /*#__PURE__*/React.createElement("span", null, "\u5408\u8BA1")), rowNodes.length ? rowNodes : /*#__PURE__*/React.createElement("div", {
     className: "growth-filter-empty"
   }, /*#__PURE__*/React.createElement("span", null, "\u8FD1 7 \u65E5\u6682\u65E0\u4EB2\u5BC6\u5EA6\u589E\u957F\u8BB0\u5F55"), /*#__PURE__*/React.createElement("button", {
     type: "button",

@@ -420,7 +420,8 @@ button:disabled { cursor: default; }
   .account-tab.active,
   .theme-option[aria-pressed="true"],
   .growth-filter-btn[aria-pressed="true"],
-  .growth-row[aria-pressed="true"] {
+  .growth-row[aria-pressed="true"],
+  .growth-chart-col[aria-pressed="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
@@ -2379,25 +2380,42 @@ button:disabled { cursor: default; }
   padding: 11px 16px 0;
 }
 .growth-panel-title { font-size: 12px; font-weight: 600; }
-.growth-panel-note { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.growth-panel-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
 .growth-link {
   border: 0;
   background: transparent;
   color: var(--accent);
   font-size: 12px;
   padding: 0;
-  cursor: default;
+  cursor: pointer;
 }
 .growth-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 
-.growth-chart { display: flex; align-items: flex-end; padding: 10px 16px 0; }
+.growth-chart { display: flex; align-items: flex-end; padding: 8px 16px 6px; }
 .growth-chart-col {
   flex: 1;
   min-width: 0;
+  min-height: 44px;
+  padding: 4px 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
+  cursor: pointer;
+  transition: background 120ms var(--ease);
 }
+.growth-chart-col:hover { background: var(--wash-soft); }
+.growth-chart-col[aria-pressed="true"]:not(.is-today) { background: var(--row-selected); }
+.growth-chart-col:focus-visible { outline-offset: -2px; }
 .growth-chart-value {
   height: 15px;
   font-size: 11px;
@@ -2424,10 +2442,18 @@ button:disabled { cursor: default; }
   background: var(--bar-tint);
   transition: height 320ms var(--ease), background 140ms var(--ease);
 }
-.growth-chart-bar.today { background: var(--accent); }
+.growth-chart-bar.today,
+.growth-chart-bar.active { background: var(--accent); }
+.growth-chart-bar.today-muted {
+  background: var(--bar-tint);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
 .growth-chart-bar.zero { height: 2px !important; border-radius: 2px; background: var(--line-strong); }
+.growth-chart-bar.zero.active { background: var(--accent); }
 .growth-chart-col:hover .growth-chart-bar { background: var(--bar-tint-hover); }
-.growth-chart-col:hover .growth-chart-bar.today { background: var(--accent-ink); }
+.growth-chart-col:hover .growth-chart-bar.today,
+.growth-chart-col:hover .growth-chart-bar.active { background: var(--accent-ink); }
+.growth-chart-col:hover .growth-chart-bar.zero { background: var(--ink-3); }
 .growth-chart-missing {
   width: 32px;
   max-width: 40%;
@@ -2435,6 +2461,10 @@ button:disabled { cursor: default; }
   border: 1px dashed var(--line-strong);
   border-bottom: 0;
   border-radius: 3px 3px 0 0;
+}
+.growth-chart-missing.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .growth-chart-day {
   display: flex;
@@ -2446,6 +2476,7 @@ button:disabled { cursor: default; }
   line-height: 1.4;
 }
 .growth-chart-day strong { color: var(--ink); font-weight: 600; }
+.growth-chart-col.selected:not(.is-today) .growth-chart-day strong { color: var(--accent); }
 .growth-chart-day .cover { font-size: 10px; color: var(--ink-3); }
 .growth-chart-day .ongoing { color: var(--accent); font-weight: 600; }
 
@@ -2596,14 +2627,19 @@ button:disabled { cursor: default; }
   background: var(--bar-tint);
   min-height: 1px;
 }
-.growth-mini i.today { background: var(--accent); }
+.growth-mini i.today,
+.growth-mini i.active-day { background: var(--accent); }
 .growth-mini i.zero { height: 1.5px !important; background: var(--line-strong); }
+.growth-mini i.zero.active-day { background: var(--accent); }
 .growth-mini i.missing {
   height: 5px;
   border: 1px dashed var(--line-strong);
   border-bottom: 0;
   border-radius: 2px 2px 0 0;
   background: transparent;
+}
+.growth-mini i.missing.active-missing {
+  border-color: var(--accent);
 }
 .growth-room-today {
   text-align: right;

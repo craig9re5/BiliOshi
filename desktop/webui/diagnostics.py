@@ -341,6 +341,18 @@ class _DiagnosticSession:
         self.check("growth lists all followed rooms", self.host._window.evaluate_js(
             "document.querySelector('.growth-rooms-summary')?.textContent.includes('当前关注 2 位')"
         ))
+        self.click(".growth-chart-col:nth-child(6)")
+        self.wait("document.querySelector('.growth-chart-col:nth-child(6)')?.getAttribute('aria-pressed') === 'true'")
+        self.check(
+            "growth switches day on bar click",
+            self.host._window.evaluate_js(
+                "document.querySelector('.growth-cols span:nth-child(3)')?.textContent !== '今日'"
+                " && document.querySelector('.growth-kpi-label')?.textContent !== '今日获得'"
+                " && Boolean(document.querySelector('.growth-panel-note .growth-link'))"
+            ),
+        )
+        self.click(".growth-panel-note .growth-link")
+        self.wait("document.querySelector('.growth-cols span:nth-child(3)')?.textContent === '今日'")
 
         self.click('button[aria-label="直播总览"]')
         self.wait("document.querySelector('.chrome-title')?.textContent === '直播总览'")

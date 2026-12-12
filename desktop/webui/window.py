@@ -47,6 +47,7 @@ class WebHost:
 
     def __init__(self, engine, *, show=True):
         from .api import Api
+        from desktop.mobile_sync import MobileSnapshotSyncer
         from desktop.updater import DesktopUpdater
 
         # The host owns the install root; an Engine may still be passed directly
@@ -76,7 +77,12 @@ class WebHost:
             request_exit=lambda: self.quit(explicit=False),
             on_change=self.push_now,
         )
-        self._api = Api(engine, self, updater=self._updater)
+        self._mobile_sync = MobileSnapshotSyncer(
+            self._host_root,
+            engine,
+            on_change=self.push_now,
+        )
+        self._api = Api(engine, self, updater=self._updater, mobile_sync=self._mobile_sync)
         self._control = ThreadPoolExecutor(max_workers=1, thread_name_prefix="web-control")
         self._pending_controls = set()
         self._pump_thread = None
@@ -119,6 +125,7 @@ class WebHost:
             elif self._host is not None:
                 self._host.start()
             self._updater.start()
+            self._mobile_sync.start()
             self._pump_thread = threading.Thread(target=self._pump, name="web-push", daemon=True)
             self._pump_thread.start()
             if login:
@@ -404,6 +411,7 @@ class WebHost:
 
     def _shutdown(self):
         try:
+            self._mobile_sync.close()
             self._updater.close()
             # Stop Engine/Job before waiting for potentially long manual IO.
             # The bridge already cancelled QR generations and rejects new work.

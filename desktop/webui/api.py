@@ -40,6 +40,7 @@ _EXCEPTION_NAME = re.compile(r"[（(][\w.]*?(?:Error|Exception)[）)]|[：:]\s*[
 _SECRET_FIELDS = {
     "sessdata", "bili_jct", "cookie", "cookies", "set-cookie", "authorization",
     "qrcode_key", "qr_login_context", "live_like_cookie", "pushplus_token",
+    "mobile_sync_token", "write_token", "read_token",
     "access_token", "refresh_token", "secret_key",
 }
 _SETTING_FLAGS = (
@@ -62,6 +63,8 @@ _PENDING_MESSAGES = {
     "export_diagnostic": "正在导出脱敏诊断包",
     "check_update": "正在检查版本更新",
     "apply_update": "正在重启并安装更新",
+    "save_mobile_sync": "正在保存手机只读同步设置",
+    "sync_mobile_now": "正在同步手机只读快照",
 }
 # These operations always touch the active Engine. A view of another account
 # must stay read-only rather than silently mutating the running account.
@@ -117,13 +120,14 @@ def _qr_data_uri(url):
 class Api:
     """Exposed as window.pywebview.api; public members are endpoints only."""
 
-    def __init__(self, engine, ui, *, updater=None):
+    def __init__(self, engine, ui, *, updater=None, mobile_sync=None):
         self._host = engine if hasattr(engine, "active_engine") and hasattr(engine, "store") else None
         self._host_root = Path(engine.root)
         self._store = self._host.store if self._host is not None else None
         self._engine = self._host.active_engine() if self._host is not None else engine
         self._ui = ui
         self._updater = updater
+        self._mobile_sync = mobile_sync
         self._root = Path(self._engine.root) if self._engine is not None else self._host_root
         self._mutations = threading.RLock()
         self._control_mutations = threading.RLock()
@@ -236,6 +240,30 @@ class Api:
             "waiting_reason": "",
         }
 
+    def _mobile_sync_snapshot(self):
+        if self._mobile_sync is not None:
+            try:
+                return self._mobile_sync.status()
+            except Exception:
+                logging.exception("Mobile sync snapshot failed")
+        from desktop.mobile_sync import load_mobile_sync_public_settings
+
+        try:
+            cfg = load_mobile_sync_public_settings(self._host_root)
+        except Exception:
+            logging.exception("Mobile sync settings read failed")
+            cfg = {"enabled": False, "endpoint": "", "interval_seconds": 180, "anonymous": False, "has_token": False}
+        return {
+            **cfg,
+            "syncing": False,
+            "last_sync_at": 0.0,
+            "last_attempt_at": 0.0,
+            "last_result": "",
+            "last_error": "",
+            "consecutive_failures": 0,
+            "next_sync_at": 0.0,
+        }
+
     # Snapshot construction never waits for the Engine's monitor/control lock.
     def _copy_state_locked(self):
         """Return active control/room operation state after expiring settled messages."""
@@ -296,6 +324,7 @@ class Api:
         snap["notifications"] = {"available": False}
         snap["version"] = snap.get("version") or APP_VERSION
         snap["update"] = self._update_snapshot()
+        snap["mobile_sync"] = self._mobile_sync_snapshot()
         return _public(snap)
 
     def _read_settings(self, root):
@@ -413,6 +442,7 @@ class Api:
         snap["notifications"] = {"available": False}
         snap["version"] = snap.get("version") or APP_VERSION
         snap["update"] = self._update_snapshot()
+        snap["mobile_sync"] = self._mobile_sync_snapshot()
         if view_id and view_id not in (self._host.active_id, ALL_ACCOUNTS):
             snap["view"] = self._view_snapshot(view_id)
         return _public(snap)
@@ -832,6 +862,7 @@ class Api:
                 "account_safety", "account_safety_check", "clear_room_block",
                 "dismiss_task_error", "dismiss_watch_warning",
                 "reconnect", "remove", "logout", "check_update", "apply_update",
+                "save_mobile_sync", "sync_mobile_now",
             }
             lock = self._control_mutations if control else self._mutations
             with lock if mutating else nullcontext():
@@ -1976,3 +2007,52 @@ class Api:
             return self._updater.apply_now(manual=True)
 
         return self._run("apply_update", apply, allow_without_engine=True)
+
+    def save_mobile_sync(self, payload):
+        def save():
+            from desktop.mobile_sync import save_mobile_sync_settings
+
+            if not isinstance(payload, dict):
+                return {"ok": False, "error": "手机只读同步配置格式无效。"}
+            write_token = payload.get("write_token")
+            clear_token = bool(payload.get("clear_token", False))
+            config = {
+                "enabled": payload.get("enabled", False),
+                "endpoint": payload.get("endpoint", ""),
+                "interval_seconds": payload.get("interval_seconds", 180),
+                "anonymous": payload.get("anonymous", False),
+            }
+            try:
+                saved = save_mobile_sync_settings(
+                    self._host_root,
+                    config,
+                    write_token=write_token,
+                    clear_token=clear_token,
+                )
+            except (ValueError, RuntimeError) as exc:
+                return {"ok": False, "error": str(exc)}
+            if self._mobile_sync is not None:
+                self._mobile_sync.wake()
+            self._ui.push_now()
+            return {
+                "ok": True,
+                "message": "手机只读同步设置已保存",
+                "mobile_sync": self._mobile_sync_snapshot(),
+                "saved": saved,
+            }
+
+        return self._run("save_mobile_sync", save, allow_without_engine=True)
+
+    def sync_mobile_now(self):
+        def sync():
+            syncer = self._mobile_sync
+            if syncer is None:
+                from desktop.mobile_sync import MobileSnapshotSyncer
+
+                target = self._host if self._host is not None else self._engine
+                syncer = MobileSnapshotSyncer(self._host_root, target, on_change=self._ui.push_now)
+            result = syncer.sync_now(force=True)
+            self._ui.push_now()
+            return result
+
+        return self._run("sync_mobile_now", sync, allow_without_engine=True)

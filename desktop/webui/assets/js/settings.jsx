@@ -207,10 +207,147 @@ const ThemeOptions = ({
   </div>
 );
 
+const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
+  const data = mobileSync || {};
+  const [enabled, setEnabled] = useState(Boolean(data.enabled));
+  const [endpoint, setEndpoint] = useState(data.endpoint || "");
+  const [intervalSeconds, setIntervalSeconds] = useState(Number(data.interval_seconds || 180));
+  const [anonymous, setAnonymous] = useState(Boolean(data.anonymous));
+  const [writeToken, setWriteToken] = useState("");
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (dirty) return;
+    setEnabled(Boolean(data.enabled));
+    setEndpoint(data.endpoint || "");
+    setIntervalSeconds(Number(data.interval_seconds || 180));
+    setAnonymous(Boolean(data.anonymous));
+  }, [data.enabled, data.endpoint, data.interval_seconds, data.anonymous, dirty]);
+
+  const hasToken = Boolean(data.has_token);
+  const canSyncNow = Boolean(hasToken && data.endpoint && !dirty && !busy && !data.syncing);
+  const statusText = data.syncing
+    ? "正在同步只读快照至云端…"
+    : dirty
+      ? "有未保存的修改，请先点击「保存配置」"
+      : data.last_error
+        ? data.last_error
+        : data.last_sync_at
+          ? `上次同步 ${relativeTime(data.last_sync_at)}（${absoluteTime(data.last_sync_at)}）`
+          : hasToken && data.endpoint
+            ? "配置已就绪，等待首次同步"
+            : "仅上传脱敏后的只读状态（不含任何 B 站 Cookie），可通过 Cloudflare Worker 在手机浏览器查看";
+
+  const handleSave = async () => {
+    if (!onSave || busy) return;
+    const result = await onSave({
+      enabled,
+      endpoint,
+      interval_seconds: intervalSeconds,
+      anonymous,
+      write_token: writeToken,
+    });
+    if (result?.ok) {
+      setWriteToken("");
+      setDirty(false);
+    }
+  };
+
+  const handleClearToken = async () => {
+    if (!onSave || busy) return;
+    const result = await onSave({
+      enabled: false,
+      endpoint,
+      interval_seconds: intervalSeconds,
+      anonymous,
+      clear_token: true,
+    });
+    if (result?.ok) {
+      setEnabled(false);
+      setWriteToken("");
+      setDirty(false);
+    }
+  };
+
+  return (
+    <section className="group card">
+      <header className="group-head">手机只读同步</header>
+      <SettingRow name="启用云端只读同步" desc="定时将脱敏账号状态推送到自建 Cloudflare Worker，仅供手机浏览器只读查看">
+        <Switch label="启用云端只读同步" checked={enabled} disabled={busy}
+          onChange={(value) => { setEnabled(value); setDirty(true); }} />
+      </SettingRow>
+      <SettingRow name="Worker 地址" desc="部署好 cloud/mobile-readonly/worker.js 后的 HTTPS 地址">
+        <input
+          type="url"
+          className="input mobile-sync-input"
+          aria-label="Worker 地址"
+          placeholder="https://your-worker.workers.dev"
+          value={endpoint}
+          disabled={busy}
+          onChange={(event) => { setEndpoint(event.target.value); setDirty(true); }}
+        />
+      </SettingRow>
+      <SettingRow name="写入口令" desc="与 Worker 环境变量 WRITE_TOKEN 一致；本机使用系统凭据库加密保存">
+        <div className="mobile-sync-token-row">
+          <input
+            type="password"
+            className="input mobile-sync-input"
+            aria-label="写入口令"
+            placeholder={hasToken ? "已安全保存（留空则保持不变）" : "输入 16 位以上 WRITE_TOKEN"}
+            value={writeToken}
+            disabled={busy}
+            onChange={(event) => { setWriteToken(event.target.value); setDirty(true); }}
+          />
+          {hasToken && (
+            <button type="button" className="btn sm" disabled={busy} onClick={handleClearToken}>
+              清除口令
+            </button>
+          )}
+        </div>
+      </SettingRow>
+      <SettingRow name="同步间隔" desc="状态无变化时自动跳过写入，减少免费额度消耗">
+        <Choice
+          label="同步间隔"
+          value={intervalSeconds}
+          disabled={busy}
+          options={[
+            { value: 60, label: "1 分钟" },
+            { value: 180, label: "3 分钟" },
+            { value: 300, label: "5 分钟" },
+            { value: 600, label: "10 分钟" },
+          ]}
+          onChange={(value) => { setIntervalSeconds(value); setDirty(true); }}
+        />
+      </SettingRow>
+      <SettingRow name="隐私匿名模式" desc="隐藏账号昵称、UID 与主播名称，仅保留编号与进度">
+        <Switch label="隐私匿名模式" checked={anonymous} disabled={busy}
+          onChange={(value) => { setAnonymous(value); setDirty(true); }} />
+      </SettingRow>
+      <SettingRow
+        name="同步状态"
+        desc={<span className={`mobile-sync-status${data.last_error && !dirty ? " warn" : ""}`}>{statusText}</span>}
+      >
+        <div className="btn-row">
+          <button type="button" className="btn sm primary" disabled={busy} onClick={handleSave}>
+            保存配置
+          </button>
+          {onSyncNow && (
+            <button type="button" className="btn sm" disabled={!canSyncNow} onClick={onSyncNow}>
+              <Icon name="refresh" size={13} />
+              <span>{data.syncing ? "同步中…" : "立即同步"}</span>
+            </button>
+          )}
+        </div>
+      </SettingRow>
+    </section>
+  );
+};
+
 const SettingsPage = ({
   settings, onSetting, onSettingsBatch, pendingSettings, theme = "system", onTheme, dayTheme = "white", onDayTheme,
   tab = "account", onTab, scope, scopeAvatar, onSetRunning, onOpenLogin, onOpenSafety,
-  onLogs, onHostLogs, onDiagnostics, version, update, onCheckUpdate, onApplyUpdate, updateBusy, busy
+  onLogs, onHostLogs, onDiagnostics, version, update, onCheckUpdate, onApplyUpdate, updateBusy,
+  mobileSync, onSaveMobileSync, onSyncMobileNow, mobileSyncBusy, busy
 }) => {
   const systemDark = useSystemDark();
   const disabled = (key) => pendingSettings.has(key);
@@ -453,6 +590,12 @@ const SettingsPage = ({
               </SettingRow>
             )}
           </section>
+          <MobileSyncCard
+            mobileSync={mobileSync}
+            onSave={onSaveMobileSync}
+            onSyncNow={onSyncMobileNow}
+            busy={Boolean(mobileSyncBusy || busy)}
+          />
           <details className="group card settings-dev">
             <summary className="group-head group-head-meta dev-summary">
               <span>开发者与诊断</span>

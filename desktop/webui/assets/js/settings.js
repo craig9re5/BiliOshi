@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"6d5a94d6141fbafab4759d7687c2334b2608165065da84fabca69939eebf9ad4","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"93b6bc170943c4601056dddaf10d49ac5471a851051598fe8be53238cd041e05"} */
+/* BiliOshi JSX {"code_sha256":"249ab622b66e8faeaf134ddaeefe4bb791d584e2aea49a9684e1dc00d5493c9f","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"4f8b0b5e77d977be229da00d3c0241438ee4a61b94fd09c2ba9809746fd28108"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -287,6 +287,165 @@ const ThemeOptions = ({
     size: 11
   }));
 }));
+const MobileSyncCard = ({
+  mobileSync,
+  onSave,
+  onSyncNow,
+  busy
+}) => {
+  const data = mobileSync || {};
+  const [enabled, setEnabled] = useState(Boolean(data.enabled));
+  const [endpoint, setEndpoint] = useState(data.endpoint || "");
+  const [intervalSeconds, setIntervalSeconds] = useState(Number(data.interval_seconds || 180));
+  const [anonymous, setAnonymous] = useState(Boolean(data.anonymous));
+  const [writeToken, setWriteToken] = useState("");
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (dirty) return;
+    setEnabled(Boolean(data.enabled));
+    setEndpoint(data.endpoint || "");
+    setIntervalSeconds(Number(data.interval_seconds || 180));
+    setAnonymous(Boolean(data.anonymous));
+  }, [data.enabled, data.endpoint, data.interval_seconds, data.anonymous, dirty]);
+  const hasToken = Boolean(data.has_token);
+  const canSyncNow = Boolean(hasToken && data.endpoint && !dirty && !busy && !data.syncing);
+  const statusText = data.syncing ? "正在同步只读快照至云端…" : dirty ? "有未保存的修改，请先点击「保存配置」" : data.last_error ? data.last_error : data.last_sync_at ? `上次同步 ${relativeTime(data.last_sync_at)}（${absoluteTime(data.last_sync_at)}）` : hasToken && data.endpoint ? "配置已就绪，等待首次同步" : "仅上传脱敏后的只读状态（不含任何 B 站 Cookie），可通过 Cloudflare Worker 在手机浏览器查看";
+  const handleSave = async () => {
+    if (!onSave || busy) return;
+    const result = await onSave({
+      enabled,
+      endpoint,
+      interval_seconds: intervalSeconds,
+      anonymous,
+      write_token: writeToken
+    });
+    if (result?.ok) {
+      setWriteToken("");
+      setDirty(false);
+    }
+  };
+  const handleClearToken = async () => {
+    if (!onSave || busy) return;
+    const result = await onSave({
+      enabled: false,
+      endpoint,
+      interval_seconds: intervalSeconds,
+      anonymous,
+      clear_token: true
+    });
+    if (result?.ok) {
+      setEnabled(false);
+      setWriteToken("");
+      setDirty(false);
+    }
+  };
+  return /*#__PURE__*/React.createElement("section", {
+    className: "group card"
+  }, /*#__PURE__*/React.createElement("header", {
+    className: "group-head"
+  }, "\u624B\u673A\u53EA\u8BFB\u540C\u6B65"), /*#__PURE__*/React.createElement(SettingRow, {
+    name: "\u542F\u7528\u4E91\u7AEF\u53EA\u8BFB\u540C\u6B65",
+    desc: "\u5B9A\u65F6\u5C06\u8131\u654F\u8D26\u53F7\u72B6\u6001\u63A8\u9001\u5230\u81EA\u5EFA Cloudflare Worker\uFF0C\u4EC5\u4F9B\u624B\u673A\u6D4F\u89C8\u5668\u53EA\u8BFB\u67E5\u770B"
+  }, /*#__PURE__*/React.createElement(Switch, {
+    label: "\u542F\u7528\u4E91\u7AEF\u53EA\u8BFB\u540C\u6B65",
+    checked: enabled,
+    disabled: busy,
+    onChange: value => {
+      setEnabled(value);
+      setDirty(true);
+    }
+  })), /*#__PURE__*/React.createElement(SettingRow, {
+    name: "Worker \u5730\u5740",
+    desc: "\u90E8\u7F72\u597D cloud/mobile-readonly/worker.js \u540E\u7684 HTTPS \u5730\u5740"
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "url",
+    className: "input mobile-sync-input",
+    "aria-label": "Worker \u5730\u5740",
+    placeholder: "https://your-worker.workers.dev",
+    value: endpoint,
+    disabled: busy,
+    onChange: event => {
+      setEndpoint(event.target.value);
+      setDirty(true);
+    }
+  })), /*#__PURE__*/React.createElement(SettingRow, {
+    name: "\u5199\u5165\u53E3\u4EE4",
+    desc: "\u4E0E Worker \u73AF\u5883\u53D8\u91CF WRITE_TOKEN \u4E00\u81F4\uFF1B\u672C\u673A\u4F7F\u7528\u7CFB\u7EDF\u51ED\u636E\u5E93\u52A0\u5BC6\u4FDD\u5B58"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "mobile-sync-token-row"
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "password",
+    className: "input mobile-sync-input",
+    "aria-label": "\u5199\u5165\u53E3\u4EE4",
+    placeholder: hasToken ? "已安全保存（留空则保持不变）" : "输入 16 位以上 WRITE_TOKEN",
+    value: writeToken,
+    disabled: busy,
+    onChange: event => {
+      setWriteToken(event.target.value);
+      setDirty(true);
+    }
+  }), hasToken && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    disabled: busy,
+    onClick: handleClearToken
+  }, "\u6E05\u9664\u53E3\u4EE4"))), /*#__PURE__*/React.createElement(SettingRow, {
+    name: "\u540C\u6B65\u95F4\u9694",
+    desc: "\u72B6\u6001\u65E0\u53D8\u5316\u65F6\u81EA\u52A8\u8DF3\u8FC7\u5199\u5165\uFF0C\u51CF\u5C11\u514D\u8D39\u989D\u5EA6\u6D88\u8017"
+  }, /*#__PURE__*/React.createElement(Choice, {
+    label: "\u540C\u6B65\u95F4\u9694",
+    value: intervalSeconds,
+    disabled: busy,
+    options: [{
+      value: 60,
+      label: "1 分钟"
+    }, {
+      value: 180,
+      label: "3 分钟"
+    }, {
+      value: 300,
+      label: "5 分钟"
+    }, {
+      value: 600,
+      label: "10 分钟"
+    }],
+    onChange: value => {
+      setIntervalSeconds(value);
+      setDirty(true);
+    }
+  })), /*#__PURE__*/React.createElement(SettingRow, {
+    name: "\u9690\u79C1\u533F\u540D\u6A21\u5F0F",
+    desc: "\u9690\u85CF\u8D26\u53F7\u6635\u79F0\u3001UID \u4E0E\u4E3B\u64AD\u540D\u79F0\uFF0C\u4EC5\u4FDD\u7559\u7F16\u53F7\u4E0E\u8FDB\u5EA6"
+  }, /*#__PURE__*/React.createElement(Switch, {
+    label: "\u9690\u79C1\u533F\u540D\u6A21\u5F0F",
+    checked: anonymous,
+    disabled: busy,
+    onChange: value => {
+      setAnonymous(value);
+      setDirty(true);
+    }
+  })), /*#__PURE__*/React.createElement(SettingRow, {
+    name: "\u540C\u6B65\u72B6\u6001",
+    desc: /*#__PURE__*/React.createElement("span", {
+      className: `mobile-sync-status${data.last_error && !dirty ? " warn" : ""}`
+    }, statusText)
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "btn-row"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm primary",
+    disabled: busy,
+    onClick: handleSave
+  }, "\u4FDD\u5B58\u914D\u7F6E"), onSyncNow && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    disabled: !canSyncNow,
+    onClick: onSyncNow
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "refresh",
+    size: 13
+  }), /*#__PURE__*/React.createElement("span", null, data.syncing ? "同步中…" : "立即同步")))));
+};
 const SettingsPage = ({
   settings,
   onSetting,
@@ -311,6 +470,10 @@ const SettingsPage = ({
   onCheckUpdate,
   onApplyUpdate,
   updateBusy,
+  mobileSync,
+  onSaveMobileSync,
+  onSyncMobileNow,
+  mobileSyncBusy,
   busy
 }) => {
   const systemDark = useSystemDark();
@@ -632,7 +795,12 @@ const SettingsPage = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "refresh",
     size: 13
-  }), "\u68C0\u67E5\u66F4\u65B0")))), /*#__PURE__*/React.createElement("details", {
+  }), "\u68C0\u67E5\u66F4\u65B0")))), /*#__PURE__*/React.createElement(MobileSyncCard, {
+    mobileSync: mobileSync,
+    onSave: onSaveMobileSync,
+    onSyncNow: onSyncMobileNow,
+    busy: Boolean(mobileSyncBusy || busy)
+  }), /*#__PURE__*/React.createElement("details", {
     className: "group card settings-dev"
   }, /*#__PURE__*/React.createElement("summary", {
     className: "group-head group-head-meta dev-summary"

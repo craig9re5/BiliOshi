@@ -3437,3 +3437,21 @@ dialog.safety-dialog { width: min(540px, calc(100vw - 32px)); max-width: none; }
 }
 
 .view-status-bar.warn > svg { color: var(--warn); }
+
+.mobile-sync-input {
+  width: 260px;
+  max-width: 100%;
+  flex: 0 1 260px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.mobile-sync-token-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.mobile-sync-status.warn { color: var(--warn); }

@@ -28,6 +28,7 @@ const applyDocumentDayTheme = (value) => {
 const EMPTY_SNAPSHOT = { rows: [], daily: {}, daily_running: false, profile: {}, today: "",
   paused: false, checking: false, error: "", account: "", safety: {},
   settings: DEFAULT_SETTINGS, update: { status: "idle", auto_update: true, can_self_update: false },
+  mobile_sync: { enabled: false, endpoint: "", interval_seconds: 180, anonymous: false, has_token: false, syncing: false, last_sync_at: 0, last_error: "" },
   accountInfo: { signed_in: false, name: "", confirmed: false, safety: {} } };
 
 const Sidebar = ({ page, onPage, account, activeAccount, runningCount = 0, paused, avatar, onQuit, brandHidden, collapsed, inert }) => {
@@ -182,6 +183,7 @@ function App() {
   const [controlBusy, setControlBusy] = useState(false);
   const [dailyBusy, setDailyBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [mobileSyncBusy, setMobileSyncBusy] = useState(false);
   const [busyRoom, setBusyRoom] = useState(null);
   const [pendingSettings, setPendingSettings] = useState(new Set());
   const [dialog, setDialog] = useState(null);
@@ -495,6 +497,30 @@ function App() {
     setUpdateBusy(true);
     try { await invoke("apply_update"); await refresh(); }
     finally { if (alive.current) setUpdateBusy(false); }
+  };
+
+  const saveMobileSync = async (payload) => {
+    if (mobileSyncBusy || closing) return { ok: false };
+    setMobileSyncBusy(true);
+    try {
+      const result = await invoke("save_mobile_sync", [payload]);
+      await refresh();
+      return result;
+    } finally {
+      if (alive.current) setMobileSyncBusy(false);
+    }
+  };
+
+  const syncMobileNow = async () => {
+    if (mobileSyncBusy || closing) return { ok: false };
+    setMobileSyncBusy(true);
+    try {
+      const result = await invoke("sync_mobile_now");
+      await refresh();
+      return result;
+    } finally {
+      if (alive.current) setMobileSyncBusy(false);
+    }
   };
 
   const roomAction = async (kind, roomId, taskType = "all") => {
@@ -1087,6 +1113,10 @@ function App() {
           onCheckUpdate={checkUpdate}
           onApplyUpdate={applyUpdate}
           updateBusy={updateBusy || closing}
+          mobileSync={snap.mobile_sync}
+          onSaveMobileSync={saveMobileSync}
+          onSyncMobileNow={syncMobileNow}
+          mobileSyncBusy={mobileSyncBusy || closing}
           busy={closing || controlBusy} />}
         {page === "account" && <window.AccountPage accounts={accounts} activeId={viewId} viewId={viewId}
           maxConcurrent={maxConcurrent}

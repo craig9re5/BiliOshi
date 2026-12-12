@@ -8,13 +8,15 @@ from urllib.parse import quote, unquote
 
 _SECRET_KEYS = re.compile(
     r"^(cookie|set-cookie|authorization|sessdata|bili_jct|csrf(?:_token)?|"
-    r"qrcode_key|refresh_token|access_token|pushplus_token|secret_key|qr_login_context|live_like_cookie|"
+    r"qrcode_key|refresh_token|access_token|pushplus_token|mobile_sync_token|"
+    r"write_token|read_token|secret_key|qr_login_context|live_like_cookie|"
     r"sid|live_buvid|buvid\w*|w_rid|DedeUserID__ckMd5)$",
     re.I,
 )
 _ASSIGNMENT = re.compile(
     r"(?i)((?:SESSDATA|bili_jct|csrf(?:_token)?|qrcode_key|refresh_token|access_token|"
-    r"sid|live_buvid|buvid\w*|pushplus_token|secret_key|w_rid|DedeUserID__ckMd5)"
+    r"sid|live_buvid|buvid\w*|pushplus_token|mobile_sync_token|write_token|read_token|"
+    r"secret_key|w_rid|DedeUserID__ckMd5)"
     r"(?:\"|'|%22|%27)?\s*(?:[:=]|%3D|%3A)\s*(?:\"|'|%22|%27)?)"
     r"(?:(?!%26|%22|%27)[^\s;&\"'<>])+"
 )

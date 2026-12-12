@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"999b7a28277c7ceb60cfb8a84c6347ea2a12f42ee46f9ad4ec42eeef4bdb1387","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"f17458fa82fef9d6d58ced91906a7a05c87af2fa0ccf2b7eb6df9d6e14276132"} */
+/* BiliOshi JSX {"code_sha256":"4d76793a2b1f90f8e3578dbe8aaa2b78f4a410ee17aba37004ced8cab5cc50da","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"143c7484a56bf880c62aced3e39c762b67129bf635e92eec638107ada304e6c2"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -71,6 +71,16 @@ const EMPTY_SNAPSHOT = {
     status: "idle",
     auto_update: true,
     can_self_update: false
+  },
+  mobile_sync: {
+    enabled: false,
+    endpoint: "",
+    interval_seconds: 180,
+    anonymous: false,
+    has_token: false,
+    syncing: false,
+    last_sync_at: 0,
+    last_error: ""
   },
   accountInfo: {
     signed_in: false,
@@ -376,6 +386,7 @@ function App() {
   const [controlBusy, setControlBusy] = useState(false);
   const [dailyBusy, setDailyBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [mobileSyncBusy, setMobileSyncBusy] = useState(false);
   const [busyRoom, setBusyRoom] = useState(null);
   const [pendingSettings, setPendingSettings] = useState(new Set());
   const [dialog, setDialog] = useState(null);
@@ -736,6 +747,32 @@ function App() {
       await refresh();
     } finally {
       if (alive.current) setUpdateBusy(false);
+    }
+  };
+  const saveMobileSync = async payload => {
+    if (mobileSyncBusy || closing) return {
+      ok: false
+    };
+    setMobileSyncBusy(true);
+    try {
+      const result = await invoke("save_mobile_sync", [payload]);
+      await refresh();
+      return result;
+    } finally {
+      if (alive.current) setMobileSyncBusy(false);
+    }
+  };
+  const syncMobileNow = async () => {
+    if (mobileSyncBusy || closing) return {
+      ok: false
+    };
+    setMobileSyncBusy(true);
+    try {
+      const result = await invoke("sync_mobile_now");
+      await refresh();
+      return result;
+    } finally {
+      if (alive.current) setMobileSyncBusy(false);
     }
   };
   const roomAction = async (kind, roomId, taskType = "all") => {
@@ -1500,6 +1537,10 @@ function App() {
     onCheckUpdate: checkUpdate,
     onApplyUpdate: applyUpdate,
     updateBusy: updateBusy || closing,
+    mobileSync: snap.mobile_sync,
+    onSaveMobileSync: saveMobileSync,
+    onSyncMobileNow: syncMobileNow,
+    mobileSyncBusy: mobileSyncBusy || closing,
     busy: closing || controlBusy
   }), page === "account" && /*#__PURE__*/React.createElement(window.AccountPage, {
     accounts: accounts,

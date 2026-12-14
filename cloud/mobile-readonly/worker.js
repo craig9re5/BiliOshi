@@ -143,7 +143,7 @@ function validateSnapshot(data) {
   return true;
 }
 
-const PAGE_HTML = `<!doctype html>
+const PAGE_HTML = String.raw`<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />

@@ -50,3 +50,13 @@ python tools/check_architecture.py  # 改动了模块边界或导入时运行
 - Web 界面通过 `window.pywebview.api` 调用 Python，引擎快照是状态来源；不要在页面复制业务规则、保存凭证或直连 B 站。
 - Tk 兼容层复用 `desktop/widgets.py` 与 `desktop/workbench.py` 的视觉常量，所有尺寸经 `px()` 做 DPI 缩放。
 - 网络与磁盘操作不得阻塞界面线程。Web 桥接方法需避免并发重复写；Tk 通过 `Dispatcher` 提交并在主线程回调。
+
+## 本机桌面部署
+
+- 凡涉及桌面运行时改动（`bilioshi/`、`desktop/`、`tray_app.py`、`desktop/webui/` 等），完成测试与提交后须核对本机已安装的 GUI（`%LOCALAPPDATA%\Programs\BiliOshi\BiliOshi.exe` 及同目录 `build-info.json`）是否已落后于最新提交，并按需重新构建与替换：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\build_desktop.ps1 -Mode onefile
+  powershell -ExecutionPolicy Bypass -File .\Install-Desktop.ps1 -Activate
+  ```
+- 替换前先检查是否有正在运行中的 `BiliOshi.exe` 及直播间 Worker 进程：若用户未明确要求立即重启且当前存在活跃挂机，先在回复中明确告知本机 GUI 尚未更新，询问立即替换或等本轮全部改动完成后一次性重建替换，避免反复中断正在观看的直播连接。
+- 替换完成后核对 `%LOCALAPPDATA%\Programs\BiliOshi\build-info.json` 中的 `source_commit` / `exe_sha256` 与最新构建一致，并在回复中向用户确认已更换完成。

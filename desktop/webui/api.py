@@ -34,6 +34,9 @@ from bilioshi.secret_store import is_envelope
 from bilioshi.updater import load_updater_settings, save_updater_settings, updater_settings_path
 from desktop.interaction import action_reason, recovery_route
 from desktop.storage import load_config
+from desktop.webui.qr_bridge import QrBridge
+
+_AUTOSTART_TTL = 30.0
 
 
 _EXCEPTION_NAME = re.compile(r"[（(][\w.]*?(?:Error|Exception)[）)]|[：:]\s*[\w.]*?(?:Error|Exception)\b")
@@ -135,23 +138,61 @@ class Api:
         self._closing = threading.Event()
         self._active = 0
         self._room_operations, self._controls = {}, {}
+        self._inactive_daily_running = set()
+        self._settle_timers = {}
+        self._inactive_daily_settle_delay = 15.0
         self._snapshot_lock = threading.Lock()
         self._cache_lock = threading.RLock()
         self._last_snapshot = None
         self._ui_error = ""
         self._settings_signature = object()
         self._settings_cache = {}
+        self._settings_caches = {}
+        self._autostart_cache = None
+        self._autostart_checked_at = 0.0
         self._credentials_signature = object()
         self._credentials_cache = (False, "")
         self._medals_cache = None
         self._growth_signature = None
         self._growth_cache = None
         self._avatars = OrderedDict()
-        self._qr_lock = threading.RLock()
-        self._qr_generation = 0
-        self._qr_session = None
-        self._qr_cancel_event = None
-        self._qr_target = None
+        self._qr = QrBridge(self, qr_data_uri_fn=lambda url: _qr_data_uri(url), public_fn=_public)
+
+    @property
+    def _qr_lock(self):
+        return self._qr._lock
+
+    @property
+    def _qr_generation(self):
+        return self._qr._generation
+
+    @_qr_generation.setter
+    def _qr_generation(self, value):
+        self._qr._generation = value
+
+    @property
+    def _qr_session(self):
+        return self._qr._session
+
+    @_qr_session.setter
+    def _qr_session(self, value):
+        self._qr._session = value
+
+    @property
+    def _qr_cancel_event(self):
+        return self._qr._cancel_event
+
+    @_qr_cancel_event.setter
+    def _qr_cancel_event(self, value):
+        self._qr._cancel_event = value
+
+    @property
+    def _qr_target(self):
+        return self._qr._target
+
+    @_qr_target.setter
+    def _qr_target(self, value):
+        self._qr._target = value
 
     def _sync_active(self):
         if self._host is None:
@@ -165,6 +206,7 @@ class Api:
             self._last_snapshot = None
             self._settings_signature = object()
             self._settings_cache = {}
+            self._settings_caches.clear()
             self._credentials_signature = object()
             self._credentials_cache = (False, "")
             self._medals_cache = None
@@ -277,12 +319,9 @@ class Api:
                 self._room_operations.pop(k, None)
             return copy.deepcopy(self._controls), copy.deepcopy(self._room_operations), self._ui_error
 
-    def snapshot(self):
-        self._sync_active()
-        if self._host is not None:
-            return self._multi_snapshot()
+    def _poll_engine_snapshot(self):
         busy, failed = True, False
-        if self._snapshot_lock.acquire(blocking=False):
+        if self._engine is not None and self._snapshot_lock.acquire(blocking=False):
             try:
                 try:
                     fresh = self._engine.snapshot(blocking=False)
@@ -297,6 +336,35 @@ class Api:
                     failed = True
             finally:
                 self._snapshot_lock.release()
+        return busy, failed
+
+    def _finalize_snapshot(self, snap, controls, rooms, *, row_account_id=None):
+        snap["accountInfo"] = self._account_info(snap)
+        snap["operations"] = {
+            "controls": controls,
+            "rooms": {str(key): value for key, value in rooms.items()},
+        }
+        for row in snap.get("rows", []):
+            if row_account_id is not None:
+                row["account_id"] = row_account_id
+            operation = rooms.get(row.get("room"), {})
+            row["operation"] = operation
+            row["actions"] = {
+                action: self._room_reason(snap, row, action, operation.get("pending", False))
+                for action in ("open", "redo", "reconnect", "wear", "remove")
+            }
+        snap["recovery"] = recovery_route(snap)
+        snap["notifications"] = {"available": False}
+        snap["version"] = snap.get("version") or APP_VERSION
+        snap["update"] = self._update_snapshot()
+        snap["mobile_sync"] = self._mobile_sync_snapshot()
+        return snap
+
+    def snapshot(self):
+        self._sync_active()
+        if self._host is not None:
+            return self._multi_snapshot()
+        busy, failed = self._poll_engine_snapshot()
         with self._cache_lock:
             snap = copy.deepcopy(self._last_snapshot) if self._last_snapshot is not None else {
                 "account": "", "account_confirmed": False, "account_checked_at": 0,
@@ -313,19 +381,28 @@ class Api:
             logging.exception("Web settings read failed")
             snap["settings"] = dict(self._settings_cache)
             snap["ui_error"] = "设置无法读取，请检查本机配置后重试界面。"
-        snap["accountInfo"] = self._account_info(snap)
-        snap["operations"] = {"controls": controls, "rooms": {str(k): v for k, v in rooms.items()}}
-        for row in snap.get("rows", []):
-            operation = rooms.get(row.get("room"), {})
-            row["operation"] = operation
-            row["actions"] = {action: self._room_reason(snap, row, action, operation.get("pending", False))
-                              for action in ("open", "redo", "reconnect", "wear", "remove")}
-        snap["recovery"] = recovery_route(snap)
-        snap["notifications"] = {"available": False}
-        snap["version"] = snap.get("version") or APP_VERSION
-        snap["update"] = self._update_snapshot()
-        snap["mobile_sync"] = self._mobile_sync_snapshot()
+        self._finalize_snapshot(snap, controls, rooms)
         return _public(snap)
+
+    def _cached_autostart(self, *, force=False):
+        with self._cache_lock:
+            if (
+                not force
+                and self._autostart_cache is not None
+                and (time.monotonic() - self._autostart_checked_at) < _AUTOSTART_TTL
+            ):
+                return self._autostart_cache
+        try:
+            from desktop.windows import is_autostart_enabled
+
+            value = bool(is_autostart_enabled())
+        except Exception:
+            logging.exception("Cannot read Windows autostart status")
+            value = False
+        with self._cache_lock:
+            self._autostart_cache = value
+            self._autostart_checked_at = time.monotonic()
+        return value
 
     def _read_settings(self, root):
         config, _ = load_config(root)
@@ -334,13 +411,32 @@ class Api:
         value["run_mode"] = config.get("run_mode", "stable")
         value["check_minutes"] = profile_for(value["run_mode"]).check_minutes
         value["auto_update"] = load_updater_settings(self._host_root)["auto_update"]
-        try:
-            from desktop.windows import is_autostart_enabled
-
-            value["autostart"] = bool(is_autostart_enabled())
-        except Exception:
-            logging.exception("Cannot read Windows autostart status")
+        value["autostart"] = self._cached_autostart()
         return value
+
+    def _cached_settings(self, root):
+        key = str(root)
+        signature = (
+            _signature(root / "settings.json"),
+            _signature(root / "members.json"),
+            _signature(updater_settings_path(self._host_root)),
+        )
+        with self._cache_lock:
+            cached = self._settings_caches.get(key)
+            if cached is not None and cached[0] == signature:
+                if root == self._root:
+                    self._settings_cache = cached[1]
+                    self._settings_signature = signature
+                return dict(cached[1])
+        value = self._read_settings(root)
+        with self._cache_lock:
+            if len(self._settings_caches) >= 32:
+                self._settings_caches.clear()
+            self._settings_caches[key] = (signature, value)
+            if root == self._root:
+                self._settings_cache = value
+                self._settings_signature = signature
+        return dict(value)
 
     def settings(self, account_id=None):
         root = self._account_root(account_id) if account_id else self._root
@@ -348,21 +444,7 @@ class Api:
             from desktop.storage import initialize
 
             initialize(root, [])
-        if account_id and self._store is not None and account_id not in (
-            self._active_account_id(), ALL_ACCOUNTS
-        ):
-            return self._read_settings(root)
-        with self._cache_lock:
-            signature = (
-                _signature(root / "settings.json"),
-                _signature(root / "members.json"),
-                _signature(updater_settings_path(self._host_root)),
-            )
-            if signature != self._settings_signature:
-                value = self._read_settings(root)
-                self._settings_cache = value
-                self._settings_signature = signature
-            return dict(self._settings_cache)
+        return self._cached_settings(root)
 
     def _summary_public(self, summary):
         value = {key: summary.get(key) for key in (
@@ -375,23 +457,7 @@ class Api:
         return _public(value)
 
     def _multi_snapshot(self):
-        busy, failed = True, False
-        fresh = None
-        if self._engine is not None and self._snapshot_lock.acquire(blocking=False):
-            try:
-                try:
-                    fresh = self._engine.snapshot(blocking=False)
-                    if fresh is not None:
-                        if not (fresh.get("safety") or {}).get("blocked"):
-                            self._sync_unblocked_status()
-                        with self._cache_lock:
-                            self._last_snapshot = copy.deepcopy(fresh)
-                        busy = False
-                except Exception:
-                    logging.exception("Web snapshot failed")
-                    failed = True
-            finally:
-                self._snapshot_lock.release()
+        busy, failed = self._poll_engine_snapshot()
         with self._cache_lock:
             snap = (copy.deepcopy(self._last_snapshot)
                     if self._last_snapshot is not None else self._empty_snapshot())
@@ -425,24 +491,7 @@ class Api:
             logging.exception("Web settings read failed")
             snap["settings"] = dict(self._settings_cache)
             snap["ui_error"] = "设置无法读取，请检查本机配置后重试界面。"
-        snap["accountInfo"] = self._account_info(snap)
-        snap["operations"] = {
-            "controls": controls,
-            "rooms": {str(key): value for key, value in rooms.items()},
-        }
-        for row in snap.get("rows", []):
-            row["account_id"] = self._host.active_id or ""
-            operation = rooms.get(row.get("room"), {})
-            row["operation"] = operation
-            row["actions"] = {
-                action: self._room_reason(snap, row, action, operation.get("pending", False))
-                for action in ("open", "redo", "reconnect", "wear", "remove")
-            }
-        snap["recovery"] = recovery_route(snap)
-        snap["notifications"] = {"available": False}
-        snap["version"] = snap.get("version") or APP_VERSION
-        snap["update"] = self._update_snapshot()
-        snap["mobile_sync"] = self._mobile_sync_snapshot()
+        self._finalize_snapshot(snap, controls, rooms, row_account_id=self._host.active_id or "")
         if view_id and view_id not in (self._host.active_id, ALL_ACCOUNTS):
             snap["view"] = self._view_snapshot(view_id)
         return _public(snap)
@@ -468,7 +517,7 @@ class Api:
             if isinstance(live_snap, dict):
                 root = self._store.account_root(account_id)
                 try:
-                    settings = self._read_settings(root)
+                    settings = self._cached_settings(root)
                 except (OSError, ValueError):
                     settings = {key: False for key in _SETTING_FLAGS}
                     settings["coin_target"] = 5
@@ -522,7 +571,7 @@ class Api:
             status = {}
         summary = self._host.account_summary(account_id)
         try:
-            settings = self._read_settings(root)
+            settings = self._cached_settings(root)
         except (OSError, ValueError):
             settings = {key: False for key in _SETTING_FLAGS}
             settings["coin_target"] = 5
@@ -554,27 +603,44 @@ class Api:
         if hold.get("blocked") and "steps" not in hold:
             hold = {**hold, **describe_hold(hold, load_account_members(root))}
         daily, profile = self._load_daily_cache(root)
+        signed_in = bool(summary.get("signed_in", False))
+        daily_user_name = str(profile.get("name") or "").strip() if isinstance(profile, dict) else ""
+        account_name = (
+            status.get("account")
+            or (daily_user_name if signed_in else "")
+            or summary.get("name", "")
+        )
+        confirmed = bool(
+            status.get("account_checked_at")
+            or summary.get("account")
+            or (signed_in and daily_user_name)
+        )
+        checked_at = status.get("account_checked_at", 0) or (
+            daily.get("updated", 0) if signed_in and daily_user_name else 0
+        )
+        with self._state:
+            daily_running = account_id in self._inactive_daily_running
         view = {
             **self._empty_snapshot(),
             **status,
             "schema": 2,
             "account_id": account_id,
-            "account": status.get("account") or summary.get("name", ""),
-            "account_confirmed": bool(status.get("account_checked_at") or summary.get("account")),
-            "account_checked_at": status.get("account_checked_at", 0),
+            "account": account_name,
+            "account_confirmed": confirmed,
+            "account_checked_at": checked_at,
             "paused": bool(settings.get("paused")),
             "safety": hold,
             "rows": rows,
             "daily": daily,
-            "daily_running": False,
+            "daily_running": daily_running,
             "today": task_day(),
             "profile": profile,
             "settings": _public(settings),
             "accountInfo": {
-                "signed_in": summary.get("signed_in", False),
-                "name": summary.get("name", ""),
-                "confirmed": bool(status.get("account")),
-                "checked_at": status.get("account_checked_at", 0),
+                "signed_in": signed_in,
+                "name": account_name,
+                "confirmed": bool(status.get("account") or confirmed),
+                "checked_at": checked_at,
                 "safety": hold,
                 "credentials_error": "",
             },
@@ -981,6 +1047,10 @@ class Api:
                         save_updater_settings(self._host_root, auto_update=app_auto_update)
                     with self._cache_lock:
                         self._settings_signature = object()
+                        self._settings_caches.clear()
+                elif payload:
+                    with self._cache_lock:
+                        self._settings_caches.pop(str(target_root), None)
             except (OSError, ValueError, RuntimeError):
                 logging.exception("Saving web settings failed")
                 return {"ok": False, "error": "设置未能保存，请检查本机文件权限和配置。"}
@@ -994,6 +1064,11 @@ class Api:
                 except Exception:
                     logging.exception("Autostart change failed")
                     warning = "设置已保存并应用，但 Windows 自启动未能修改。"
+                with self._cache_lock:
+                    self._autostart_cache = None
+                    self._autostart_checked_at = 0.0
+                    self._settings_signature = object()
+                    self._settings_caches.clear()
             active_id = self._active_account_id()
             if target_id == active_id:
                 try:
@@ -1149,8 +1224,9 @@ class Api:
         )
 
     def clear_room_block(self, room, capability=None):
-        target_room = _positive_id(room)
-        if target_room is None:
+        try:
+            target_room = _positive_id(room)
+        except ValueError:
             return {"ok": False, "error": "直播间号必须是正整数。"}
         if capability not in (None, "", "danmaku", "like"):
             return {"ok": False, "error": "未知的互动限制类型。"}
@@ -1253,13 +1329,21 @@ class Api:
             return {"ok": False, "error": "没有有效的主播房间号。"}
 
         def remove_all():
-            removed = 0
-            for room in clean:
+            batch_remove = getattr(self._engine.application, "remove_members", None)
+            if callable(batch_remove):
                 try:
-                    self._engine.application.remove_member(room)
-                    removed += 1
+                    removed = int(batch_remove(clean))
                 except Exception:
-                    logging.exception("Removing member failed: %s", room)
+                    logging.exception("Batch removing members failed")
+                    removed = 0
+            else:
+                removed = 0
+                for room in clean:
+                    try:
+                        self._engine.application.remove_member(room)
+                        removed += 1
+                    except Exception:
+                        logging.exception("Removing member failed: %s", room)
             self._ui.apply_settings()
             self._engine.check_now()
             return {"ok": True, "count": removed}
@@ -1440,7 +1524,61 @@ class Api:
 
         return self._run("add", add)
 
-    def _execute_daily_for_target(self, account_id=None, *, only_task=None, refresh_only=False):
+    def _cancel_settle_timers(self):
+        with self._state:
+            timers = list(self._settle_timers.values())
+            self._settle_timers.clear()
+        for timer in timers:
+            try:
+                timer.cancel()
+            except Exception:
+                pass
+
+    def _schedule_inactive_daily_settle(self, account_id, account_root, do_coin, coin_target):
+        if self._closing.is_set():
+            return
+        timer_key = account_id or str(account_root)
+        delay = max(0.0, float(self._inactive_daily_settle_delay))
+
+        def settle():
+            with self._state:
+                if self._settle_timers.get(timer_key) is timer:
+                    self._settle_timers.pop(timer_key, None)
+            if self._closing.is_set():
+                return
+            if self._host is not None and account_id:
+                live_engine = self._host.engine_for(account_id)
+                if live_engine is not None and not live_engine.suspended:
+                    return
+            if self._store is not None and account_id:
+                try:
+                    if not self._store.has(account_id) or not self._store.has_credentials(account_id):
+                        return
+                except Exception:
+                    return
+            try:
+                AppContext(account_root).daily_status(do_coin=do_coin, coin_target=coin_target)
+            except Exception:
+                logging.exception("Inactive daily settlement refresh failed account_id=%s", account_id)
+                return
+            try:
+                self._ui.push_now()
+            except Exception:
+                pass
+
+        timer = threading.Timer(delay, settle)
+        timer.daemon = True
+        timer.name = f"daily-settle-{account_id or 'default'}"
+        with self._state:
+            if self._closing.is_set():
+                return
+            previous = self._settle_timers.pop(timer_key, None)
+            self._settle_timers[timer_key] = timer
+        if previous is not None:
+            previous.cancel()
+        timer.start()
+
+    def _execute_daily_for_target(self, account_id=None, *, only_task=None, refresh_only=False, manual=True):
         target_id = account_id or self._view_account_id() or self._active_account_id()
         if target_id == ALL_ACCOUNTS:
             target_id = self._active_account_id()
@@ -1454,7 +1592,11 @@ class Api:
         elif self._engine is not None:
             engine = self._engine
         if engine is not None:
-            return engine.execute_daily_sync(only_task=only_task, refresh_only=refresh_only), ""
+            return engine.execute_daily_sync(
+                only_task=only_task,
+                refresh_only=refresh_only,
+                manual=manual,
+            ), ""
         if self._store is not None:
             if not target_id or not self._store.has(target_id):
                 return None, "请先选择或登录 B 站账号。"
@@ -1467,25 +1609,40 @@ class Api:
             from desktop.storage import initialize
 
             initialize(target_root, [])
-        config, members = load_config(target_root)
-        app = AppContext(target_root)
-        do_coin = bool(config.get("do_coin", False))
-        coin_target = max(0, min(5, int(config.get("coin_target", 5) or 0)))
-        if refresh_only:
-            res = app.daily_status(do_coin=do_coin, coin_target=coin_target)
-        else:
-            if only_task == "coin":
-                do_coin = True
-                if coin_target <= 0:
-                    coin_target = 5
-            res = app.run_daily(
-                do_coin=do_coin,
-                coin_target=coin_target,
-                prefer_medals=bool(config.get("prefer_medals", True)),
-                coin_with_like=bool(config.get("coin_with_like", False)),
-                only_task=only_task,
-                members=members,
-            )
+        running_key = target_id or ""
+        if running_key:
+            with self._state:
+                self._inactive_daily_running.add(running_key)
+            self._ui.push_now()
+        do_coin = False
+        coin_target = 5
+        try:
+            config, members = load_config(target_root)
+            app = AppContext(target_root)
+            do_coin = bool(config.get("do_coin", False))
+            coin_target = max(0, min(5, int(config.get("coin_target", 5) or 0)))
+            if refresh_only:
+                res = app.daily_status(do_coin=do_coin, coin_target=coin_target)
+            else:
+                if only_task == "coin":
+                    do_coin = True
+                    if coin_target <= 0:
+                        coin_target = 5
+                res = app.run_daily(
+                    do_coin=do_coin,
+                    coin_target=coin_target,
+                    prefer_medals=bool(config.get("prefer_medals", True)),
+                    coin_with_like=bool(config.get("coin_with_like", False)),
+                    only_task=only_task,
+                    members=members,
+                    manual=manual,
+                )
+        finally:
+            if running_key:
+                with self._state:
+                    self._inactive_daily_running.discard(running_key)
+        if not refresh_only and isinstance(res, dict) and res.get("pending_settlement"):
+            self._schedule_inactive_daily_settle(running_key, target_root, do_coin, coin_target)
         return res, ""
 
     def refresh_daily(self, account_id=None):
@@ -1510,23 +1667,43 @@ class Api:
         task = only_task or None
 
         def execute():
-            res, err = self._execute_daily_for_target(account_id, only_task=task, refresh_only=False)
+            res, err = self._execute_daily_for_target(
+                account_id,
+                only_task=task,
+                refresh_only=False,
+                manual=True,
+            )
             if err:
                 return {"ok": False, "error": err}
             if not isinstance(res, dict):
                 return {"ok": False, "error": "每日签到执行失败，稍后重试。"}
             ok = bool(res.get("ok"))
+            tasks = res.get("tasks") or []
             failed = [
                 str(t.get("error") or t.get("message") or "未完成")
-                for t in (res.get("tasks") or [])
+                for t in tasks
                 if isinstance(t, dict) and not t.get("success")
             ]
-            gain = int(res.get("submitted_gain") or 0)
-            msg = (
-                f"已完成今日签到（本次 +{gain} 经验）"
-                if ok and gain > 0
-                else ("今日经验任务已全部完成" if ok else (failed[0] if failed else (res.get("error") or "部分任务未完成")))
+            share_limited = any(
+                isinstance(t, dict)
+                and t.get("task") == "share"
+                and bool(t.get("limited"))
+                and bool(t.get("skipped"))
+                for t in tasks
             )
+            gain = int(res.get("submitted_gain") or 0)
+            if ok and share_limited:
+                msg = (
+                    "已提交今日任务（分享接口受限已跳过，其余正常）"
+                    if gain > 0
+                    else "其余任务已完成，分享接口暂受限已跳过（可稍后重试）"
+                )
+            elif ok and gain > 0:
+                msg = f"已完成今日签到（本次 +{gain} 经验）"
+            elif ok:
+                msg = "今日经验任务已全部完成"
+            else:
+                msg = failed[0] if failed else (res.get("error") or "部分任务未完成")
             return {
                 "ok": ok,
                 "daily": res,
@@ -1674,239 +1851,21 @@ class Api:
 
         return self._run(f"account_avatar:{target_id}", fetch, mutating=False)
 
-    # Cancellation invalidates a generation before waiting for any network IO.
+    # QR login lifecycle delegates to QrBridge; private seams stay available for tests.
     def _cancel_qr(self):
-        with self._qr_lock:
-            self._qr_generation += 1
-            cancel, session = self._qr_cancel_event, self._qr_session
-            if cancel is not None:
-                cancel.set()
-            self._qr_session = self._qr_cancel_event = None
-            self._qr_target = None
-            generation = self._qr_generation
-        if session is not None:
-            self._dispose_qr(session)
-        return generation
-
-    @staticmethod
-    def _dispose_qr(session):
-        try:
-            session.cancel()
-        except Exception:
-            logging.exception("QR session cleanup failed")
-
-    def _qr_current(self, generation, session, cancel):
-        return (not self._closing.is_set() and not cancel.is_set()
-                and generation == self._qr_generation and session is self._qr_session)
+        return self._qr.cancel()
 
     def qr_start(self, account_id=None):
-        account_id = account_id or None
-        if account_id is not None:
-            try:
-                if self._store is not None:
-                    self._store.get(account_id)
-                elif account_id != getattr(self._engine, "account_id", ""):
-                    raise ValueError("unknown account")
-            except Exception:
-                return {"ok": False, "error": "账号不存在或已被移除。"}
-        with self._state:
-            if self._closing.is_set():
-                return {"ok": False, "error": "正在退出，当前不接受新操作。"}
-            self._active += 1
-        generation = self._cancel_qr()
-        session = None
-        started = False
-        cancel = threading.Event()
-        try:
-            from bilioshi.qr_login import QrLoginSession
-
-            session = QrLoginSession()
-            with self._qr_lock:
-                if self._closing.is_set() or generation != self._qr_generation:
-                    return {"ok": False, "cancelled": True, "generation": generation}
-                self._qr_session, self._qr_cancel_event = session, cancel
-                self._qr_target = account_id
-            data_uri = _qr_data_uri(session.generate())
-            with self._qr_lock:
-                if not self._qr_current(generation, session, cancel):
-                    return {"ok": False, "cancelled": True, "generation": generation}
-                with self._state:
-                    self._active += 1
-                try:
-                    threading.Thread(target=self._qr_poll, args=(generation, session, cancel),
-                                     name="web-qr", daemon=True).start()
-                    started = True
-                except Exception:
-                    self._io_finished()
-                    raise
-            return {
-                "ok": True,
-                "data_uri": data_uri,
-                "generation": generation,
-                "account_id": account_id,
-            }
-        except Exception:
-            logging.exception("QR session creation failed")
-            return {"ok": False, "generation": generation,
-                    "error": "无法连接 B 站登录服务，请检查网络后刷新二维码。"}
-        finally:
-            if session is not None and not started:
-                with self._qr_lock:
-                    if session is self._qr_session:
-                        self._qr_session = self._qr_cancel_event = None
-                self._dispose_qr(session)
-            self._io_finished()
+        return self._qr.start(account_id)
 
     def qr_refresh(self, account_id=None):
-        return self.qr_start(account_id)
-
-    def _emit_qr(self, generation, session, cancel, payload):
-        with self._qr_lock:
-            if self._qr_current(generation, session, cancel):
-                self._ui.emit("qr_state", _public({
-                    "generation": generation,
-                    "account_id": self._qr_target,
-                    **payload,
-                }))
+        return self._qr.start(account_id)
 
     def _complete_login(self, uid, account, profile, cookies, context, target_id):
-        target_id = target_id or None
-        sessdata, bili_jct = cookies["SESSDATA"], cookies["bili_jct"]
-        face = profile.get("face", "")
-        if self._store is None:
-            from bilioshi.runtime import save_login
-            from desktop.avatars import file_token, save_account_profile
-
-            options = {"context": context} if context else {}
-            save_login(sessdata, bili_jct, self._root / "credentials.json", **options)
-            save_account_profile(
-                self._root, uid, face,
-                file_token(self._root / "credentials.json"),
-            )
-            self._ui.apply_settings()
-            self._ui.push_now()
-            return getattr(self._engine, "account_id", "")
-
-        from bilioshi import safety
-        from bilioshi.accounts import UnknownAccount
-        from desktop.avatars import file_token, save_account_profile
-        from desktop.storage import initialize
-
-        try:
-            existing = self._store.by_uid(uid)
-        except UnknownAccount:
-            existing = None
-        if target_id is not None:
-            target = self._store.get(target_id)
-            if target["uid"] != uid:
-                raise ValueError("扫码账号与目标账号不一致")
-            account_id = target_id
-            existing = target
-        elif existing is not None:
-            account_id = existing["id"]
-        else:
-            account_id = f"uid-{uid}"
-            self._store.ensure_root(account_id, uid)
-            self._store.restore_retained(account_id)
-            initialize(self._store.path_for_id(account_id), [])
-
-        root = self._store.path_for_id(account_id)
-        options = {"context": context} if context else {}
-        self._store.save_credentials(account_id, sessdata, bili_jct, **options)
-        safety.bind_account(sessdata, uid, root)
-        save_account_profile(root, uid, face, file_token(root / "credentials.json"))
-        if existing is None:
-            self._store.upsert(uid, account, face)
-        else:
-            self._store.update(account_id, name=account or existing.get("name", ""), face=face)
-        # A QR refresh must not clear a platform protection hold that was
-        # retained across logout or remove/re-add.
-        if safety.status(sessdata, root).get("blocked"):
-            self._store.update(account_id, status="blocked")
-        if self._host is not None:
-            if self._host.active_id is None:
-                self._store.set_active_view(account_id)
-                self._host.active_id = account_id
-                self._host.view_id = account_id
-                self._host.reload_account(account_id)
-                self._sync_active()
-            elif account_id == self._active_account_id():
-                self._host.reload_account(account_id)
-                self._host.view(account_id)
-                self._sync_active()
-            else:
-                self._host.view(account_id)
-        else:
-            self._ui.apply_settings()
-        self._ui.push_now()
-        return account_id
+        return self._qr.complete_login(uid, account, profile, cookies, context, target_id)
 
     def _qr_poll(self, generation, session, cancel):
-        from bilioshi.qr_login import POLL_INTERVAL
-
-        try:
-            while not cancel.wait(POLL_INTERVAL):
-                result = session.poll()
-                with self._qr_lock:
-                    if not self._qr_current(generation, session, cancel):
-                        return
-                if result.state == "confirmed":
-                    cookies = result.credentials
-                    from bilioshi import safety
-
-                    if self._store is None and self._engine is not None:
-                        # Legacy single-root mode keeps the historical validation
-                        # seam; account mode validates in a throwaway root below.
-                        valid, account, profile = (
-                            self._engine.application.validate_credentials_profile(
-                                cookies["SESSDATA"], cookies["bili_jct"])
-                        )
-                    else:
-                        from bilioshi.account_migration import validate_credentials_readonly
-
-                        valid, account, profile = validate_credentials_readonly(
-                            cookies["SESSDATA"], cookies["bili_jct"])
-                    if not valid or not isinstance(profile, dict) or not profile.get("uid"):
-                        self._emit_qr(generation, session, cancel, {
-                            "state": "error", "message": "扫码已确认，但登录验证未通过，请重新扫码。"})
-                        return
-                    uid = int(profile["uid"])
-                    with self._mutations:
-                        with self._qr_lock:
-                            if not self._qr_current(generation, session, cancel):
-                                return
-                            target_id = self._qr_target
-                        try:
-                            account_id = self._complete_login(
-                                uid, account, profile, cookies, result.context, target_id)
-                        except Exception:
-                            logging.exception("Saving QR login failed")
-                            self._emit_qr(generation, session, cancel, {
-                                "state": "error",
-                                "message": "扫码成功，但账号保存失败，请检查本机权限后重试。",
-                            })
-                            return
-                        self._sync_active()
-                        if self._engine is not None and account_id == self._active_account_id():
-                            self._engine.confirm_account(account)
-                        self._emit_qr(generation, session, cancel, {
-                            "state": "confirmed",
-                            "account": account,
-                            "account_id": account_id,
-                        })
-                    return
-                if result.state not in ("waiting", "scanned", "expired"):
-                    raise ValueError("Unexpected QR state")
-                self._emit_qr(generation, session, cancel, {"state": result.state})
-                if result.state == "expired":
-                    return
-        except Exception:
-            logging.exception("QR polling failed")
-            self._emit_qr(generation, session, cancel, {
-                "state": "error", "message": "扫码登录失败，请刷新二维码重试。"})
-        finally:
-            self._dispose_qr(session)
-            self._io_finished()
+        return self._qr.poll(generation, session, cancel)
 
     def qr_cancel(self):
         return {"ok": True, "generation": self._cancel_qr()}
@@ -1961,6 +1920,7 @@ class Api:
         # Match _run's admission lock so shutdown cannot overlook an accepted call.
         with self._state:
             self._closing.set()
+        self._cancel_settle_timers()
         self._cancel_qr()
 
     def _wait_for_io(self):

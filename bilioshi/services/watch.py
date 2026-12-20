@@ -1,12 +1,51 @@
 import sys
 import time
 import uuid
+from pathlib import Path
 from typing import Optional, Dict
 from ..policies import *
 from .. import safety
+from ..context import CURRENT
 from ..operating_mode import current_profile
+from ..runtime import file_stat_signature, read_json
 from .credit_clock import CreditClock
 from .watch_progress import WatchProgressMonitor, room_daily_complete
+
+
+def _stop_event():
+    context = CURRENT.get()
+    return getattr(context, "stop_event", None) if context is not None else None
+
+
+def _is_stopping():
+    event = _stop_event()
+    return bool(event is not None and event.is_set())
+
+
+def _sync_live_policy(task_runner, tasks_schedule, root, state_cache):
+    """Hot-reload reaction switches when settings.json changes mid-stream."""
+    settings_path = root / "settings.json"
+    sig = file_stat_signature(settings_path)
+    if sig is None or sig == state_cache.get("sig"):
+        return
+    state_cache["sig"] = sig
+    try:
+        saved = read_json(settings_path, {})
+    except (OSError, ValueError):
+        return
+    if not isinstance(saved, dict):
+        return
+    revive = bool(saved.get("auto_revive", getattr(task_runner, "auto_revive", True)))
+    intimacy = bool(saved.get("auto_danmaku_intimacy", getattr(task_runner, "auto_intimacy", True)))
+    like = bool(saved.get("auto_like", getattr(task_runner, "auto_like", False)))
+    if hasattr(task_runner, "auto_revive"):
+        task_runner.auto_revive = revive
+    if hasattr(task_runner, "auto_intimacy"):
+        task_runner.auto_intimacy = intimacy
+    if hasattr(task_runner, "auto_like"):
+        task_runner.auto_like = like
+    tasks_schedule.enabled = bool(revive or intimacy or like)
+    tasks_schedule.likes = bool(like)
 
 
 def intimacy_change(before, after, start_day, end_day, *, _gateway):
@@ -217,6 +256,7 @@ def watch_room(
     medal_info: Optional[Dict] = None,
     auto_revive: bool = True,
     auto_intimacy: bool = True,
+    watch_only: bool = False,
     *,
     _gateway,
 ) -> Dict:
@@ -237,6 +277,8 @@ def watch_room(
         return error_result
     chain, task_runner, progress_monitor = setup
     if until_offline:
+        ctx = CURRENT.get()
+        effective_watch_only = bool(watch_only or (ctx is not None and getattr(ctx, "watch_only", False)))
         return _watch_until_offline(
             chain,
             task_runner,
@@ -253,6 +295,7 @@ def watch_room(
             progress_monitor=progress_monitor,
             auto_revive=auto_revive,
             auto_intimacy=auto_intimacy,
+            watch_only=effective_watch_only,
         )
     return _watch_duration(
         chain,
@@ -287,15 +330,25 @@ def _watch_until_offline(
     progress_monitor=None,
     auto_revive=None,
     auto_intimacy=None,
+    watch_only=False,
 ):
     title_str = f"「{title}」" if title else ""
     start_clock = time.strftime("%H:%M")
     _gateway._notify(f"🔴 **{name}** 开播啦！{title_str}\n开始时间：{start_clock}，自动挂机中...")
     tasks = TaskSchedule(task_runner, room_id, _gateway,
                          enabled=send_danmaku or send_live_likes, likes=send_live_likes)
+    policy_root = getattr(task_runner, "root", None)
+    if not isinstance(policy_root, Path):
+        policy_root = None
+    policy_cache = {}
+    ctx = CURRENT.get()
+    watch_only = bool(watch_only or (ctx is not None and getattr(ctx, "watch_only", False)))
+    if not watch_only and policy_root is not None:
+        policy_cache["sig"] = file_stat_signature(policy_root / "settings.json")
     refreshed_keys = set()
     beats_ok = 0
     beat_num = 0
+    last_status_check_beat = 0
     consecutive_fail = 0
     start_time = time.time()
     tasks.check(chain)
@@ -312,6 +365,18 @@ def _watch_until_offline(
         return _watch_completed_result(name, room_id, beats_ok, beat_num, start_time, progress_monitor)
     print(f"    ⏱  开始挂机直到下播（每 {interval}s 心跳一次）...", file=sys.stderr)
     while True:
+        if _is_stopping():
+            return {
+                "name": name,
+                "room": room_id,
+                "success": beats_ok > 0,
+                "beats_ok": beats_ok,
+                "beats_total": beat_num,
+                "minutes": int((time.time() - start_time) / 60),
+                "stopped_reason": "stopped",
+                "x25kn": True,
+                "watch_progress": progress_monitor.result if progress_monitor else {},
+            }
         hold = safety.status(sessdata)
         if safety.blocks_watch(hold):
             return {
@@ -327,6 +392,18 @@ def _watch_until_offline(
             }
         beat_num += 1
         result = chain.beat()
+        if _is_stopping():
+            return {
+                "name": name,
+                "room": room_id,
+                "success": beats_ok > 0 or bool(result),
+                "beats_ok": beats_ok + (1 if result else 0),
+                "beats_total": beat_num,
+                "minutes": int((time.time() - start_time) / 60),
+                "stopped_reason": "stopped",
+                "x25kn": True,
+                "watch_progress": progress_monitor.result if progress_monitor else {},
+            }
         if result:
             beats_ok += 1
             consecutive_fail = 0
@@ -353,7 +430,15 @@ def _watch_until_offline(
                 f"    💓 心跳 {beat_num}(X25Kn)  已挂 {elapsed_min} 分钟  ok:{beats_ok}",
                 file=sys.stderr,
             )
-        status = _gateway._get_single_room_status(room_id, sessdata, bili_jct)
+        should_check_status = (
+            beat_num <= 2
+            or not result
+            or (beat_num - last_status_check_beat) >= 2
+        )
+        status = None
+        if should_check_status:
+            last_status_check_beat = beat_num
+            status = _gateway._get_single_room_status(room_id, sessdata, bili_jct)
         if status and status.get("live_status") != 1:
             if progress_monitor:
                 progress_monitor.check(force=True)
@@ -392,6 +477,13 @@ def _watch_until_offline(
             }
         if result and progress_monitor:
             progress_monitor.maybe_recover(chain)
+        if not watch_only and policy_root is not None:
+            _sync_live_policy(task_runner, tasks, policy_root, policy_cache)
+            send_danmaku = bool(
+                getattr(task_runner, "auto_revive", send_danmaku)
+                or getattr(task_runner, "auto_intimacy", send_danmaku)
+            )
+            send_live_likes = bool(getattr(task_runner, "auto_like", send_live_likes))
         tasks.check(chain)
         if _maybe_finish_completed(
             progress_monitor,
@@ -654,6 +746,8 @@ class TaskSchedule:
         if not (self.enabled and self.likes):
             return
         while self.enabled:
+            if _is_stopping():
+                return
             now = time.monotonic()
             end = _beat_due_at(chain) - HEARTBEAT_TASK_MARGIN - 1
             if self.limit is not None:
@@ -665,7 +759,12 @@ class TaskSchedule:
                 return
             if now < due:
                 # Re-read mode during long waits so an applied change takes effect.
-                time.sleep(min(5, due - now, end - now))
+                delay = min(5, due - now, end - now)
+                stop = _stop_event()
+                if stop is not None:
+                    stop.wait(delay)
+                else:
+                    time.sleep(delay)
             else:
                 self.check(chain, limit=self.limit)
                 if not self.continuing:

@@ -18,10 +18,15 @@ from bilioshi.accounts import ACCOUNT_MARKER
 from bilioshi.growth import load_history
 from bilioshi.members import load_account_members, load_members
 from bilioshi.redaction import forget_secrets, redact, redact_paths, register_secrets
-from bilioshi.runtime import APP_VERSION, read_json, task_day, write_json
+from bilioshi.runtime import APP_VERSION, file_stat_signature, read_json, task_day, write_json
 from bilioshi.safety import blocks_watch, describe_hold
 from bilioshi.secret_store import discard, is_envelope, seal, unseal
 from desktop.storage import load_config, resolve_auto_watch
+
+_DEFAULT_READ_JSON = read_json
+_SYNC_CACHE_LOCK = threading.Lock()
+_SYNC_SETTINGS_CACHE = {}
+_SYNC_TOKEN_PRESENT_CACHE = {}
 
 DEFAULTS = {
     "enabled": False,
@@ -69,6 +74,10 @@ def mobile_sync_settings_path(root) -> Path:
 
 def mobile_sync_credentials_path(root) -> Path:
     return Path(root) / "state" / "mobile-sync.credentials.json"
+
+
+def mobile_sync_state_path(root) -> Path:
+    return Path(root) / "state" / "mobile-sync-state.json"
 
 
 def normalize_endpoint(url) -> str:
@@ -143,11 +152,29 @@ def _read_credential_envelope(root) -> dict:
 
 def has_mobile_sync_token(root) -> bool:
     """Check whether a sealed sync token exists without decrypting it."""
+    path = mobile_sync_credentials_path(root)
+    key = str(path)
+    sig = file_stat_signature(path)
+    if sig is None:
+        with _SYNC_CACHE_LOCK:
+            _SYNC_TOKEN_PRESENT_CACHE.pop(key, None)
+        return False
+    with _SYNC_CACHE_LOCK:
+        cached = _SYNC_TOKEN_PRESENT_CACHE.get(key)
+        if cached is not None and cached[0] == sig:
+            return cached[1]
     try:
         saved = _read_credential_envelope(root)
     except (OSError, ValueError):
         return False
-    return is_envelope(saved) and bool(saved.get("payload") or saved.get("reference"))
+    present = is_envelope(saved) and bool(saved.get("payload") or saved.get("reference"))
+    new_sig = file_stat_signature(path)
+    if new_sig is not None:
+        with _SYNC_CACHE_LOCK:
+            if len(_SYNC_TOKEN_PRESENT_CACHE) >= 64:
+                _SYNC_TOKEN_PRESENT_CACHE.clear()
+            _SYNC_TOKEN_PRESENT_CACHE[key] = (new_sig, present)
+    return present
 
 
 def load_mobile_sync_token(root) -> str:
@@ -167,16 +194,36 @@ def load_mobile_sync_token(root) -> str:
 
 def load_mobile_sync_settings(root) -> dict:
     """Load validated public mobile sync settings, falling back safely if missing."""
+    path = mobile_sync_settings_path(root)
+    key = str(path)
+    if read_json is _DEFAULT_READ_JSON:
+        sig = file_stat_signature(path)
+        if sig is None:
+            with _SYNC_CACHE_LOCK:
+                _SYNC_SETTINGS_CACHE.pop(key, None)
+            return dict(DEFAULTS)
+        with _SYNC_CACHE_LOCK:
+            cached = _SYNC_SETTINGS_CACHE.get(key)
+            if cached is not None and cached[0] == sig:
+                return dict(cached[1])
     try:
-        raw = read_json(mobile_sync_settings_path(root), {})
+        raw = read_json(path, {})
     except (OSError, ValueError):
         raw = {}
     if not isinstance(raw, dict):
         raw = {}
     try:
-        return validate_settings(raw)
+        validated = validate_settings(raw)
     except ValueError:
-        return dict(DEFAULTS)
+        validated = dict(DEFAULTS)
+    if read_json is _DEFAULT_READ_JSON:
+        new_sig = file_stat_signature(path)
+        if new_sig is not None:
+            with _SYNC_CACHE_LOCK:
+                if len(_SYNC_SETTINGS_CACHE) >= 64:
+                    _SYNC_SETTINGS_CACHE.clear()
+                _SYNC_SETTINGS_CACHE[key] = (new_sig, validated)
+    return dict(validated)
 
 
 def load_mobile_sync_public_settings(root) -> dict:
@@ -237,6 +284,9 @@ def save_mobile_sync_settings(root, config, *, write_token=None, clear_token=Fal
             raise ValueError("启用手机只读同步前，请先填写写入口令")
 
     write_json(mobile_sync_settings_path(root), validated)
+    with _SYNC_CACHE_LOCK:
+        _SYNC_SETTINGS_CACHE.pop(str(mobile_sync_settings_path(root)), None)
+        _SYNC_TOKEN_PRESENT_CACHE.pop(str(cred_path), None)
     return {**validated, "has_token": token_present}
 
 
@@ -711,6 +761,43 @@ class MobileSnapshotSyncer:
         self._next_sync_at = 0.0
         self._last_hash = ""
         self._last_pushed_config = None
+        self._restore_persisted_state()
+
+    def _restore_persisted_state(self):
+        try:
+            saved = read_json(mobile_sync_state_path(self.root), {})
+        except (OSError, ValueError):
+            return
+        if not isinstance(saved, dict):
+            return
+        last_hash = saved.get("last_hash")
+        last_sync_at = saved.get("last_sync_at")
+        last_cfg = saved.get("last_pushed_config")
+        if (
+            isinstance(last_hash, str)
+            and last_hash
+            and isinstance(last_sync_at, (int, float))
+            and math.isfinite(last_sync_at)
+            and isinstance(last_cfg, list)
+            and len(last_cfg) == 2
+        ):
+            with self._lock:
+                self._last_hash = last_hash
+                self._last_sync_at = float(last_sync_at)
+                self._last_pushed_config = (str(last_cfg[0]), bool(last_cfg[1]))
+
+    def _persist_state(self, last_hash: str, last_sync_at: float, cfg_key):
+        try:
+            write_json(
+                mobile_sync_state_path(self.root),
+                {
+                    "last_hash": last_hash,
+                    "last_sync_at": float(last_sync_at),
+                    "last_pushed_config": [str(cfg_key[0]), bool(cfg_key[1])],
+                },
+            )
+        except OSError:
+            logging.warning("Cannot persist mobile sync dedupe state")
 
     def start(self):
         with self._lock:
@@ -804,6 +891,7 @@ class MobileSnapshotSyncer:
                     self._last_error = ""
                     self._consecutive_failures = 0
                     self._next_sync_at = finished + cfg["interval_seconds"]
+                    self._persist_state(digest, finished, cfg_key)
                 else:
                     self._last_result = "error"
                     self._last_error = redact(str(result.get("error") or "同步失败"))

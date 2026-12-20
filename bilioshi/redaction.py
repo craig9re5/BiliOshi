@@ -26,8 +26,16 @@ _WIN_HOME = re.compile(
     re.I,
 )
 _POSIX_HOME = re.compile(r"/(?:home|Users)/[A-Za-z0-9_.\-]+")
-_known = set()
+_HEADER_SECRET = re.compile(r"(?im)((?:set-cookie|cookie|authorization)\s*:\s*)[^\r\n]+")
+_MAX_KNOWN_SECRETS = 512
+_known = {}
+_sorted_known = ()
 _lock = threading.Lock()
+
+
+def _rebuild_sorted_known():
+    global _sorted_known
+    _sorted_known = tuple(sorted(_known, key=len, reverse=True))
 
 
 def _secret_variants(item):
@@ -50,9 +58,22 @@ def register_secrets(value):
             key_text = str(key)
             if _SECRET_KEYS.match(key_text) or key_text.lower().startswith(("buvid", "live_buvid")) or key == "sid":
                 if isinstance(item, str) and len(item) >= 12:
+                    if item in _known:
+                        continue
                     variants = _secret_variants(item)
                     with _lock:
-                        _known.update(variants)
+                        changed = False
+                        for variant in variants:
+                            if variant not in _known:
+                                _known[variant] = None
+                                changed = True
+                        if len(_known) > _MAX_KNOWN_SECRETS:
+                            overflow = len(_known) - _MAX_KNOWN_SECRETS
+                            for old_key in list(_known)[:overflow]:
+                                _known.pop(old_key, None)
+                            changed = True
+                        if changed:
+                            _rebuild_sorted_known()
             if isinstance(item, (dict, list, tuple)):
                 register_secrets(item)
     elif isinstance(value, (list, tuple)):
@@ -67,8 +88,12 @@ def forget_secrets(value):
             if (_SECRET_KEYS.match(key_text) or key_text.lower().startswith(("buvid", "live_buvid")) or key == "sid") and isinstance(item, str):
                 variants = _secret_variants(item)
                 with _lock:
+                    changed = False
                     for variant in variants:
-                        _known.discard(variant)
+                        if _known.pop(variant, None) is not None:
+                            changed = True
+                    if changed:
+                        _rebuild_sorted_known()
             elif isinstance(item, (dict, list, tuple)):
                 forget_secrets(item)
     elif isinstance(value, (list, tuple)):
@@ -86,13 +111,11 @@ def redact(value):
         return [redact(item) for item in value]
     if not isinstance(value, str):
         return value
-    with _lock:
-        secrets = sorted(_known, key=len, reverse=True)
+    secrets = _sorted_known
     for secret in secrets:
-        value = value.replace(secret, "[REDACTED]")
-    value = re.sub(
-        r"(?im)((?:set-cookie|cookie|authorization)\s*:\s*)[^\r\n]+", r"\1[REDACTED]", value
-    )
+        if secret in value:
+            value = value.replace(secret, "[REDACTED]")
+    value = _HEADER_SECRET.sub(r"\1[REDACTED]", value)
     return _ASSIGNMENT.sub(r"\1[REDACTED]", value)
 
 

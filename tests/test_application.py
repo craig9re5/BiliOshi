@@ -6,6 +6,7 @@ from contextlib import redirect_stdout, redirect_stderr
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -268,6 +269,55 @@ class DispatchTests(unittest.TestCase):
         dispatcher.close()
         dispatcher.post(lambda: self.fail("must not run"))
         self.assertTrue(dispatcher.callbacks.empty())
+
+
+class ProbeCachingTests(unittest.TestCase):
+    def test_probe_reuses_fresh_offline_tasks_unless_forced(self):
+        from bilioshi.application import AppContext
+        from bilioshi.runtime import task_day
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            members = [
+                {"room": 1, "uid": 11, "name": "离线主播"},
+                {"room": 2, "uid": 22, "name": "开播主播"},
+            ]
+            gateway = Mock()
+            gateway.check_live_status.return_value = {
+                1: {"live_status": 0},
+                2: {"live_status": 1},
+            }
+            gateway.get_my_medals.return_value = {}
+            gateway.get_fans_club_task_info.return_value = {"task_info": []}
+            app = AppContext(root, gateway=gateway)
+            cached_entry = {
+                "day": task_day(),
+                "updated": time.time(),
+                "tasks": [{"jump_type": "sendDanmu", "is_done": False}],
+            }
+            with patch.object(app, "credentials", return_value=("s", "c")), \
+                 patch.object(app, "safety_status", return_value={"blocked": False}), \
+                 patch.object(app, "validate_credentials", return_value=(True, "账号")):
+                res = app.probe(
+                    members,
+                    previous_tasks={"1": cached_entry},
+                    previous_statuses={"1": {"live_status": 0}, "2": {"live_status": 0}},
+                )
+                self.assertEqual(res["tasks"]["1"], cached_entry)
+                queried_rooms = [c.args[0] for c in gateway.get_fans_club_task_info.call_args_list]
+                self.assertEqual(queried_rooms, [2])
+
+                gateway.get_fans_club_task_info.reset_mock()
+                app.probe(
+                    members,
+                    previous_tasks={"1": cached_entry},
+                    previous_statuses={"1": {"live_status": 0}, "2": {"live_status": 0}},
+                    force_all_tasks=True,
+                )
+                self.assertEqual(
+                    sorted(c.args[0] for c in gateway.get_fans_club_task_info.call_args_list),
+                    [1, 2],
+                )
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import urllib.parse
 from typing import Optional, Dict
 from ..policies import *
 from .. import safety
-from ..danmaku_pacing import send_paced
+from ..danmaku_pacing import send_paced, shared_lock_path
 from ..runtime import data_dir
 from ..operating_mode import current_profile
 from ..task_window import TaskDeferred, check_window, wait
@@ -114,11 +114,15 @@ def report_live_likes(
         return resp
 
     try:
+        lock_dir = data_dir() / "locks"
         resp = send_paced(
             send,
-            lock_path=data_dir() / "locks" / f"like-send-{safety.identity(sessdata)}.lock",
+            lock_path=lock_dir / f"like-send-{safety.identity(sessdata)}.lock",
             min_interval=current_profile().like_send_seconds * safety.pace_multiplier(sessdata),
             jitter_ratio=0.15,
+            global_lock_path=shared_lock_path(lock_dir, "global-like.lock"),
+            global_min_interval=3.0,
+            global_jitter_ratio=0.3,
         )
     except TimeoutError:
         raise TaskDeferred("点赞队列繁忙，等待下次检查")

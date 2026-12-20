@@ -10,10 +10,10 @@ from pathlib import Path
 from typing import Optional, Tuple
 from .credentials import cookie_path
 from .runtime import read_json
-from .session_headers import session_headers
+from .session_headers import DEFAULT_UA, session_headers
 from .http import request_json
 
-_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+_UA = DEFAULT_UA
 
 
 def _load_local_cookies() -> Tuple[Optional[str], Optional[str]]:

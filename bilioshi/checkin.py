@@ -15,8 +15,9 @@ from .credentials import cookie_path
 from .danmaku_pacing import send_paced
 from .members import MEMBERS, load_members
 from .runtime import save_login
+from .session_headers import DEFAULT_UA
 
-_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+_UA = DEFAULT_UA
 _SEND_URL = "https://api.live.bilibili.com/msg/send"
 LIGHT_UP_COUNT = 10
 INTIMACY_COUNT = 5

@@ -18,6 +18,7 @@ from .services.watch_progress import has_no_fans_medal
 from . import safety
 
 _DEFAULT_READ_JSON = read_json
+OFFLINE_TASK_TTL = 1800
 
 
 class AppContext:
@@ -113,6 +114,7 @@ class AppContext:
         coin_with_like=False,
         only_task=None,
         members=None,
+        manual=False,
     ):
         from .services.daily_exp import run_daily_tasks
 
@@ -128,6 +130,7 @@ class AppContext:
                 coin_with_like=coin_with_like,
                 only_task=only_task,
                 members=members,
+                manual=manual,
             )
 
     def validate_credentials_profile(self, sessdata, bili_jct):
@@ -288,6 +291,43 @@ class AppContext:
                 f"{failed['name']}未通过：{failed['detail']}" if failed else "账号状态检测未通过",
             )
 
+    def _probe_daily_endpoints(self, sessdata, bili_jct, hold):
+        """Query read-only main-site daily reward endpoint with safety_probe=True."""
+        checks = []
+        with use_context(self.runtime):
+            resp = http.request_json(
+                "https://api.bilibili.com/x/member/web/exp/reward",
+                session_headers(sessdata, bili_jct, "https://account.bilibili.com/"),
+                safety_probe=True,
+            )
+            code = resp.get("code")
+            ok = code == 0
+            msg = str(resp.get("message") or "").strip()
+            checks.append(
+                {
+                    "name": "每日任务进度查询",
+                    "ok": ok,
+                    "code": code,
+                    "detail": "返回正常" if ok else f"{msg or '请求异常'}",
+                }
+            )
+            if code in (-101, -111) or resp.get("error_kind") == "auth":
+                safety.hold_account(
+                    sessdata,
+                    "auth",
+                    "登录已失效，请重新扫码登录",
+                    code=code,
+                    operation=hold.get("operation"),
+                    raw_message=msg,
+                    root=self.root,
+                )
+                return checks, False, True, "登录会话已失效，请重新扫码登录"
+            if ok:
+                return checks, True, False, "账号状态检测通过：登录状态与主站日常接口均返回正常"
+            if code in (-352, -412, 412, -403, 403):
+                return checks, False, False, "主站接口仍受平台限制，请稍后重试或在网页端确认账号状态"
+            return checks, False, False, f"每日任务进度查询未通过：{msg or '请求异常'}"
+
     def probe_safety(self, *, auto=False, auto_resume=False):
         """Run read-only live checks against the active safety hold and optionally recover."""
         hold = self.safety_status()
@@ -327,7 +367,11 @@ class AppContext:
                 "hold": updated, "summary": str(msg or "网络请求失败"), "checks": checks,
             }
 
-        live_checks, all_passed, auth_failed, summary = self._probe_live_endpoints(sessdata, bili_jct, hold)
+        op_kind = (hold.get("operation") or {}).get("kind")
+        if op_kind in safety.DAILY_EXP_OPS:
+            live_checks, all_passed, auth_failed, summary = self._probe_daily_endpoints(sessdata, bili_jct, hold)
+        else:
+            live_checks, all_passed, auth_failed, summary = self._probe_live_endpoints(sessdata, bili_jct, hold)
         checks.extend(live_checks)
         if auth_failed:
             return {
@@ -374,6 +418,19 @@ class AppContext:
             [],
         )
 
+    def remove_members(self, rooms):
+        targets = set(rooms)
+        removed = [0]
+
+        def change(members):
+            before = len(members)
+            kept = [m for m in members if m["room"] not in targets]
+            removed[0] = before - len(kept)
+            return kept
+
+        update_json(self.root / "members.json", change, [])
+        return removed[0]
+
     def medals(self):
         return self.call("get_all_user_medals", *self.credentials())
 
@@ -385,7 +442,7 @@ class AppContext:
             return "no_medal"
         return "ok" if self.call("wear_medal", info["medal_id"], *credentials) else "fail"
 
-    def probe(self, members):
+    def probe(self, members, *, previous_tasks=None, previous_statuses=None, force_all_tasks=False):
         credentials = self.credentials()
         hold = self.safety_status()
         if safety.blocks_watch(hold):
@@ -402,7 +459,14 @@ class AppContext:
         # to cross midnight, so growth samples use this timestamp, not the end
         # of the whole probe.
         medals_at = time.time()
-        tasks, errors = self._query_tasks(members, credentials)
+        tasks, errors = self._query_tasks(
+            members,
+            credentials,
+            statuses=statuses,
+            previous_tasks=previous_tasks,
+            previous_statuses=previous_statuses,
+            force_all_tasks=force_all_tasks,
+        )
         missing = [m["name"] for m in members if m["room"] not in statuses]
         result = {
             "statuses": statuses,
@@ -455,14 +519,44 @@ class AppContext:
             entry["free_intimacy"] = free_intimacy
         return key, entry, None
 
-    def _query_tasks(self, members, credentials):
+    def _query_tasks(
+        self,
+        members,
+        credentials,
+        *,
+        statuses=None,
+        previous_tasks=None,
+        previous_statuses=None,
+        force_all_tasks=False,
+    ):
         tasks, errors = ({}, {})
-        if len(members) <= 1:
-            results = [self._query_one_task(member, credentials) for member in members]
+        to_query = []
+        now = time.time()
+        today = task_day()
+        use_cache = isinstance(previous_tasks, dict) and not force_all_tasks
+        for member in members:
+            key = str(member["room"])
+            if use_cache:
+                cur_live = (statuses or {}).get(member["room"], {}).get("live_status")
+                prev_live = (previous_statuses or {}).get(key, {}).get("live_status")
+                prev_entry = previous_tasks.get(key)
+                if (
+                    cur_live in (0, 2)
+                    and prev_live in (0, 2)
+                    and isinstance(prev_entry, dict)
+                    and prev_entry.get("day") == today
+                    and (now - float(prev_entry.get("updated") or 0)) < OFFLINE_TASK_TTL
+                    and isinstance(prev_entry.get("tasks"), list)
+                ):
+                    tasks[key] = prev_entry
+                    continue
+            to_query.append(member)
+        if len(to_query) <= 1:
+            results = [self._query_one_task(member, credentials) for member in to_query]
         else:
-            with ThreadPoolExecutor(max_workers=min(4, len(members))) as pool:
+            with ThreadPoolExecutor(max_workers=min(4, len(to_query))) as pool:
                 results = list(
-                    pool.map(lambda member: self._query_one_task(member, credentials), members)
+                    pool.map(lambda member: self._query_one_task(member, credentials), to_query)
                 )
         for key, task_entry, error in results:
             if error:

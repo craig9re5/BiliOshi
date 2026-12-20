@@ -1,3 +1,20 @@
+from desktop.daily_scheduler import (
+    DAILY_MAX_SHARE_AUTO_ATTEMPTS,
+    DAILY_MAX_TRANSIENT_RETRIES,
+    DAILY_SETTLE_DELAY_SECONDS,
+    DAILY_TRANSIENT_BACKOFFS,
+    DailyScheduleState,
+    _daily_share_cooldown_until,
+    _share_task_limited,
+    call_run_daily,
+    daily_coin_target,
+    daily_needs_run,
+    daily_settings_expanded,
+    daily_window_timestamp,
+    is_safety_probe_due,
+    next_daily_action,
+)
+from desktop.inproc_worker import spawn_inproc
 from desktop.health import check_progress, heartbeat_timeout, number, recovery_delay
 from desktop.snapshot import (
     current_watch_warning_signature,
@@ -5,8 +22,10 @@ from desktop.snapshot import (
     project_snapshot,
 )
 from bilioshi.application import AppContext
+from datetime import datetime, timedelta, timezone
 import logging
 import hashlib
+import inspect
 import json
 import os
 import subprocess
@@ -18,6 +37,7 @@ from pathlib import Path
 from desktop.storage import load_config, read_json, write_json, read_status
 from desktop.windows import Job
 from bilioshi import runtime as _runtime
+from bilioshi import safety as _safety
 from bilioshi.runtime import file_stat_signature, update_json, append_event, task_day
 from bilioshi.safety import blocks_watch, format_task_errors
 from bilioshi.growth import record_samples
@@ -91,7 +111,9 @@ class Engine:
         self.daily_thread = None
         self.daily = {}
         self.profile = {}
-        self.auto_daily_attempted_day = ""
+        self._daily_state = DailyScheduleState()
+        self._daily_stagger_index = 0
+        self._daily_not_before = 0.0
         self._probe_verified_for_daily = False
         self._load_daily_cache()
         self.known_live = set()
@@ -215,9 +237,16 @@ class Engine:
                     for k in ("auto_watch", "auto_revive", "auto_danmaku_intimacy", "auto_like")
                 )
             )
+            hard_policy_changed = (
+                config.get("auto_watch") != self.config.get("auto_watch")
+                or any(
+                    bool(self.config.get(k)) and not bool(config.get(k))
+                    for k in ("auto_revive", "auto_danmaku_intimacy", "auto_like")
+                )
+            )
             credentials_changed = signature != self.credentials_signature
             changed = config != self.config or members != self.members or credentials_changed
-            if policy_changed or credentials_changed:
+            if hard_policy_changed or credentials_changed:
                 self.stop_children("settings_changed")
                 self.manual_reconnects.clear()
             if credentials_changed:
@@ -230,13 +259,10 @@ class Engine:
                 self.status_times, self.status_errors, self.task_errors = ({}, {}, {})
                 self.daily = {}
                 self.profile = {}
-                self.auto_daily_attempted_day = ""
+                self._daily_state.reset()
                 self._probe_verified_for_daily = False
-            elif (
-                (config.get("do_coin") and not self.config.get("do_coin"))
-                or (config.get("auto_daily_exp", True) and not self.config.get("auto_daily_exp", True))
-            ):
-                self.auto_daily_attempted_day = ""
+            elif daily_settings_expanded(self.config, config):
+                self._daily_state.reset()
             keep = {m["room"] for m in members}
             self.manual_reconnects = {room: request for room, request in self.manual_reconnects.items() if room in keep}
             self.worker_retries = {room: retry for room, retry in self.worker_retries.items() if room in keep}
@@ -270,6 +296,10 @@ class Engine:
             return changed
 
     def spawn(self, *args):
+        if os.environ.get("BILIOSHI_INPROC_WORKERS") == "1":
+            handle = spawn_inproc(self.root, args)
+            if handle is not None:
+                return handle
         env = {**os.environ, "BILIOSHI_APP_DATA": str(self.root), "PYTHONIOENCODING": "utf-8"}
         proc = subprocess.Popen(
             command(*args),
@@ -354,6 +384,14 @@ class Engine:
         with self.lock:
             if delay_seconds and delay_seconds > 0:
                 self.next_check = max(self.next_check, time.time() + float(delay_seconds))
+
+    def stagger_daily_run(self, stagger_index, startup_delay=0.0):
+        with self.lock:
+            self._daily_stagger_index = max(0, int(stagger_index or 0))
+            if startup_delay and startup_delay > 0:
+                self._daily_not_before = max(
+                    self._daily_not_before, time.time() + float(startup_delay)
+                )
 
     def suspend(self, reason="account_suspended"):
         """Stop this account's IO but keep its Engine, thread and Job alive."""
@@ -628,6 +666,20 @@ class Engine:
         if self.notifications is not None:
             self.notifications.join(timeout=5)
 
+    @property
+    def auto_daily_attempted_day(self):
+        return self._daily_state.completed_day
+
+    @auto_daily_attempted_day.setter
+    def auto_daily_attempted_day(self, value):
+        val = str(value or "")
+        if not val:
+            self._daily_state.reset()
+        else:
+            self._daily_state.completed_day = val
+            self._daily_state.day = val
+            self._daily_state.retry_at = 0.0
+
     def _load_daily_cache(self):
         try:
             saved = read_json(self.root / "state" / "daily-exp.json", {})
@@ -640,37 +692,94 @@ class Engine:
                 self.profile = dict(user)
 
     def _daily_needs_run(self, today):
-        if not self.config.get("auto_daily_exp", True):
-            return False
-        if not isinstance(self.daily, dict) or self.daily.get("day") != today or not self.daily.get("ok"):
-            return True
-        ledger = self.daily.get("ledger") or {}
-        if not isinstance(ledger, dict):
-            return True
-        if not (ledger.get("login") and ledger.get("watch") and ledger.get("share")):
-            return True
-        if self.config.get("do_coin"):
-            target = max(0, min(5, int(self.config.get("coin_target", 5) or 0)))
-            if int(ledger.get("coins_count") or 0) < target:
-                return True
-        return False
+        return daily_needs_run(self.config, self.daily, today)
 
-    def _run_daily_worker(self, *, auto=False, only_task=None):
+    def _daily_ready_at(self, today):
+        seed = self.account_id or str(self.root)
+        return max(
+            daily_window_timestamp(today, seed, self._daily_stagger_index),
+            self._daily_not_before,
+        )
+
+    def _daily_next_run_at(self, now=None):
+        if (
+            self.suspended
+            or self.paused
+            or self.safety.get("blocked")
+        ):
+            return 0.0
+        today = task_day()
+        if self._daily_state.settle_at > 0 and self._daily_state.settle_day == today:
+            return self._daily_state.settle_at
+        if not self.config.get("auto_daily_exp", True):
+            return 0.0
+        if self._daily_state.completed_day == today:
+            return 0.0
+        if not self._daily_needs_run(today):
+            return 0.0
+        return max(self._daily_ready_at(today), self._daily_state.retry_at)
+
+    def _apply_daily_user_locked(self, res):
+        if isinstance(res, dict) and isinstance(res.get("user"), dict):
+            user = res["user"]
+            self.profile = dict(user)
+            if user.get("name"):
+                self.account = user["name"]
+                self.account_checked_at = max(
+                    self.account_checked_at,
+                    float(res.get("updated") or time.time()),
+                )
+                self._probe_verified_for_daily = True
+
+    def _run_daily_settle_worker(self):
         res = None
         try:
-            if auto:
+            with self.daily_lock:
                 with self.lock:
-                    cfg = dict(self.config)
-                    members = list(self.members)
-                    if self.suspended or self.paused or self.stopping.is_set() or blocks_watch(self.safety):
+                    if self.suspended or self.paused or self.stopping.is_set() or self.safety.get("blocked"):
                         return None
-                res = self.application.run_daily(
+                    cfg = dict(self.config)
+                res = self.application.daily_status(
                     do_coin=bool(cfg.get("do_coin", False)),
-                    coin_target=max(0, min(5, int(cfg.get("coin_target", 5) or 0))),
-                    prefer_medals=bool(cfg.get("prefer_medals", True)),
-                    coin_with_like=bool(cfg.get("coin_with_like", False)),
-                    members=members,
+                    coin_target=daily_coin_target(cfg),
                 )
+                return res
+        except Exception:
+            logging.exception("Daily EXP settlement refresh failed")
+            return None
+        finally:
+            with self.lock:
+                self.daily_running = False
+                if isinstance(res, dict) and ("ledger" in res or "tasks" in res):
+                    self.daily = res
+                else:
+                    self._load_daily_cache()
+                self._apply_daily_user_locked(res)
+                self.safety = self.application.safety_status()
+                if not self.stopping.is_set() and not self.suspended:
+                    self.persist()
+
+    def _run_daily_worker(self, *, auto=False, only_task=None, run_day=None):
+        res = None
+        aborted_pre_run = False
+        try:
+            if auto:
+                with self.daily_lock:
+                    with self.lock:
+                        cfg = dict(self.config)
+                        members = list(self.members)
+                        if self.suspended or self.paused or self.stopping.is_set() or self.safety.get("blocked"):
+                            aborted_pre_run = True
+                            return None
+                    res = call_run_daily(
+                        self.application,
+                        manual=False,
+                        do_coin=bool(cfg.get("do_coin", False)),
+                        coin_target=daily_coin_target(cfg),
+                        prefer_medals=bool(cfg.get("prefer_medals", True)),
+                        coin_with_like=bool(cfg.get("coin_with_like", False)),
+                        members=members,
+                    )
             else:
                 res = self.execute_daily_sync(only_task=only_task)
             return res
@@ -681,50 +790,65 @@ class Engine:
             with self.lock:
                 self.daily_running = False
                 if auto:
-                    self._load_daily_cache()
-                    if isinstance(res, dict) and isinstance(res.get("user"), dict):
-                        user = res["user"]
-                        if user.get("name"):
-                            self.account = user["name"]
-                            self.account_checked_at = max(
-                                self.account_checked_at,
-                                float(res.get("updated") or time.time()),
-                            )
+                    if isinstance(res, dict) and ("ledger" in res or "tasks" in res):
+                        self.daily = res
+                    else:
+                        self._load_daily_cache()
+                    self._apply_daily_user_locked(res)
                     self.safety = self.application.safety_status()
+                    if not aborted_pre_run:
+                        self._daily_state.record_auto_outcome(
+                            res,
+                            run_day or task_day(),
+                            time.time(),
+                            application=self.application,
+                        )
                     if not self.stopping.is_set() and not self.suspended:
                         self.persist()
 
     def _maybe_schedule_daily(self, now):
-        verified = self._probe_verified_for_daily or (
-            not self._live_monitoring_enabled() and bool(self.credentials_signature)
-        )
+        today = task_day()
         if (
             self.suspended
             or self.paused
             or self.stopping.is_set()
-            or not verified
-            or blocks_watch(self.safety)
+            or self.safety.get("blocked")
             or self.daily_running
-            or not self.config.get("auto_daily_exp", True)
         ):
+            self._daily_state.ensure_day(today)
             return
-        today = task_day()
-        if self.auto_daily_attempted_day == today:
-            return
-        if not self._daily_needs_run(today):
-            self.auto_daily_attempted_day = today
-            return
-        self.auto_daily_attempted_day = today
-        self.daily_running = True
-        self.daily_thread = threading.Thread(
-            target=self._run_daily_worker,
-            kwargs={"auto": True},
-            name="daily-exp",
-            daemon=True,
+        verified = self._probe_verified_for_daily or (
+            not self._live_monitoring_enabled() and bool(self.credentials_signature)
         )
-        self.daily_thread.start()
+        decision = next_daily_action(
+            self._daily_state,
+            self.config,
+            self.daily,
+            today=today,
+            now=now,
+            ready_at=self._daily_ready_at(today),
+            verified=verified,
+        )
+        if decision in ("settle", "startup_settle"):
+            self.daily_running = True
+            self.daily_thread = threading.Thread(
+                target=self._run_daily_settle_worker,
+                name="daily-exp-settle",
+                daemon=True,
+            )
+            self.daily_thread.start()
+            return
+        if decision == "run":
+            self.daily_running = True
+            self.daily_thread = threading.Thread(
+                target=self._run_daily_worker,
+                kwargs={"auto": True, "run_day": today},
+                name="daily-exp",
+                daemon=True,
+            )
+            self.daily_thread.start()
 
-    def execute_daily_sync(self, *, only_task=None, refresh_only=False):
+    def execute_daily_sync(self, *, only_task=None, refresh_only=False, manual=True):
         with self.daily_lock:
             with self.lock:
                 self.daily_running = True
@@ -732,7 +856,7 @@ class Engine:
                 members = list(self.members)
             try:
                 do_coin = bool(cfg.get("do_coin", False))
-                coin_target = max(0, min(5, int(cfg.get("coin_target", 5) or 0)))
+                coin_target = daily_coin_target(cfg)
                 if refresh_only:
                     res = self.application.daily_status(do_coin=do_coin, coin_target=coin_target)
                 else:
@@ -740,7 +864,9 @@ class Engine:
                         do_coin = True
                         if coin_target <= 0:
                             coin_target = 5
-                    res = self.application.run_daily(
+                    res = call_run_daily(
+                        self.application,
+                        manual=bool(manual),
                         do_coin=do_coin,
                         coin_target=coin_target,
                         prefer_medals=bool(cfg.get("prefer_medals", True)),
@@ -749,12 +875,18 @@ class Engine:
                         members=members,
                     )
                 with self.lock:
-                    if isinstance(res, dict) and "user" in res:
-                        self.profile = dict(res["user"])
                     if isinstance(res, dict) and ("ledger" in res or "tasks" in res):
                         self.daily = res
                     else:
                         self._load_daily_cache()
+                    self._apply_daily_user_locked(res)
+                    if isinstance(res, dict) and res.get("ok"):
+                        if not refresh_only and res.get("pending_settlement"):
+                            self._daily_state.schedule_settle(
+                                time.time(), res.get("day") or task_day()
+                            )
+                        else:
+                            self._daily_state.clear_settle()
                     self.safety = self.application.safety_status()
                     self.persist()
                 return res
@@ -803,12 +935,14 @@ class Engine:
         if not self.lock.acquire(blocking=blocking):
             return None
         try:
+            now = time.time()
             states = {m["room"]: self._read_room_state(m["room"]) for m in self.members}
-            result = project_snapshot(self, states, time.time())
+            result = project_snapshot(self, states, now)
             result.update({
                 "account_id": self.account_id,
                 "suspended": self.suspended,
                 "generation": self.generation,
+                "daily_next_run_at": self._daily_next_run_at(now),
             })
             if self.publish_error:
                 result["error"] = "运行快照发布失败：" + self.publish_error
@@ -946,15 +1080,7 @@ class Engine:
                 self.next_check = min(self.next_check, now + max(0, retry["until"] - clock))
 
     def _probe_due_safety_hold(self, now, grace):
-        next_probe = self.safety.get("next_probe_at") or 0
-        if (
-            not self.paused
-            and not grace
-            and self.safety.get("kind") in ("uncertain", "review")
-            and not self.safety.get("until")
-            and next_probe
-            and now >= next_probe
-        ):
+        if is_safety_probe_due(self.safety, paused=self.paused, now=now, grace=grace):
             result = self.application.probe_safety(auto=True)
             self.safety = result.get("hold") or self.application.safety_status()
             if not self.safety.get("blocked"):
@@ -973,6 +1099,7 @@ class Engine:
         current_day = task_day()
         if current_day != self._last_task_day:
             self._last_task_day = current_day
+            self._daily_state.reset(current_day)
             if any(
                 (self.statuses.get(str(m["room"])) or {}).get("live_status") == 1
                 and m["room"] not in self.workers
@@ -1041,11 +1168,15 @@ class Engine:
             and now >= self.next_check
             and (not self.paused or getattr(self, "force_probe", False))
         ):
+            was_forced = bool(getattr(self, "force_probe", False))
             self.force_probe = False
             self.probe_path = self.root / "state" / f"probe-{uuid.uuid4().hex}.json"
             self.probe_generation = self.generation
+            probe_args = ["--probe", str(self.probe_path)]
+            if was_forced:
+                probe_args.append("--force-tasks")
             try:
-                self.probe = self.spawn("--probe", str(self.probe_path))
+                self.probe = self.spawn(*probe_args)
             except OSError:
                 for request in self.manual_reconnects.values():
                     if request.get("state") == "checking":

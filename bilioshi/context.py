@@ -14,6 +14,8 @@ class RuntimeContext:
     observer: Optional[Callable] = None
     notify: Optional[Callable] = None
     public_sessions: SessionProvider = field(default_factory=SessionProvider)
+    stop_event: Optional[object] = None
+    watch_only: bool = False
 
 
 CURRENT = ContextVar("live_support_runtime", default=None)

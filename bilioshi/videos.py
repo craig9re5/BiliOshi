@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Optional, Dict, List, Tuple
 from .credentials import cookie_path
 from .members import MEMBERS, load_members
-from .session_headers import session_headers
+from .session_headers import DEFAULT_UA, session_headers
 
-_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+_UA = DEFAULT_UA
 _COOKIE_PATHS = [cookie_path()]
 MIXIN_KEY_ENC_TAB = [
     46,

@@ -23,6 +23,7 @@ def main():
     parser.add_argument("--update-token", default="", help=argparse.SUPPRESS)
     parser.add_argument("--reopen", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--probe")
+    parser.add_argument("--force-tasks", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--skip-actions", action="store_true")
     parser.add_argument("--watch-only", action="store_true")
     parser.add_argument("--command", choices=["pause", "resume", "check", "show", "exit"])
@@ -137,7 +138,7 @@ def main():
         try:
             from desktop.worker import probe
 
-            return probe(root, Path(args.probe))
+            return probe(root, Path(args.probe), force_tasks=bool(args.force_tasks))
         except Exception:
             logging.exception("Probe failed")
             return 1

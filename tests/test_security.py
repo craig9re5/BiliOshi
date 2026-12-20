@@ -975,3 +975,293 @@ class SafetyAutoRecoveryTests(unittest.TestCase):
         self.assertEqual(len(waited), 1)
         self.assertGreater(waited[0], 10.5)
         self.assertLessEqual(waited[0], 11.6)
+
+    def test_daily_share_403_scopes_to_interaction_and_probes_reward_endpoint(self):
+        from bilioshi.application import AppContext
+
+        with tempfile.TemporaryDirectory() as folder, use_context(RuntimeContext(Path(folder))):
+            root = Path(folder)
+            save_login(SESSION, CSRF, root / "credentials.json")
+            safety.bind_account(SESSION, 123, root=root)
+            share_url = "https://api.bilibili.com/x/web-interface/share/add"
+            share_op = safety.operation(share_url, {"aid": "11", "bvid": "BV1"}, "POST")
+            t0 = 1797264000.0
+            with patch.object(safety.time, "time", return_value=t0), \
+                 patch.object(safety, "task_day", return_value="2026-12-15"):
+                safety.observe(
+                    SESSION,
+                    share_url,
+                    {"code": -403, "message": "账号异常,操作失败"},
+                    mutation=True,
+                    op=share_op,
+                )
+
+                # share/add -403 sets timed cooldown without blocking account/coin/watch or raising risk_hits.
+                self.assertFalse(safety.status(SESSION, root)["blocked"])
+                self.assertTrue(safety.daily_share_blocked(SESSION, root))
+                until = safety.daily_share_cooldown_until(SESSION, root)
+                self.assertEqual(until, t0 + safety.SHARE_LIMIT_COOLDOWN)
+                self.assertEqual(safety.pace_multiplier(SESSION, root), 1.0)
+                raw_state = read_json(root / "state/safety/uid-123.json", {})
+                self.assertEqual(raw_state["counts"].get("2026-12-15:share_limited_attempts"), 1)
+                self.assertEqual(raw_state["counts"].get("2026-12-15:risk_hits", 0), 0)
+
+            # Cooldown expires once timestamp passes, and also expires on China day rollover.
+            with patch.object(safety.time, "time", return_value=t0 + safety.SHARE_LIMIT_COOLDOWN + 1), \
+                 patch.object(safety, "task_day", return_value="2026-12-15"):
+                self.assertFalse(safety.daily_share_blocked(SESSION, root))
+                self.assertEqual(safety.daily_share_cooldown_until(SESSION, root), 0.0)
+            with patch.object(safety.time, "time", return_value=t0 + 60), \
+                 patch.object(safety, "task_day", return_value="2026-12-16"):
+                self.assertFalse(safety.daily_share_blocked(SESSION, root))
+                self.assertEqual(safety.daily_share_cooldown_until(SESSION, root), 0.0)
+
+            # observe on share code=0 and code=71000 automatically clears active cooldown.
+            for ok_code in (0, 71000):
+                with patch.object(safety.time, "time", return_value=t0), \
+                     patch.object(safety, "task_day", return_value="2026-12-15"):
+                    safety.record_daily_share_limit(SESSION, root=root)
+                    self.assertTrue(safety.daily_share_blocked(SESSION, root))
+                    safety.observe(SESSION, share_url, {"code": ok_code}, mutation=True, op=share_op)
+                    self.assertFalse(safety.daily_share_blocked(SESSION, root))
+                    self.assertEqual(safety.daily_share_cooldown_until(SESSION, root), 0.0)
+
+            # Explicit clear_daily_share_limit clears cooldown.
+            with patch.object(safety.time, "time", return_value=t0), \
+                 patch.object(safety, "task_day", return_value="2026-12-15"):
+                safety.record_daily_share_limit(SESSION, root=root)
+                self.assertTrue(safety.clear_daily_share_limit(SESSION, root))
+                self.assertFalse(safety.daily_share_blocked(SESSION, root))
+                self.assertFalse(safety.clear_daily_share_limit(SESSION, root))
+
+            coin_url = "https://api.bilibili.com/x/web-interface/coin/add"
+            coin_op = safety.operation(coin_url, {"aid": "11", "bvid": "BV1"}, "POST")
+            self.assertIsNone(safety.reserve(SESSION, coin_op))
+
+            # coin/add -403 creates interaction-scoped review hold with auto-probe via exp/reward.
+            safety.observe(SESSION, coin_url, {"code": -403, "message": "账号异常,操作失败"}, mutation=True, op=coin_op)
+            hold = safety.status(SESSION, root)
+            self.assertTrue(hold["blocked"])
+            self.assertEqual(hold["kind"], "review")
+            self.assertEqual(hold["scope"], "interaction")
+            self.assertIsNotNone(hold["next_probe_at"])
+            self.assertFalse(safety.blocks_watch(hold))
+            hb_op = safety.operation("https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/X", {"room_id": "1"}, "POST")
+            self.assertIsNone(safety.reserve(SESSION, hb_op))
+
+            app = AppContext(root)
+            with patch.object(app, "validate_credentials_profile", return_value=(True, "ok", {"uid": 123})), \
+                 patch.object(http, "request_json", return_value={"code": 0, "data": {"login": True}}) as probe_req:
+                res = app.probe_safety(auto=True)
+            self.assertTrue(res["passed"])
+            self.assertTrue(res["resumed"])
+            self.assertFalse(safety.status(SESSION, root)["blocked"])
+            self.assertIn("/x/member/web/exp/reward", probe_req.call_args.args[0])
+
+            # Explicit ban words on daily endpoints still trigger permanent account hold.
+            safety.observe(SESSION, share_url, {"code": -403, "message": "账号已封禁"}, mutation=True, op=share_op)
+            ban_hold = safety.status(SESSION, root)
+            self.assertEqual(ban_hold["kind"], "permission")
+            self.assertEqual(ban_hold["scope"], "account")
+            self.assertTrue(safety.blocks_watch(ban_hold))
+
+    def test_daily_exp_ops_352_and_412_stay_interaction_scoped(self):
+        with tempfile.TemporaryDirectory() as folder, use_context(RuntimeContext(Path(folder))):
+            root = Path(folder)
+            safety.bind_account(SESSION, 123, root=root)
+            endpoints = (
+                "https://api.bilibili.com/x/web-interface/share/add",
+                "https://api.bilibili.com/x/web-interface/coin/add",
+                "https://api.bilibili.com/x/click-interface/web/heartbeat",
+            )
+            responses = (
+                {"code": -352, "message": "风控校验失败"},
+                {"code": -412, "message": "请求被拦截"},
+                {"code": 412, "bili_code": -412, "message": "HTTP 412: 风控", "error_kind": "http"},
+            )
+            hb_op = safety.operation(
+                "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/X",
+                {"room_id": "1"},
+                "POST",
+            )
+            for url in endpoints:
+                op = safety.operation(url, {"aid": "11"}, "POST")
+                for resp in responses:
+                    with self.subTest(url=url, resp=resp):
+                        write_json(root / "state/safety/uid-123.json", {})
+                        safety.observe(SESSION, url, resp, mutation=True, op=op)
+                        hold = safety.status(SESSION, root)
+                        self.assertTrue(hold["blocked"])
+                        self.assertEqual(hold["kind"], "review")
+                        self.assertEqual(hold["scope"], "interaction")
+                        self.assertFalse(safety.blocks_watch(hold))
+                        self.assertIsNone(safety.reserve(SESSION, hb_op))
+
+            # Ban words on -352 still escalate to account scope.
+            write_json(root / "state/safety/uid-123.json", {})
+            share_op = safety.operation(endpoints[0], {"aid": "11"}, "POST")
+            safety.observe(
+                SESSION,
+                endpoints[0],
+                {"code": -352, "message": "账号已封禁"},
+                mutation=True,
+                op=share_op,
+            )
+            ban_hold = safety.status(SESSION, root)
+            self.assertEqual(ban_hold["scope"], "account")
+            self.assertTrue(safety.blocks_watch(ban_hold))
+
+    def test_daily_exp_device_cookies_payload_settlement_manual_retry_and_status_preservation(self):
+        from bilioshi.application import AppContext
+        from bilioshi.services import daily_exp
+        from bilioshi.session_headers import load_device_cookies, saved_device_cookies
+
+        with tempfile.TemporaryDirectory() as folder, use_context(RuntimeContext(Path(folder))):
+            root = Path(folder)
+            context = {
+                "cookies": {
+                    "SESSDATA": SESSION,
+                    "bili_jct": CSRF,
+                    "buvid3": "login-buvid3",
+                    "buvid4": "login-buvid4",
+                },
+                "user_agent": "QR UA",
+            }
+            save_login(SESSION, CSRF, root / "credentials.json", context=context)
+            safety.bind_account(SESSION, 123, root=root)
+
+            # saved_device_cookies returns only device cookies, never auth cookies.
+            saved = saved_device_cookies(SESSION, CSRF, root / "credentials.json")
+            self.assertEqual(saved, {"buvid3": "login-buvid3", "buvid4": "login-buvid4"})
+            self.assertNotIn("SESSDATA", saved)
+            self.assertNotIn("bili_jct", saved)
+
+            # _ensure_device_cookies passes existing buvid3/buvid4 (no SESSDATA) to _fetch_web_b_nut
+            # and does NOT persist a conflicting anonymous buvid3 when login context already has buvid3.
+            captured_seed = {}
+
+            def fake_bnut(existing_cookies=None):
+                captured_seed["cookies"] = existing_cookies
+                return {"b_nut": "1799000001", "buvid3": "anon-conflict-buvid3"}
+
+            with patch("bilioshi.services.daily_exp.get_json") as spi_get, \
+                 patch("bilioshi.services.daily_exp._fetch_web_b_nut", side_effect=fake_bnut):
+                daily_exp._ensure_device_cookies(SESSION, CSRF)
+            spi_get.assert_not_called()
+            self.assertEqual(captured_seed["cookies"], {"buvid3": "login-buvid3", "buvid4": "login-buvid4"})
+            cached = load_device_cookies(SESSION, root / "credentials.json")
+            self.assertEqual(cached.get("b_nut"), "1799000001")
+            self.assertNotIn("buvid3", cached)
+
+            # do_watch_video sends realtime == played_time and trailing slash on Referer.
+            with patch("bilioshi.services.daily_exp.post_form", return_value={"code": 0}) as post:
+                watch_res = daily_exp.do_watch_video(
+                    {"aid": 11, "bvid": "BV1xx", "cid": 101, "title": "V1", "duration": 300},
+                    123,
+                    SESSION,
+                    CSRF,
+                )
+            self.assertTrue(watch_res["success"])
+            watch_form = post.call_args.args[1]
+            self.assertEqual(watch_form["realtime"], watch_form["played_time"])
+            self.assertEqual(post.call_args.args[2]["Referer"], "https://www.bilibili.com/video/BV1xx/")
+
+            # do_share_video accepts root and uses trailing slash on Referer.
+            with patch("bilioshi.services.daily_exp.post_form", return_value={"code": -403, "message": "账号异常"}) as post:
+                share_res = daily_exp.do_share_video(
+                    {"aid": 11, "bvid": "BV1xx", "title": "V1"},
+                    SESSION,
+                    CSRF,
+                    root=root,
+                )
+            self.assertTrue(share_res["limited"])
+            self.assertEqual(post.call_args.args[2]["Referer"], "https://www.bilibili.com/video/BV1xx/")
+
+            # _execute_coin_step preserves coin_target when do_coin is disabled.
+            coin_step, _ = daily_exp._execute_coin_step(
+                [], 0, 3, False, {"coins": 10.0}, SESSION, CSRF, root=root, coin_with_like=False, sleep_fn=lambda *_: None
+            )
+            self.assertEqual(coin_step["target"], 3)
+
+            # Skipped-share auto run avoids collect_candidate_videos and post-watch 6-14s sleep.
+            safety.record_daily_share_limit(SESSION, root=root)
+            sleeps = []
+            ledgers = iter([
+                {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 0, "coins_count": 0, "earned_exp": 10},
+                {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 0, "coins_count": 0, "earned_exp": 10},
+            ])
+            with patch(
+                "bilioshi.services.daily_exp.check_daily_profile",
+                return_value=(True, "测试", {"uid": 123, "name": "测试", "level": 4, "current_exp": 4500, "next_exp": 10800, "is_max_level": False, "coins": 10.0}),
+            ), patch("bilioshi.services.daily_exp.query_reward_ledger", side_effect=lambda *_: next(ledgers)), \
+                 patch("bilioshi.services.daily_exp.collect_candidate_videos") as collect_mock:
+                auto_res = daily_exp.run_daily_tasks(SESSION, CSRF, do_coin=False, sleep_fn=sleeps.append)
+            collect_mock.assert_not_called()
+            self.assertEqual(sleeps, [])
+            self.assertTrue(auto_res["ok"])
+            self.assertTrue(next(t for t in auto_res["tasks"] if t["task"] == "share")["skipped"])
+
+            # Manual full run retries share even during cooldown, waits 3s + 4s for settlement, and clears cooldown on success.
+            sleeps.clear()
+            ledgers_manual = iter([
+                {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 0, "coins_count": 0, "earned_exp": 10},
+                {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 0, "coins_count": 0, "earned_exp": 10},
+                {"ok": True, "login": True, "watch": True, "share": True, "coins_exp": 0, "coins_count": 0, "earned_exp": 15},
+            ])
+            with patch(
+                "bilioshi.services.daily_exp.check_daily_profile",
+                return_value=(True, "测试", {"uid": 123, "name": "测试", "level": 4, "current_exp": 4500, "next_exp": 10800, "is_max_level": False, "coins": 10.0}),
+            ), patch("bilioshi.services.daily_exp.query_reward_ledger", side_effect=lambda *_: next(ledgers_manual)), \
+                 patch(
+                     "bilioshi.services.daily_exp.collect_candidate_videos",
+                     return_value=[{"aid": 11, "bvid": "BV1xx", "cid": 101, "title": "V1", "duration": 90}],
+                 ), \
+                 patch("bilioshi.services.daily_exp.get_json", return_value={"code": 0, "data": {"cid": 101, "duration": 90}}), \
+                 patch("bilioshi.services.daily_exp.post_form", return_value={"code": 0}):
+                app = AppContext(root)
+                manual_res = daily_exp.run_daily_tasks(SESSION, CSRF, manual=True, sleep_fn=sleeps.append)
+                with patch("bilioshi.services.daily_exp.run_daily_tasks", return_value={"ok": True}) as run_mock:
+                    app.run_daily(manual=True)
+                    self.assertTrue(run_mock.call_args.kwargs["manual"])
+            self.assertTrue(manual_res["ok"])
+            self.assertFalse(manual_res["pending_settlement"])
+            self.assertEqual(manual_res["confirmed_exp_today"], 15)
+            self.assertIn(3.0, sleeps)
+            self.assertIn(4.0, sleeps)
+            self.assertFalse(safety.daily_share_blocked(SESSION, root))
+
+            # check_daily_status preserves same-day tasks/ledger_before/submitted_gain, recomputes pending_settlement,
+            # and clears share limited/skipped + cooldown when ledger["share"] becomes True.
+            safety.record_daily_share_limit(SESSION, root=root)
+            write_json(
+                root / "state" / "daily-exp.json",
+                {
+                    "ok": True,
+                    "day": task_day(),
+                    "updated": time.time(),
+                    "user": {"uid": 123, "name": "测试"},
+                    "tasks": [
+                        {"task": "watch", "success": True, "submitted": True, "exp": 5, "video": "V1"},
+                        {"task": "share", "success": True, "skipped": True, "limited": True, "exp": 0, "message": "受限"},
+                    ],
+                    "ledger_before": {"ok": True, "login": True, "watch": False, "share": False, "coins_exp": 0, "coins_count": 0, "earned_exp": 5},
+                    "submitted_gain": 5,
+                    "pending_settlement": True,
+                },
+            )
+            with patch(
+                "bilioshi.services.daily_exp.check_daily_profile",
+                return_value=(True, "测试", {"uid": 123, "name": "测试", "level": 4, "current_exp": 4500, "next_exp": 10800, "is_max_level": False, "coins": 10.0}),
+            ), patch(
+                "bilioshi.services.daily_exp.query_reward_ledger",
+                return_value={"ok": True, "login": True, "watch": True, "share": True, "coins_exp": 0, "coins_count": 0, "earned_exp": 15},
+            ):
+                status_res = daily_exp.check_daily_status(SESSION, CSRF)
+            self.assertFalse(status_res["pending_settlement"])
+            self.assertEqual(status_res["submitted_gain"], 5)
+            self.assertEqual(status_res["ledger_before"]["earned_exp"], 5)
+            share_entry = next(t for t in status_res["tasks"] if t["task"] == "share")
+            self.assertFalse(share_entry.get("limited", False))
+            self.assertFalse(share_entry.get("skipped", False))
+            self.assertTrue(share_entry.get("already_done"))
+            self.assertFalse(safety.daily_share_blocked(SESSION, root))

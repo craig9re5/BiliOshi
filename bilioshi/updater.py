@@ -9,12 +9,17 @@ import json
 import os
 from pathlib import Path
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from .runtime import APP_VERSION, read_json, update_json, write_json
+from .runtime import APP_VERSION, file_stat_signature, read_json, update_json, write_json
+
+_DEFAULT_READ_JSON = read_json
+_SETTINGS_CACHE = {}
+_SETTINGS_CACHE_LOCK = threading.Lock()
 
 DEFAULT_REPO = "craig9re5/BiliOshi"
 DEFAULT_MANIFEST_URL = f"https://github.com/{DEFAULT_REPO}/releases/latest/download/latest.json"
@@ -261,8 +266,20 @@ def updater_state_path(host_root):
 
 
 def load_updater_settings(host_root):
+    path = updater_settings_path(host_root)
+    key = str(path)
+    if read_json is _DEFAULT_READ_JSON:
+        sig = file_stat_signature(path)
+        if sig is None:
+            with _SETTINGS_CACHE_LOCK:
+                _SETTINGS_CACHE.pop(key, None)
+            return {"auto_update": True, "mirror_prefix": ""}
+        with _SETTINGS_CACHE_LOCK:
+            cached = _SETTINGS_CACHE.get(key)
+            if cached is not None and cached[0] == sig:
+                return dict(cached[1])
     try:
-        saved = read_json(updater_settings_path(host_root), {})
+        saved = read_json(path, {})
     except (OSError, ValueError):
         saved = {}
     if not isinstance(saved, dict):
@@ -273,10 +290,20 @@ def load_updater_settings(host_root):
     mirror = saved.get("mirror_prefix", "")
     if not isinstance(mirror, str):
         mirror = ""
-    return {"auto_update": auto_update, "mirror_prefix": mirror.strip()}
+    result = {"auto_update": auto_update, "mirror_prefix": mirror.strip()}
+    if read_json is _DEFAULT_READ_JSON:
+        new_sig = file_stat_signature(path)
+        if new_sig is not None:
+            with _SETTINGS_CACHE_LOCK:
+                if len(_SETTINGS_CACHE) >= 64:
+                    _SETTINGS_CACHE.clear()
+                _SETTINGS_CACHE[key] = (new_sig, result)
+    return dict(result)
 
 
 def save_updater_settings(host_root, *, auto_update=None, mirror_prefix=None):
+    path = updater_settings_path(host_root)
+
     def mutate(current):
         base = current if isinstance(current, dict) else {}
         next_auto = base.get("auto_update", True) if auto_update is None else bool(auto_update)
@@ -287,7 +314,10 @@ def save_updater_settings(host_root, *, auto_update=None, mirror_prefix=None):
                 raise ValueError("镜像加速地址必须以 https:// 开头")
         return {"auto_update": bool(next_auto), "mirror_prefix": next_mirror}
 
-    return update_json(updater_settings_path(host_root), mutate, {})
+    saved = update_json(path, mutate, {})
+    with _SETTINGS_CACHE_LOCK:
+        _SETTINGS_CACHE.pop(str(path), None)
+    return saved
 
 
 def load_updater_state(host_root):

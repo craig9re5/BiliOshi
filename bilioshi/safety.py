@@ -50,11 +50,13 @@ RATE_COOLDOWN = 300
 EDGE_LIMIT_COOLDOWN = 180
 NETWORK_COOLDOWN = 60
 ROOM_CAPABILITY_COOLDOWN = 43200
+SHARE_LIMIT_COOLDOWN = 4 * 3600
 PROBATION_SECONDS = {
     "review": 300,
     "uncertain": 90,
 }
 INTERACTION_OPS = ("danmaku", "like", "wear", "coin", "share", "watch")
+DAILY_EXP_OPS = ("share", "coin", "watch")
 PROBATION_CLEAR_OPS = ("danmaku", "like")
 INTERACTION_SCOPED_KINDS = ("rate", "uncertain", "edge_limit")
 ACCOUNT_BAN_WORDS = ("封禁", "封号", "冻结", "注销")
@@ -210,7 +212,7 @@ def describe_hold(hold, members=None):
         "kind_label": KIND_LABELS.get(kind, "账号保护暂停"),
         "scope": scope,
         "scope_label": (
-            "仅暂停弹幕/点赞互动 · 挂机看播正常继续"
+            "仅暂停互动与签到操作 · 挂机看播正常继续"
             if interaction_only
             else "全账号暂停（含挂机看播与日常操作）"
         ),
@@ -344,6 +346,11 @@ def _migrate_session_state(root, old, new):
                 )
             if previous.get("hold"):
                 current["hold"] = previous["hold"]
+            prev_share_until = float(previous.get("share_blocked_until") or 0.0)
+            curr_share_until = float(current.get("share_blocked_until") or 0.0)
+            if prev_share_until > curr_share_until and previous.get("share_blocked_day"):
+                current["share_blocked_until"] = prev_share_until
+                current["share_blocked_day"] = previous["share_blocked_day"]
             return current
 
         update_json(_path(new, root), merge_safety, {})
@@ -533,6 +540,110 @@ def room_blocks(sessdata, root=None):
         return {}
     value = _read_cached_json(_path(identity(sessdata, root), root), {})
     return _prune_room_blocks(value.get("room_blocks"), time.time(), task_day())
+
+
+def record_daily_share_limit(
+    sessdata,
+    *,
+    code=-403,
+    raw_message="",
+    seconds=SHARE_LIMIT_COOLDOWN,
+    root=None,
+):
+    """Put today's video share task into timed cooldown without blocking the account or live interactions."""
+    if not sessdata:
+        return {}
+    now = time.time()
+    today = task_day()
+    until = now + max(0, float(seconds or 0))
+    clean_raw = redact(str(raw_message or "")).strip()[:160]
+    event_meta = []
+
+    def change(current):
+        counts = {
+            name: n
+            for name, n in (current.get("counts") or {}).items()
+            if name.startswith(today + ":")
+        }
+        counts.pop(f"{today}:share_blocked", None)
+        attempts = int(counts.get(f"{today}:share_limited_attempts", 0) or 0) + 1
+        counts[f"{today}:share_limited_attempts"] = attempts
+        prev_until = (
+            float(current.get("share_blocked_until") or 0.0)
+            if current.get("share_blocked_day") == today
+            else 0.0
+        )
+        effective_until = max(prev_until, until)
+        current["share_blocked_day"] = today
+        current["share_blocked_until"] = effective_until
+        current["counts"] = counts
+        event_meta.append((effective_until, attempts))
+        return current
+
+    result = update_json(_path(identity(sessdata, root), root), change, {})
+    if event_meta:
+        effective_until, attempts = event_meta[0]
+        append_event(
+            _root(root) / "logs/activity.jsonl",
+            {
+                "type": "daily_share_limited",
+                "code": code,
+                "raw_message": clean_raw,
+                "until": effective_until,
+                "attempts": attempts,
+            },
+        )
+    return result
+
+
+def daily_share_cooldown_until(sessdata, root=None):
+    """Return today's active /share/add cooldown expiry unix timestamp, or 0.0."""
+    if not sessdata:
+        return 0.0
+    value = _read_cached_json(_path(identity(sessdata, root), root), {})
+    if value.get("share_blocked_day") != task_day():
+        return 0.0
+    until = float(value.get("share_blocked_until") or 0.0)
+    return until if time.time() < until else 0.0
+
+
+def daily_share_blocked(sessdata, root=None):
+    """Return True while today's /share/add timed cooldown is active."""
+    return daily_share_cooldown_until(sessdata, root) > 0.0
+
+
+def clear_daily_share_limit(sessdata, root=None):
+    """Clear any active /share/add cooldown once share succeeds or settles."""
+    if not sessdata:
+        return False
+    path = _path(identity(sessdata, root), root)
+    value = _read_cached_json(path, {})
+    today = task_day()
+    counts = value.get("counts") or {}
+    if not (
+        float(value.get("share_blocked_until") or 0.0) > 0.0
+        or value.get("share_blocked_day")
+        or counts.get(f"{today}:share_blocked")
+    ):
+        return False
+    cleared = [False]
+
+    def change(current):
+        changed = False
+        if float(current.get("share_blocked_until") or 0.0) > 0.0 or current.get("share_blocked_day"):
+            current["share_blocked_until"] = 0
+            current["share_blocked_day"] = ""
+            changed = True
+        cur_counts = dict(current.get("counts") or {})
+        if cur_counts.pop(f"{today}:share_blocked", None) is not None:
+            current["counts"] = cur_counts
+            changed = True
+        if changed:
+            cleared[0] = True
+        return current
+
+    update_json(path, change, {})
+    return cleared[0]
 
 
 def room_capability_blocked(sessdata, room, op_kind, root=None):
@@ -855,6 +966,29 @@ def observe(sessdata, url, response, *, mutation=False, op=None):
                 raw_message=raw_msg,
             )
             return
+        if (
+            kind == "permission"
+            and op_info.get("kind") == "share"
+            and not any(word in raw_msg for word in ACCOUNT_BAN_WORDS)
+        ):
+            record_daily_share_limit(sessdata, code=response.get("code", -403), raw_message=raw_msg)
+            return
+        if (
+            kind in ("permission", "review")
+            and op_info.get("kind") in DAILY_EXP_OPS
+            and not any(word in raw_msg for word in ACCOUNT_BAN_WORDS)
+        ):
+            hold_account(
+                sessdata,
+                "review",
+                "主站日常互动触发风控限制，互动与签到已暂停并将自动检测恢复（看播正常继续）",
+                code=response.get("code"),
+                seconds=None,
+                operation=op_info,
+                raw_message=raw_msg,
+                scope="interaction",
+            )
+            return
         if kind == "rate" and op_info.get("kind") in INTERACTION_OPS:
             reason = "收到频率限制，互动操作已冷却（看播正常继续）"
         elif kind == "edge_limit" and op_info.get("kind") in INTERACTION_OPS:
@@ -863,9 +997,11 @@ def observe(sessdata, url, response, *, mutation=False, op=None):
             delay = max(delay, response["retry_after"])
         hold_account(sessdata, kind, reason, code=response.get("code"), seconds=delay,
                      operation=op_info, raw_message=raw_msg)
-    elif mutation and response.get("code") == 0:
-        op_info = op or operation(url, None, "POST")
-        if op_info.get("kind") in PROBATION_CLEAR_OPS:
+    elif response.get("code") in (0, 71000):
+        op_info = op or operation(url, None, "POST" if mutation else "GET")
+        if op_info.get("kind") == "share":
+            clear_daily_share_limit(sessdata)
+        if mutation and response.get("code") == 0 and op_info.get("kind") in PROBATION_CLEAR_OPS:
             shield_marker = str(response.get("msg") or response.get("message") or "").strip().lower()
             if shield_marker not in {"f", "k", "fire", "max limit"}:
                 _clear_probation(sessdata, op_info)

@@ -522,6 +522,53 @@ class WebUiTests(unittest.TestCase):
         self.api._room_operations[7]["finished"] = time.time() - 30
         self.assertEqual(self.api.snapshot()["rows"][0]["operation"], {})
 
+    def test_autostart_cached_clear_room_block_safe_and_hidden_window_skips_eval(self):
+        from bilioshi.accounts import AccountStore
+
+        # Invalid room ID returns a clean error instead of raising ValueError.
+        bad = self.api.clear_room_block("not-a-room")
+        self.assertFalse(bad["ok"])
+
+        # Repeated settings/view snapshots cache autostart checks instead of shelling out.
+        store = AccountStore(self.root)
+        a1, _ = store.upsert(1, "主号")
+        a2, _ = store.upsert(2, "副号")
+        store.ensure_root(a1["id"], 1)
+        store.ensure_root(a2["id"], 2)
+        initialize(store.account_root(a1["id"]), [])
+        initialize(store.account_root(a2["id"]), [])
+        host = SimpleNamespace(
+            root=self.root,
+            store=store,
+            active_id=a1["id"],
+            view_id=a2["id"],
+            global_paused=False,
+            active_engine=lambda: self.engine,
+            engine_for=lambda aid: self.engine if aid == a1["id"] else None,
+            summaries=lambda: [],
+            account_summary=lambda aid: {"id": aid, "name": "副号", "signed_in": False, "state": "needs_login"},
+        )
+        api = Api(host, self.ui)
+        with patch("desktop.windows.is_autostart_enabled", return_value=True) as probe_autostart:
+            api.snapshot()
+            api.snapshot()
+            self.assertEqual(probe_autostart.call_count, 1)
+
+        # Hidden window skips WebView2 evaluate_js while still observing tray/notifications.
+        web_host = WebHost(self.engine)
+        web_host._window = Mock()
+        web_host._window_hidden = True
+        web_host._eval = Mock(return_value=True)
+        web_host._observe_snapshot = Mock()
+        snap = self.api.snapshot()
+        self.assertFalse(web_host._push_snapshot(snap, now=10.0))
+        web_host._eval.assert_not_called()
+        web_host._observe_snapshot.assert_called_once()
+        # Showing the window resets the digest and requests an immediate push.
+        web_host.show()
+        self.assertFalse(web_host._window_hidden)
+        self.assertTrue(web_host._snapshot_requested.is_set())
+
 
 if __name__ == "__main__":
     unittest.main()

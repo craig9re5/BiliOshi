@@ -195,6 +195,165 @@ class AccountHostTests(unittest.TestCase):
         self.assertFalse(self.store.get("uid-3")["watch_enabled"])
         self.assertTrue(self.host.account_summary("uid-2")["running"])
 
+    def test_background_daily_tick_runs_for_stopped_auto_daily_account_and_respects_flags(self):
+        from desktop.engine import daily_window_timestamp
+        from desktop.storage import write_json
+
+        # uid-1 runs an active Engine; uid-2 has watch_enabled=False, auto_watch=False, auto_daily_exp=True.
+        root2 = self.store.account_root("uid-2")
+        write_json(root2 / "settings.json", {
+            "auto_watch": False,
+            "notify_on_live": False,
+            "auto_daily_exp": True,
+            "paused": False,
+        })
+        self.host.start()
+        self.assertIsNotNone(self.host.engine_for("uid-1"))
+        self.assertIsNone(self.host.engine_for("uid-2"))
+
+        today = "2026-12-15"
+        ready_at = daily_window_timestamp(today, "uid-2", stagger_index=1)
+        run_calls = []
+        status_calls = []
+
+        class FakeApp:
+            def __init__(self, root):
+                self.root = Path(root)
+
+            def safety_status(self):
+                return {"blocked": False}
+
+            def run_daily(self, **kwargs):
+                run_calls.append((self.root.name, kwargs))
+                return {
+                    "ok": True,
+                    "day": today,
+                    "user": {"name": "二号机"},
+                    "ledger": {"login": True, "watch": False, "share": False, "coins_count": 0},
+                    "pending_settlement": True,
+                }
+
+            def daily_status(self, **kwargs):
+                status_calls.append((self.root.name, kwargs))
+                res = {
+                    "ok": True,
+                    "day": today,
+                    "user": {"name": "二号机"},
+                    "ledger": {"login": True, "watch": True, "share": True, "coins_count": 0},
+                    "pending_settlement": False,
+                }
+                write_json(self.root / "state" / "daily-exp.json", res)
+                return res
+
+        self.host._app_factory = FakeApp
+        with patch("desktop.host.task_day", return_value=today):
+            # Before startup settle delay / daytime window -> does not run.
+            self.host._bg_daily_not_before = ready_at + 30.0
+            self.assertEqual(self.host._run_background_daily_tick(now=ready_at + 10.0), [])
+            self.assertEqual(run_calls, [])
+
+            # Skipped while globally paused.
+            self.host._bg_daily_not_before = 0.0
+            self.host.set_global_paused(True)
+            self.assertEqual(self.host._run_background_daily_tick(now=ready_at + 10.0), [])
+            self.assertEqual(run_calls, [])
+            self.host.set_global_paused(False)
+
+            # Skipped while account is individually paused.
+            write_json(root2 / "settings.json", {
+                "auto_watch": False,
+                "notify_on_live": False,
+                "auto_daily_exp": True,
+                "paused": True,
+            })
+            self.assertEqual(self.host._run_background_daily_tick(now=ready_at + 10.0), [])
+            self.assertEqual(run_calls, [])
+
+            # Skipped when auto_daily_exp=False.
+            write_json(root2 / "settings.json", {
+                "auto_watch": False,
+                "notify_on_live": False,
+                "auto_daily_exp": False,
+                "paused": False,
+            })
+            self.assertEqual(self.host._run_background_daily_tick(now=ready_at + 10.0), [])
+            self.assertEqual(run_calls, [])
+
+            # Enabled and past ready_at -> runs uid-2 without starting an Engine or touching uid-1.
+            write_json(root2 / "settings.json", {
+                "auto_watch": False,
+                "notify_on_live": False,
+                "auto_daily_exp": True,
+                "paused": False,
+            })
+            actions = self.host._run_background_daily_tick(now=ready_at + 10.0)
+            self.assertEqual(len(actions), 1)
+            self.assertEqual(actions[0]["account_id"], "uid-2")
+            self.assertEqual(actions[0]["action"], "run_daily")
+            self.assertEqual([aid for aid, _ in run_calls], ["uid-2"])
+            self.assertIsNone(self.host.engine_for("uid-2"))
+
+            # Waiting for 20s settlement does NOT re-run tasks.
+            self.assertEqual(self.host._run_background_daily_tick(now=ready_at + 20.0), [])
+            self.assertEqual(len(run_calls), 1)
+            self.assertEqual(len(status_calls), 0)
+
+            # After 20s, runs ONE read-only daily_status() settlement refresh.
+            settle_actions = self.host._run_background_daily_tick(now=ready_at + 35.0)
+            self.assertEqual(len(settle_actions), 1)
+            self.assertEqual(settle_actions[0]["action"], "daily_status")
+            self.assertEqual([aid for aid, _ in status_calls], ["uid-2"])
+
+            # Subsequent ticks do nothing once settled and complete.
+            self.assertEqual(self.host._run_background_daily_tick(now=ready_at + 100.0), [])
+            self.assertEqual(len(run_calls), 1)
+            self.assertEqual(len(status_calls), 1)
+
+    def test_background_daily_tick_probes_due_safety_hold_for_stopped_account(self):
+        self.store.update("uid-2", status="blocked")
+        self.host.start()
+        self.assertIsNone(self.host.engine_for("uid-2"))
+
+        hold_state = {
+            "blocked": True,
+            "kind": "review",
+            "until": None,
+            "next_probe_at": 2000.0,
+            "reason": "账号保护暂停",
+        }
+        probe_calls = []
+
+        class FakeSafetyApp:
+            def __init__(self, root):
+                self.root = Path(root)
+
+            def safety_status(self):
+                return dict(hold_state)
+
+            def probe_safety(self, *, auto=False, auto_resume=False):
+                probe_calls.append((self.root.name, auto, auto_resume))
+                hold_state.clear()
+                hold_state["blocked"] = False
+                return {"ok": True, "passed": True, "resumed": True, "hold": dict(hold_state)}
+
+            def run_daily(self, **kwargs):
+                raise AssertionError("run_daily should not run during probe tick")
+
+        self.host._app_factory = FakeSafetyApp
+        # Not due yet -> no probe, status remains blocked.
+        self.assertEqual(self.host._run_background_daily_tick(now=1999.0), [])
+        self.assertEqual(probe_calls, [])
+        self.assertEqual(self.store.get("uid-2")["status"], "blocked")
+
+        # Due -> calls probe_safety(auto=True) and restores registry status to ok.
+        actions = self.host._run_background_daily_tick(now=2001.0)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]["account_id"], "uid-2")
+        self.assertEqual(actions[0]["action"], "probe_safety")
+        self.assertTrue(actions[0]["resumed"])
+        self.assertEqual(probe_calls, [("uid-2", True, False)])
+        self.assertEqual(self.store.get("uid-2")["status"], "ok")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 /* One state owner. Python snapshots remain authoritative after every action. */
 
-const { useState, useEffect, useRef, useCallback } = React;
+const { useState, useEffect, useRef, useCallback, useMemo } = React;
 const { Icon, Pulse, call, bridgeReady, toRoom, roomSortTier } = window;
 const DEFAULT_SETTINGS = { auto_watch: true, auto_revive: true, auto_danmaku_intimacy: true, auto_like: false, auto_wear: true,
   auto_daily_exp: true, do_coin: false, coin_target: 5, prefer_medals: true, coin_with_like: false,
@@ -225,16 +225,21 @@ function App() {
   const settingOverrides = useRef({});
   const settingsBatch = useRef({});
   const settingsTimer = useRef(0);
+  const settingsTargetAccount = useRef("");
   const searchGeneration = useRef(0);
   const dialogGeneration = useRef(0);
   const qrRequest = useRef(0);
   const qrOpen = useRef(false);
+  const imagesRef = useRef({});
   const avatarPending = useRef(new Set());
   const avatarRetry = useRef({});
+  const accountAvatarsRef = useRef({});
   const avatarAccountPending = useRef(new Set());
   const avatarAccountRetry = useRef({});
   const toastTimers = useRef(new Set());
   const userSelected = useRef(null);
+  imagesRef.current = images;
+  accountAvatarsRef.current = accountAvatars;
 
   const toast = useCallback((text, tone = "info") => {
     if (!text || !alive.current) return;
@@ -356,13 +361,15 @@ function App() {
   );
   const viewedSettings = { ...DEFAULT_SETTINGS, ...(viewed.settings || snap.settings || {}) };
 
-  const rawRooms = (viewed.rows || []).map((row) => toRoom(row, viewed));
-  const rooms = typeof roomSortTier === "function"
-    ? rawRooms
-        .map((room, idx) => [room, idx])
-        .sort((a, b) => roomSortTier(a[0]) - roomSortTier(b[0]) || a[1] - b[1])
-        .map(([room]) => room)
-    : rawRooms;
+  const rooms = useMemo(() => {
+    const rawRooms = (viewed.rows || []).map((row) => toRoom(row, viewed));
+    return typeof roomSortTier === "function"
+      ? rawRooms
+          .map((room, idx) => [room, idx])
+          .sort((a, b) => roomSortTier(a[0]) - roomSortTier(b[0]) || a[1] - b[1])
+          .map(([room]) => room)
+      : rawRooms;
+  }, [viewed]);
 
   useEffect(() => {
     if (!selectionInitialized.current && rooms.length) {
@@ -372,14 +379,14 @@ function App() {
   }, [rooms, selectedId]);
 
   const fetchAvatar = useCallback((uid) => {
-    if (!uid || images[uid] || avatarPending.current.has(uid)) return;
+    if (!uid || imagesRef.current[uid] || avatarPending.current.has(uid)) return;
     if (Date.now() < (avatarRetry.current[uid] || 0)) return;
     avatarPending.current.add(uid);
     call("avatar", uid, "", viewId).then((result) => {
       avatarPending.current.delete(uid);
       if (result?.ok && result.data_uri && alive.current) {
         delete avatarRetry.current[uid];
-        setImages((items) => ({ ...items, [uid]: result.data_uri }));
+        setImages((items) => (items[uid] === result.data_uri ? items : { ...items, [uid]: result.data_uri }));
       } else {
         avatarRetry.current[uid] = Date.now() + 60000;
       }
@@ -387,7 +394,7 @@ function App() {
       avatarPending.current.delete(uid);
       avatarRetry.current[uid] = Date.now() + 60000;
     });
-  }, [images, viewId]);
+  }, [viewId]);
 
   useEffect(() => {
     if (!connected || !viewed.accountInfo?.signed_in) return;
@@ -448,7 +455,7 @@ function App() {
     if (!connected || !accounts.length) return;
     let live = true;
     for (const item of accounts) {
-      if (!item.signed_in || !item.id || accountAvatars[item.id] || avatarAccountPending.current.has(item.id)) continue;
+      if (!item.signed_in || !item.id || accountAvatarsRef.current[item.id] || avatarAccountPending.current.has(item.id)) continue;
       if (Date.now() < (avatarAccountRetry.current[item.id] || 0)) continue;
       avatarAccountPending.current.add(item.id);
       call("account_avatar", item.id).then((result) => {
@@ -466,7 +473,7 @@ function App() {
       });
     }
     return () => { live = false; };
-  }, [connected, accountKeys, accountAvatars, avatarVersion]);
+  }, [connected, accountKeys, avatarVersion]);
 
   const invoke = async (method, args = [], success = "") => {
     try {
@@ -537,6 +544,32 @@ function App() {
     }
   };
 
+  const flushSettingsBatch = useCallback(() => {
+    window.clearTimeout(settingsTimer.current);
+    settingsTimer.current = 0;
+    const payload = { ...settingsBatch.current };
+    const flushedKeys = Object.keys(payload);
+    settingsBatch.current = {};
+    if (!flushedKeys.length) return settingsQueue.current;
+    const targetAccount = settingsTargetAccount.current || viewId;
+    settingsQueue.current = settingsQueue.current.catch(() => {}).then(async () => {
+      try {
+        await invoke("save_settings", [payload, targetAccount]);
+        for (const k of flushedKeys) delete settingOverrides.current[k];
+        await refresh();
+      } finally {
+        if (alive.current) {
+          setPendingSettings((current) => {
+            const next = new Set(current);
+            for (const k of flushedKeys) next.delete(k);
+            return next;
+          });
+        }
+      }
+    });
+    return settingsQueue.current;
+  }, [viewId]);
+
   const setSettingsBatch = (updates) => {
     if (!updates || typeof updates !== "object") return;
     const keys = Object.keys(updates);
@@ -545,6 +578,7 @@ function App() {
       settingOverrides.current[key] = updates[key];
       settingsBatch.current[key] = updates[key];
     }
+    settingsTargetAccount.current = viewId;
     setPendingSettings((current) => {
       const next = new Set(current);
       for (const k of keys) next.add(k);
@@ -556,27 +590,8 @@ function App() {
       ...(current.view ? { view: { ...current.view, settings: { ...current.view.settings, ...updates } } } : {}),
     }));
     window.clearTimeout(settingsTimer.current);
-    const targetAccount = viewId;
     settingsTimer.current = window.setTimeout(() => {
-      const payload = { ...settingsBatch.current };
-      const flushedKeys = Object.keys(payload);
-      settingsBatch.current = {};
-      if (!flushedKeys.length) return;
-      settingsQueue.current = settingsQueue.current.catch(() => {}).then(async () => {
-        try {
-          await invoke("save_settings", [payload, targetAccount]);
-          for (const k of flushedKeys) delete settingOverrides.current[k];
-          await refresh();
-        } finally {
-          if (alive.current) {
-            setPendingSettings((current) => {
-              const next = new Set(current);
-              for (const k of flushedKeys) next.delete(k);
-              return next;
-            });
-          }
-        }
-      });
+      flushSettingsBatch();
     }, 150);
   };
 
@@ -864,9 +879,13 @@ function App() {
     if (!accountId || accountId === viewId) return;
     const target = accounts.find((item) => item.id === accountId);
     if (!target) return;
+    if (Object.keys(settingsBatch.current).length > 0) {
+      await flushSettingsBatch();
+    } else {
+      window.clearTimeout(settingsTimer.current);
+      settingsTimer.current = 0;
+    }
     settingOverrides.current = {};
-    settingsBatch.current = {};
-    window.clearTimeout(settingsTimer.current);
     const alreadyRunning = Boolean(target.engine_active || target.running);
     const result = alreadyRunning
       ? await invoke("switch_account", [accountId, false])

@@ -77,7 +77,7 @@ const TASK_ICONS = {
   light: "medal",
 };
 
-const RoomRow = ({ room, selected, onSelect, onContextMenu, image, managing, checked, onToggleCheck }) => {
+const RoomRow = React.memo(({ room, selected, onSelect, onContextMenu, image, managing, checked, onToggleCheck }) => {
   const metaParts = [];
   if (room.healthy) metaParts.push(`已连接 ${durationLabel(room.minutes)}`);
   else if (room.live && room.live_duration) metaParts.push(room.live_duration);
@@ -117,7 +117,7 @@ const RoomRow = ({ room, selected, onSelect, onContextMenu, image, managing, che
       </span>}
     </button>
   );
-};
+});
 
 const DetailPanel = ({ room, image, busy, autoWatch = true, onAction, onOpen, onMore, moreOpen, onClearRoomBlock, onDismissTaskError, onDismissWatchWarning, dimmed }) => {
   const classes = `detail card${dimmed ? " detail-dim" : ""}`;
@@ -399,15 +399,20 @@ const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showToolbar]);
-  const filteredRooms = showToolbar
-    ? rooms.filter((r) => {
-        if (activeFilter === "live" && !r.live) return false;
-        if (activeFilter === "warn" && r.tone !== "warn") return false;
-        if (!keyword) return true;
-        return [r.name, r.title, r.medal_name, r.area_name, r.room, r.uid]
-          .some((field) => String(field || "").toLowerCase().includes(keyword));
-      })
-    : rooms;
+  const filteredRooms = React.useMemo(
+    () => (
+      showToolbar
+        ? rooms.filter((r) => {
+            if (activeFilter === "live" && !r.live) return false;
+            if (activeFilter === "warn" && r.tone !== "warn") return false;
+            if (!keyword) return true;
+            return [r.name, r.title, r.medal_name, r.area_name, r.room, r.uid]
+              .some((field) => String(field || "").toLowerCase().includes(keyword));
+          })
+        : rooms
+    ),
+    [showToolbar, rooms, activeFilter, keyword],
+  );
 
   const allChecked = rooms.length > 0 && rooms.every((r) => selectedBatch.has(r.room));
   const toggleAll = () => {

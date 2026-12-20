@@ -22,6 +22,7 @@ from desktop.storage import read_json
 ASSETS = Path(__file__).resolve().parent / "assets"
 INDEX = ASSETS / "index.html"
 PUSH_INTERVAL = 0.75
+HIDDEN_PUSH_INTERVAL = 2.5
 SNAPSHOT_KEEPALIVE_SECONDS = 15.0
 
 
@@ -95,10 +96,12 @@ class WebHost:
         self._live_notice_dedupe = {}
         self._bound_engines = set()
         self._last_tray_color = None
+        self._last_tray_state = None
         self._last_safety_blocked = False
         self._last_zoomed = False
         self._snapshot_requested = threading.Event()
         self._last_push_digest = None
+        self._last_observed_digest = None
         self._last_pushed_at = 0.0
 
     def run(self, show=True, login=False):
@@ -249,6 +252,8 @@ class WebHost:
             self._window.show()
             self._window.restore()
             self._window_hidden = False
+            self._last_push_digest = None
+            self.push_now()
             return True
         except Exception:
             logging.exception("Showing window failed")
@@ -459,9 +464,29 @@ class WebHost:
             )
         ).hexdigest()
 
+    def _observe_snapshot(self, snapshot):
+        self._update_tray(snapshot)
+        self._notify_watch_warnings(snapshot)
+        self._notify_safety_events(snapshot)
+        self._notify_room_blocks(snapshot)
+        if self._updater.is_ready() and not any(
+            row.get("live_status") == 1 or row.get("active")
+            for row in snapshot.get("rows", [])
+        ) and not any(
+            (acc.get("live_room_count") or 0) > 0
+            for acc in snapshot.get("accounts") or []
+            if acc.get("running")
+        ):
+            self._updater.wake()
+
     def _push_snapshot(self, snapshot, *, force=False, now=None):
         moment = time.monotonic() if now is None else now
         digest = self._snapshot_digest(snapshot)
+        if self._window_hidden:
+            if force or digest != self._last_observed_digest:
+                self._observe_snapshot(snapshot)
+                self._last_observed_digest = digest
+            return False
         if (
             not force
             and digest == self._last_push_digest
@@ -470,24 +495,14 @@ class WebHost:
             return False
         pushed = self._eval(
             "(function(){if(!window.LS || typeof window.LS.onSnapshot !== 'function') "
-            "return false; window.LS.onSnapshot(" + _js(snapshot) + "); return true;})()"
+            "return false; window.LS.onSnapshot(" + _js(snapshot, already_public=True) + "); return true;})()"
         )
         if pushed:
             self._last_push_digest = digest
             self._last_pushed_at = moment
-            self._update_tray(snapshot)
-            self._notify_watch_warnings(snapshot)
-            self._notify_safety_events(snapshot)
-            self._notify_room_blocks(snapshot)
-            if self._updater.is_ready() and not any(
-                row.get("live_status") == 1 or row.get("active")
-                for row in snapshot.get("rows", [])
-            ) and not any(
-                (acc.get("live_room_count") or 0) > 0
-                for acc in snapshot.get("accounts") or []
-                if acc.get("running")
-            ):
-                self._updater.wake()
+            if force or digest != self._last_observed_digest:
+                self._observe_snapshot(snapshot)
+                self._last_observed_digest = digest
             return True
         self._last_push_digest = None
         self._ready.clear()
@@ -496,13 +511,16 @@ class WebHost:
     def _pump(self):
         next_snapshot = 0.0
         while not self._stop.is_set():
+            hidden = self._window_hidden
             try:
                 self._sync_engine()
                 self._read_commands()
-                if not self._ready.is_set():
-                    self.renderer_ready()
-                if self._ready.is_set():
-                    self._drain()
+                if not hidden:
+                    if not self._ready.is_set():
+                        self.renderer_ready()
+                    if self._ready.is_set():
+                        self._drain()
+                if hidden or self._ready.is_set():
                     now = time.monotonic()
                     forced = self._snapshot_requested.is_set()
                     if forced:
@@ -510,13 +528,13 @@ class WebHost:
                     if forced or now >= next_snapshot:
                         snapshot = self._api.snapshot()
                         self._push_snapshot(snapshot, force=forced, now=now)
-                        next_snapshot = now + PUSH_INTERVAL
+                        next_snapshot = now + (HIDDEN_PUSH_INTERVAL if hidden else PUSH_INTERVAL)
             except Exception:
                 logging.exception("Web push failed")
                 self._last_push_digest = None
                 self._ready.clear()
                 self._api._set_ui_error("界面刷新失败，正在自动重试；可重试界面或查看日志。")
-            self._wake.wait(timeout=0.2)
+            self._wake.wait(timeout=0.5 if hidden else 0.2)
             self._wake.clear()
 
     def _drain(self):
@@ -771,14 +789,21 @@ class WebHost:
             title = f"{done_live} 个直播间今日已完成"
         else:
             title = "等待开播"
-        self._tray.title = "ビリ推し · " + title
         color = "#f2ab55" if warnings else "#9ca9af" if all_paused else "#ffffff"
+        safety_blocked = bool(safety.get("blocked") or bg_blocked)
+        self._last_safety_blocked = safety_blocked
+        updater = getattr(self, "_updater", None)
+        update_ready = bool(updater.is_ready()) if updater is not None else False
+        tray_state = (title, color, safety_blocked, update_ready)
+        if tray_state == getattr(self, "_last_tray_state", None):
+            return
+        self._last_tray_state = tray_state
+        self._tray.title = "ビリ推し · " + title
         if color != self._last_tray_color:
             from desktop.widgets import icon_image
 
             self._tray.icon = icon_image(color)
             self._last_tray_color = color
-        self._last_safety_blocked = bool(safety.get("blocked") or bg_blocked)
         self._tray.update_menu()
 
     def _notify_watch_warnings(self, snap):
@@ -885,10 +910,12 @@ class WebHost:
         self._notified_room_blocks.intersection_update(current)
 
 
-def _js(value):
-    from .api import _public
+def _js(value, *, already_public=False):
+    if not already_public:
+        from .api import _public
 
-    text = json.dumps(_public(value), ensure_ascii=False, allow_nan=False)
+        value = _public(value)
+    text = json.dumps(value, ensure_ascii=False, allow_nan=False)
     return text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 

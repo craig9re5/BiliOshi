@@ -1,7 +1,7 @@
 from .content_filters import filter_month, filter_days, parse_month as parse_content_month
 from .credentials import load_saved
 from .http import get_json, post_form, post_empty, request_json, require_data
-from .session_headers import session_headers
+from .session_headers import DEFAULT_UA, session_headers
 
 "\nB 站动态点赞 — 批量给成员的动态（图文/视频/转发）点赞。\n零外部依赖，纯标准库。\n"
 import argparse
@@ -19,7 +19,7 @@ from .members import MEMBERS, load_members
 from .context import CURRENT
 from .public_session import PublicSession
 
-_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+_UA = DEFAULT_UA
 
 
 def _ensure_cookies():

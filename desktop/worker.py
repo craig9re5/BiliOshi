@@ -14,10 +14,34 @@ def prepare(root, members=None):
     return AppContext(root)
 
 
-def probe(root, output):
+def probe(root, output, *, force_tasks=False):
     try:
         _, members = load_config(root)
-        result = prepare(root).probe(members)
+        previous_tasks = None
+        previous_statuses = None
+        if not force_tasks:
+            from bilioshi.runtime import read_json
+
+            try:
+                status = read_json(root / "status.json", {})
+            except (OSError, ValueError):
+                status = {}
+            if isinstance(status, dict):
+                if isinstance(status.get("tasks"), dict):
+                    previous_tasks = status["tasks"]
+                rows = status.get("rows")
+                if isinstance(rows, list):
+                    previous_statuses = {
+                        str(r["room"]): {"live_status": r.get("live_status")}
+                        for r in rows
+                        if isinstance(r, dict) and r.get("room") and not r.get("status_stale")
+                    }
+        result = prepare(root).probe(
+            members,
+            previous_tasks=previous_tasks,
+            previous_statuses=previous_statuses,
+            force_all_tasks=bool(force_tasks),
+        )
     except (OSError, ValueError, RuntimeError) as exc:
         # The UI shows cause and next step; the exception type stays in the log.
         missing_login = isinstance(exc, ValueError) and "登录凭证" in str(exc)
@@ -137,20 +161,27 @@ class RoomStateRecorder:
         self.save()
 
 
-def watch(root, room, skip_actions=False, *, watch_only=False):
+def watch(root, room, skip_actions=False, *, watch_only=False, stop_event=None):
     config, members = load_config(root)
     # The legacy skip_actions flag remains ignored for command compatibility.
     if watch_only:
         config = {**config, "auto_revive": False, "auto_danmaku_intimacy": False, "auto_like": False}
     member = next((m for m in members if m["room"] == room))
-    mutex = Mutex(instance_name(root) + f"-room-{room}")
-    if not mutex.acquired:
+    mutex = Mutex(instance_name(root) + f"-room-{room}") if stop_event is None else None
+    if mutex is not None and not mutex.acquired:
         mutex.close()
         return 0
     recorder = RoomStateRecorder(root / "state" / f"{room}.json", member, watch_only=watch_only)
     code = 1
     try:
-        code = AppContext(root, observer=recorder).run_watch(member, config)
+        app = AppContext(root, observer=recorder)
+        if stop_event is not None or watch_only:
+            from dataclasses import is_dataclass, replace
+
+            runtime = getattr(app, "runtime", None)
+            if is_dataclass(runtime) and not isinstance(runtime, type):
+                app.runtime = replace(runtime, stop_event=stop_event, watch_only=bool(watch_only))
+        code = app.run_watch(member, config)
         return code
     except Exception as exc:
         logging.exception("Watch worker failed room=%s", room)
@@ -159,4 +190,5 @@ def watch(root, room, skip_actions=False, *, watch_only=False):
         return 1
     finally:
         recorder.finish(code)
-        mutex.close()
+        if mutex is not None:
+            mutex.close()

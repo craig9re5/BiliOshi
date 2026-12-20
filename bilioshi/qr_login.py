@@ -9,15 +9,41 @@ from urllib.parse import urlencode, urlsplit, parse_qs
 
 from .login_fields import parse_login_import, login_context, LOGIN_COOKIE_NAMES
 from .http import SameOriginRedirect
+from .session_headers import DEFAULT_UA
 
 PASSPORT = "https://passport.bilibili.com"
 GENERATE = PASSPORT + "/x/passport-login/web/qrcode/generate"
 POLL = PASSPORT + "/x/passport-login/web/qrcode/poll"
 QR_LIFETIME = 180
 POLL_INTERVAL = 2
-QR_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
-)
+QR_USER_AGENT = DEFAULT_UA
+
+
+def _fetch_web_cookies(user_agent=QR_USER_AGENT):
+    """Best-effort anonymous homepage visit so Set-Cookie device fields (e.g. b_nut) are captured."""
+    request = urllib.request.Request(
+        "https://www.bilibili.com/",
+        headers={
+            "User-Agent": user_agent,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+        },
+    )
+    cookies = {}
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=5) as response:
+            for header in response.headers.get_all("Set-Cookie", []):
+                parsed = SimpleCookie()
+                parsed.load(header)
+                for name in ("b_nut", "buvid3", "buvid4"):
+                    if name in parsed:
+                        val = parsed[name].value
+                        if isinstance(val, str) and val and not any(c in val for c in ";\r\n"):
+                            cookies[name] = val
+    except (OSError, CookieError):
+        return {}
+    return cookies
 
 
 def passport_request(url, cookies=None, user_agent=QR_USER_AGENT):
@@ -75,6 +101,9 @@ class PassportSession:
                 value = device.get(field)
                 if isinstance(value, str) and value and not any(c in value for c in ";\r\n"):
                     self.cookies[name] = value
+            if "b_nut" not in self.cookies:
+                for name, value in _fetch_web_cookies().items():
+                    self.cookies.setdefault(name, value)
             self.initialized = True
         data, issued = passport_request(url, self.cookies)
         self.cookies.update(issued)

@@ -266,3 +266,25 @@ class MobileSyncTests(unittest.TestCase):
         self.assertTrue(snap["mobile_sync"]["enabled"])
         self.assertTrue(snap["mobile_sync"]["has_token"])
         self.assertNotIn(token, json.dumps(snap, ensure_ascii=False))
+
+    def test_syncer_persists_last_hash_across_restarts(self):
+        token = "synthetic-mobile-write-token-persist"
+        save_mobile_sync_settings(
+            self.root,
+            {"enabled": True, "endpoint": "https://demo.workers.dev", "interval_seconds": 120, "anonymous": False},
+            write_token=token,
+        )
+        target = _FakeEngine(self.root)
+        clock_now = [2000.0]
+        sent = []
+        sender = lambda ep, tok, snap: sent.append(ep) or {"ok": True, "received_at": clock_now[0]}
+
+        first_syncer = MobileSnapshotSyncer(self.root, target, sender=sender, clock=lambda: clock_now[0])
+        self.assertTrue(first_syncer.sync_now(force=False)["ok"])
+        self.assertEqual(len(sent), 1)
+
+        clock_now[0] += 180.0
+        restarted_syncer = MobileSnapshotSyncer(self.root, target, sender=sender, clock=lambda: clock_now[0])
+        skipped = restarted_syncer.sync_now(force=False)
+        self.assertTrue(skipped.get("skipped"))
+        self.assertEqual(len(sent), 1)

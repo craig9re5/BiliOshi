@@ -5,6 +5,7 @@ import string
 import sys
 import time
 from typing import Optional, Dict, List
+from ..context import CURRENT
 from ..policies import *
 
 
@@ -20,7 +21,12 @@ def _wait_for_heartbeat_window(last_response_at: float, interval: int, *, _gatew
     """Wait only for the unspent part of the server heartbeat interval."""
     wait_seconds = interval - (time.monotonic() - last_response_at)
     if wait_seconds > 0:
-        time.sleep(wait_seconds)
+        context = CURRENT.get()
+        stop_event = getattr(context, "stop_event", None) if context is not None else None
+        if stop_event is not None:
+            stop_event.wait(wait_seconds)
+        else:
+            time.sleep(wait_seconds)
         return wait_seconds
     return 0.0
 

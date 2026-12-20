@@ -43,6 +43,7 @@ from .session_headers import (
     DEFAULT_UA,
     device_session_path,
     load_device_cookies,
+    normalize_user_agent,
     session_headers,
 )
 
@@ -225,7 +226,7 @@ def _live_like_headers(
         headers.update(
             {
                 "Cookie": "; ".join(f"{name}={value}" for name, value in sorted(parts.items())),
-                "User-Agent": context["user_agent"],
+                "User-Agent": normalize_user_agent(context["user_agent"]),
                 "Accept": "application/json, text/plain, */*",
                 "Accept-Language": "zh-CN,zh;q=0.9",
             }
@@ -251,7 +252,7 @@ def _live_like_headers(
     ua = saved.get("live_like_user_agent")
     if not isinstance(ua, str) or not ua or "\r" in ua or ("\n" in ua):
         return None
-    headers["User-Agent"] = ua
+    headers["User-Agent"] = normalize_user_agent(ua)
     return headers
 
 
@@ -506,7 +507,7 @@ def resolve_anchor_info(query: str, sessdata: str = "", bili_jct: str = "") -> O
     headers = (
         _make_headers(sessdata, bili_jct)
         if sessdata and bili_jct
-        else {"User-Agent": "Mozilla/5.0"}
+        else {"User-Agent": DEFAULT_UA}
     )
     try:
         url = f"https://api.live.bilibili.com/room/v1/Room/get_info?room_id={num}"

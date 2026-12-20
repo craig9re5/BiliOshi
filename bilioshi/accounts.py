@@ -21,6 +21,7 @@ from . import safety
 from .runtime import (
     FileLock,
     credentials_path,
+    file_stat_signature,
     read_json,
     save_login,
     session_fingerprint,
@@ -85,6 +86,7 @@ class AccountStore:
         self._lock = threading.RLock()
         self._state = None
         self._loaded = False
+        self._cred_present_cache = {}
 
     # ---------- loading ----------
 
@@ -324,13 +326,28 @@ class AccountStore:
     def has_credentials(self, account_id):
         """Inspect envelope metadata only; never decrypt while listing."""
         path = self.credential_path(account_id)
+        sig = file_stat_signature(path)
+        if sig is None:
+            with self._lock:
+                self._cred_present_cache.pop(account_id, None)
+            return False
+        with self._lock:
+            cached = self._cred_present_cache.get(account_id)
+            if cached is not None and cached[0] == sig:
+                return cached[1]
         try:
             raw = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             return False
         if is_envelope(raw):
-            return bool(raw.get("payload") or raw.get("reference"))
-        return bool(raw.get("SESSDATA") and raw.get("bili_jct"))
+            present = bool(raw.get("payload") or raw.get("reference"))
+        else:
+            present = bool(raw.get("SESSDATA") and raw.get("bili_jct"))
+        new_sig = file_stat_signature(path)
+        if new_sig is not None:
+            with self._lock:
+                self._cred_present_cache[account_id] = (new_sig, present)
+        return present
 
     def credentials(self, account_id):
         saved = read_json(self.credential_path(account_id), {})

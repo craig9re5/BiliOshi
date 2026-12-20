@@ -1090,6 +1090,7 @@ class DailyCompletionRetirementTests(unittest.TestCase):
         engine.auto_daily_attempted_day = ""
         daily_calls = []
         with patch.object(engine, "spawn") as spawn, \
+             patch.object(engine, "_daily_ready_at", return_value=0.0), \
              patch.object(engine.application, "run_daily", side_effect=lambda **kw: daily_calls.append(kw) or {"ok": True, "user": {"name": "二号机"}}):
             engine.tick()
             if engine.daily_thread is not None:
@@ -1111,5 +1112,304 @@ class DailyCompletionRetirementTests(unittest.TestCase):
         self.assertTrue(snap["account_confirmed"])
         self.assertEqual(snap["rows"][0]["phase"], "直播中 · 已关挂机")
         self.assertEqual(recovery_route(snap), {})
+
+
+class DailySchedulerResilienceTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        initialize(self.root, [{"name": "test", "room": 1, "uid": 2}])
+        self.addCleanup(patch.stopall)
+
+    def test_daily_window_timestamp_uses_daytime_staggered_slots(self):
+        from datetime import datetime, timedelta, timezone
+        from desktop.engine import daily_window_timestamp
+
+        cn_tz = timezone(timedelta(hours=8))
+        day_str = "2026-12-15"
+        midnight = datetime(2026, 12, 15, 0, 0, 0, tzinfo=cn_tz).timestamp()
+
+        for seed in ("uid-1", "uid-2", "uid-1005535595", "uid-3546683415726714"):
+            t0 = daily_window_timestamp(day_str, seed, stagger_index=0)
+            t1 = daily_window_timestamp(day_str, seed, stagger_index=1)
+            t2 = daily_window_timestamp(day_str, seed, stagger_index=2)
+            self.assertGreaterEqual(t0 - midnight, (9 * 60 + 10) * 60)
+            self.assertLess(t0 - midnight, (9 * 60 + 40) * 60)
+            self.assertGreaterEqual(t1 - midnight, (9 * 60 + 45) * 60)
+            self.assertLess(t1 - midnight, (10 * 60 + 15) * 60)
+            self.assertGreaterEqual(t2 - midnight, (10 * 60 + 20) * 60)
+            self.assertLess(t2 - midnight, (10 * 60 + 50) * 60)
+            self.assertEqual(t1 - t0, 35 * 60)
+            self.assertEqual(t2 - t1, 35 * 60)
+
+        t_next = daily_window_timestamp("2026-12-16", "uid-1", stagger_index=0)
+        t_today = daily_window_timestamp(day_str, "uid-1", stagger_index=0)
+        self.assertNotEqual(t_today - midnight, t_next - (midnight + 86400))
+
+    def test_engine_retries_transient_failures_with_bounded_backoff(self):
+        from bilioshi.runtime import save_login
+
+        save_login("sess-retry", "csrf-retry", self.root / "credentials.json")
+        engine = Engine(self.root, job=Mock(), account_id="uid-10")
+        engine._probe_verified_for_daily = True
+        today = "2026-12-15"
+        base_now = 1_765_764_000.0
+        outcomes = [
+            {"ok": False, "error_kind": "busy", "error": "busy"},
+            {"ok": False, "error_kind": "network", "error": "dns"},
+            RuntimeError("unexpected blip"),
+            {"ok": True, "day": today, "user": {"name": "恢复号"}, "ledger": {"login": True, "watch": True, "share": True}},
+        ]
+        calls = []
+
+        def fake_run_daily(**kwargs):
+            calls.append(kwargs)
+            nxt = outcomes.pop(0)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
+
+        clock = [base_now]
+        with patch("desktop.engine.task_day", return_value=today), \
+             patch("desktop.engine.time.time", side_effect=lambda: clock[0]), \
+             patch.object(engine, "_daily_ready_at", return_value=base_now - 10), \
+             patch.object(engine.application, "run_daily", side_effect=fake_run_daily):
+            # Initial attempt -> busy -> retry scheduled at +120s
+            engine._maybe_schedule_daily(clock[0])
+            engine.daily_thread.join(timeout=2)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(engine.auto_daily_attempted_day, "")
+
+            # Before +120s backoff expires -> must not re-run
+            clock[0] = base_now + 119.0
+            engine._maybe_schedule_daily(clock[0])
+            self.assertEqual(len(calls), 1)
+
+            # Retry #1 at +120s -> network -> retry scheduled at +600s
+            clock[0] = base_now + 121.0
+            engine._maybe_schedule_daily(clock[0])
+            engine.daily_thread.join(timeout=2)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(engine.auto_daily_attempted_day, "")
+
+            # Before +600s backoff expires -> must not re-run
+            clock[0] = base_now + 121.0 + 599.0
+            engine._maybe_schedule_daily(clock[0])
+            self.assertEqual(len(calls), 2)
+
+            # Retry #2 at +600s -> exception -> retry scheduled at +1800s
+            clock[0] = base_now + 121.0 + 601.0
+            engine._maybe_schedule_daily(clock[0])
+            engine.daily_thread.join(timeout=2)
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(engine.auto_daily_attempted_day, "")
+
+            # Retry #3 at +1800s -> succeeds
+            clock[0] = base_now + 121.0 + 601.0 + 1801.0
+            engine._maybe_schedule_daily(clock[0])
+            engine.daily_thread.join(timeout=2)
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(engine.auto_daily_attempted_day, today)
+            self.assertEqual(engine.account, "恢复号")
+
+        # Verify cap: 4 consecutive transient failures exhaust retries for the day.
+        engine2 = Engine(self.root, job=Mock(), account_id="uid-11")
+        engine2._probe_verified_for_daily = True
+        clock2 = [base_now]
+        fail_calls = []
+        with patch("desktop.engine.task_day", return_value=today), \
+             patch("desktop.engine.time.time", side_effect=lambda: clock2[0]), \
+             patch.object(engine2, "_daily_ready_at", return_value=base_now - 10), \
+             patch.object(engine2.application, "run_daily", side_effect=lambda **kw: fail_calls.append(kw) or {"ok": False, "error_kind": "api"}):
+            for step in (0.0, 121.0, 601.0, 1801.0, 3600.0):
+                clock2[0] += step
+                engine2._maybe_schedule_daily(clock2[0])
+                if engine2.daily_thread is not None:
+                    engine2.daily_thread.join(timeout=2)
+        self.assertEqual(len(fail_calls), 4)
+        self.assertEqual(engine2.auto_daily_attempted_day, today)
+
+    def test_engine_share_cooldown_schedules_followup_capped_at_two(self):
+        from bilioshi.runtime import save_login
+
+        save_login("sess-share", "csrf-share", self.root / "credentials.json")
+        engine = Engine(self.root, job=Mock(), account_id="uid-12")
+        engine._probe_verified_for_daily = True
+        today = "2026-12-15"
+        t0 = 1_765_764_000.0
+        cooldown_until = t0 + 14400.0
+        clock = [t0]
+        calls = []
+
+        def fake_run_daily(**kwargs):
+            calls.append(kwargs)
+            return {
+                "ok": True,
+                "day": today,
+                "updated": clock[0],
+                "user": {"name": "分享测试"},
+                "ledger": {"login": True, "watch": True, "share": False, "coins_count": 0},
+                "tasks": [
+                    {"task": "share", "success": True, "skipped": True, "limited": True, "exp": 0}
+                ],
+                "pending_settlement": False,
+            }
+
+        with patch("desktop.engine.task_day", return_value=today), \
+             patch("desktop.engine.time.time", side_effect=lambda: clock[0]), \
+             patch("desktop.engine._safety.daily_share_cooldown_until", return_value=cooldown_until, create=True), \
+             patch.object(engine, "_daily_ready_at", return_value=t0 - 10), \
+             patch.object(engine.application, "run_daily", side_effect=fake_run_daily):
+            engine._maybe_schedule_daily(clock[0])
+            engine.daily_thread.join(timeout=2)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(engine.auto_daily_attempted_day, "")
+
+            # Must not loop before cooldown expires.
+            clock[0] = cooldown_until - 10.0
+            engine._maybe_schedule_daily(clock[0])
+            self.assertEqual(len(calls), 1)
+
+            # Runs 2nd attempt after cooldown expires, then stops (cap = 2).
+            clock[0] = cooldown_until + 10.0
+            engine._maybe_schedule_daily(clock[0])
+            engine.daily_thread.join(timeout=2)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(engine.auto_daily_attempted_day, today)
+
+            clock[0] = cooldown_until + 20000.0
+            engine._maybe_schedule_daily(clock[0])
+            self.assertEqual(len(calls), 2)
+
+    def test_engine_coin_target_increase_triggers_rerun(self):
+        from bilioshi.runtime import save_login
+
+        save_login("sess-coin", "csrf-coin", self.root / "credentials.json")
+        write_json(self.root / "settings.json", {
+            "run_mode": "stable",
+            "check_minutes": 5,
+            "auto_daily_exp": True,
+            "do_coin": True,
+            "coin_target": 2,
+        })
+        engine = Engine(self.root, job=Mock(), account_id="uid-13")
+        engine._probe_verified_for_daily = True
+        today = "2026-12-15"
+        t0 = 1_765_764_000.0
+        engine.daily = {
+            "ok": True,
+            "day": today,
+            "ledger": {"login": True, "watch": True, "share": True, "coins_count": 2},
+        }
+        engine.auto_daily_attempted_day = today
+
+        with patch("desktop.engine.task_day", return_value=today), \
+             patch.object(engine, "_daily_ready_at", return_value=t0 - 10), \
+             patch.object(engine.application, "run_daily") as run_daily:
+            engine._maybe_schedule_daily(t0)
+            run_daily.assert_not_called()
+
+            # Increasing coin_target while do_coin=True clears schedule state and triggers re-run.
+            write_json(self.root / "settings.json", {
+                "run_mode": "stable",
+                "check_minutes": 5,
+                "auto_daily_exp": True,
+                "do_coin": True,
+                "coin_target": 5,
+            })
+            engine.reload_settings()
+            self.assertEqual(engine.auto_daily_attempted_day, "")
+
+            run_daily.return_value = {
+                "ok": True,
+                "day": today,
+                "user": {"name": "投币号"},
+                "ledger": {"login": True, "watch": True, "share": True, "coins_count": 5},
+            }
+            engine._maybe_schedule_daily(t0)
+            engine.daily_thread.join(timeout=2)
+            run_daily.assert_called_once()
+            self.assertEqual(run_daily.call_args.kwargs["coin_target"], 5)
+            self.assertEqual(engine.auto_daily_attempted_day, today)
+
+    def test_execute_daily_sync_updates_account_forwards_manual_and_settles_once(self):
+        from bilioshi.runtime import save_login
+
+        save_login("sess-sync", "csrf-sync", self.root / "credentials.json")
+        write_json(self.root / "settings.json", {
+            "run_mode": "stable",
+            "check_minutes": 5,
+            "auto_watch": False,
+            "notify_on_live": False,
+            "auto_daily_exp": True,
+        })
+        engine = Engine(self.root, job=Mock(), account_id="uid-14")
+        today = "2026-12-15"
+        t0 = 1_765_764_000.0
+        clock = [t0]
+
+        run_calls = []
+        status_calls = []
+
+        def fake_run_daily(**kwargs):
+            run_calls.append(kwargs)
+            return {
+                "ok": True,
+                "day": today,
+                "updated": clock[0],
+                "user": {"name": "手动确认号", "level": 5},
+                "ledger": {"login": True, "watch": False, "share": False, "coins_count": 0},
+                "tasks": [{"task": "watch", "success": True, "submitted": True, "exp": 5}],
+                "pending_settlement": True,
+            }
+
+        def fake_daily_status(**kwargs):
+            status_calls.append(kwargs)
+            return {
+                "ok": True,
+                "day": today,
+                "updated": clock[0],
+                "user": {"name": "手动确认号", "level": 5},
+                "ledger": {"login": True, "watch": True, "share": True, "coins_count": 0},
+                "pending_settlement": False,
+            }
+
+        with patch("desktop.engine.task_day", return_value=today), \
+             patch("desktop.engine.time.time", side_effect=lambda: clock[0]), \
+             patch.object(engine, "_daily_ready_at", return_value=t0 - 10), \
+             patch.object(engine.application, "run_daily", side_effect=fake_run_daily), \
+             patch.object(engine.application, "daily_status", side_effect=fake_daily_status):
+            res = engine.execute_daily_sync(manual=True)
+            self.assertTrue(res["ok"])
+            self.assertEqual(len(run_calls), 1)
+            self.assertTrue(run_calls[0].get("manual"))
+            self.assertEqual(engine.account, "手动确认号")
+            self.assertEqual(engine.account_checked_at, t0)
+            self.assertTrue(engine._probe_verified_for_daily)
+            snap = engine.snapshot()
+            self.assertTrue(snap["account_confirmed"])
+            self.assertAlmostEqual(snap["daily_next_run_at"], t0 + 20.0, places=1)
+
+            # While waiting for settlement (< 20s), do NOT re-run tasks or call daily_status yet.
+            clock[0] = t0 + 10.0
+            engine._maybe_schedule_daily(clock[0])
+            self.assertEqual(len(run_calls), 1)
+            self.assertEqual(len(status_calls), 0)
+
+            # At +21s, run ONE lightweight read-only daily_status() refresh without re-running tasks.
+            clock[0] = t0 + 21.0
+            engine._maybe_schedule_daily(clock[0])
+            engine.daily_thread.join(timeout=2)
+            self.assertEqual(len(run_calls), 1)
+            self.assertEqual(len(status_calls), 1)
+            self.assertTrue(engine.daily["ledger"]["share"])
+
+            # Further ticks do NOT repeat daily_status() or re-run tasks now that ledger is complete.
+            clock[0] = t0 + 60.0
+            engine._maybe_schedule_daily(clock[0])
+            self.assertEqual(len(run_calls), 1)
+            self.assertEqual(len(status_calls), 1)
+
 
 

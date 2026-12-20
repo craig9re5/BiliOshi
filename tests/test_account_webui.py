@@ -292,6 +292,15 @@ class AccountWebUiTests(unittest.TestCase):
         self.assertTrue(snap["view"]["inactive"])
         self.assertEqual(snap["view"]["daily"]["user"]["coins"], 88)
         self.assertEqual(snap["view"]["profile"]["level"], 5)
+        self.assertTrue(snap["view"]["account_confirmed"])
+        self.assertTrue(snap["view"]["accountInfo"]["confirmed"])
+
+        # After logout (no credentials), stale daily-exp.json must not confirm the account.
+        self.store.clear_credentials("uid-2")
+        logged_out_snap = self.api.snapshot()
+        self.assertFalse(logged_out_snap["view"]["accountInfo"]["signed_in"])
+        self.assertFalse(logged_out_snap["view"]["account_confirmed"])
+        self.assertFalse(logged_out_snap["view"]["accountInfo"]["confirmed"])
 
     def test_daily_checkin_works_for_stopped_viewed_account_without_starting_watch(self):
         self.api.set_view_account("uid-2")
@@ -310,8 +319,104 @@ class AccountWebUiTests(unittest.TestCase):
         self.assertTrue(ran["ok"])
         self.assertIn("+10", ran["message"])
         self.assertEqual(ctx_cls.call_args[0][0], self.store.account_root("uid-2"))
+        self.assertTrue(fake_ctx.run_daily.call_args.kwargs.get("manual"))
         self.assertIsNone(self.host.engine_for("uid-2"))
         self.assertFalse(self.store.get("uid-2")["watch_enabled"])
+
+    def test_inactive_daily_running_reflected_and_pending_settlement_auto_refreshes(self):
+        import threading
+
+        self.api.set_view_account("uid-2")
+        self.api._inactive_daily_settle_delay = 0.05
+        self.addCleanup(self.api._begin_shutdown)
+        started = threading.Event()
+        release = threading.Event()
+        settled = threading.Event()
+        result_box = {}
+
+        fake_ctx = Mock()
+
+        def slow_run(**kwargs):
+            started.set()
+            release.wait(timeout=2)
+            return {
+                "ok": True,
+                "day": "2026-12-15",
+                "submitted_gain": 15,
+                "pending_settlement": True,
+                "tasks": [
+                    {"task": "watch", "success": True, "submitted": True},
+                    {"task": "share", "success": True, "submitted": True},
+                ],
+            }
+
+        def settle_status(**kwargs):
+            settled.set()
+            return {"ok": True, "day": "2026-12-15", "pending_settlement": False}
+
+        fake_ctx.run_daily.side_effect = slow_run
+        fake_ctx.daily_status.side_effect = settle_status
+
+        with patch("desktop.webui.api.AppContext", return_value=fake_ctx):
+            worker = threading.Thread(
+                target=lambda: result_box.setdefault("res", self.api.run_daily(None, "uid-2")),
+                daemon=True,
+            )
+            worker.start()
+            self.assertTrue(started.wait(timeout=2))
+            running_snap = self.api.snapshot()
+            self.assertTrue(running_snap["view"]["daily_running"])
+            release.set()
+            worker.join(timeout=2)
+            self.assertFalse(self.api.snapshot()["view"]["daily_running"])
+            self.assertTrue(settled.wait(timeout=2))
+
+        self.assertTrue(result_box["res"]["ok"])
+        fake_ctx.daily_status.assert_called_once()
+
+    def test_run_daily_honest_toast_when_share_limited_and_passes_manual_to_engine(self):
+        self.api.set_view_account("uid-2")
+        fake_ctx = Mock()
+        fake_ctx.run_daily.side_effect = [
+            {
+                "ok": True,
+                "day": "2026-12-15",
+                "submitted_gain": 5,
+                "tasks": [
+                    {"task": "watch", "success": True, "submitted": True},
+                    {"task": "share", "success": True, "limited": True, "skipped": True},
+                ],
+            },
+            {
+                "ok": True,
+                "day": "2026-12-15",
+                "submitted_gain": 0,
+                "tasks": [
+                    {"task": "watch", "success": True, "already_done": True},
+                    {"task": "share", "success": True, "limited": True, "skipped": True},
+                ],
+            },
+        ]
+        with patch("desktop.webui.api.AppContext", return_value=fake_ctx):
+            partial_res = self.api.run_daily(None, "uid-2")
+            skipped_res = self.api.run_daily(None, "uid-2")
+
+        self.assertTrue(partial_res["ok"])
+        self.assertEqual(partial_res["message"], "已提交今日任务（分享接口受限已跳过，其余正常）")
+        self.assertTrue(skipped_res["ok"])
+        self.assertEqual(skipped_res["message"], "其余任务已完成，分享接口暂受限已跳过（可稍后重试）")
+        self.assertNotIn("全部完成", skipped_res["message"])
+
+        # Active engine path forwards manual=True to execute_daily_sync.
+        active_engine = self.host.engine_for("uid-1")
+        active_engine.execute_daily_sync = Mock(
+            return_value={"ok": True, "submitted_gain": 0, "tasks": []}
+        )
+        active_res = self.api.run_daily(None, "uid-1")
+        self.assertTrue(active_res["ok"])
+        active_engine.execute_daily_sync.assert_called_once_with(
+            only_task=None, refresh_only=False, manual=True
+        )
 
     def test_stopping_account_keeps_view_in_place(self):
         self.api.set_account_running("uid-2", True)

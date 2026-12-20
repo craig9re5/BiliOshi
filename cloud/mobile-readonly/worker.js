@@ -12,6 +12,42 @@ const KV_KEY = "snapshot:latest";
 const COOKIE_NAME = "bilioshi_ro";
 const MAX_BODY_BYTES = 256 * 1024;
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+const LOGIN_FAIL_LIMIT = 10;
+const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+const LOGIN_TRACK_MAX = 500;
+const loginFailures = new Map();
+
+function checkLoginRateLimit(ip, nowMs) {
+  const entry = loginFailures.get(ip);
+  if (!entry) return { limited: false, retryAfter: 0 };
+  if (nowMs >= entry.resetAt) {
+    loginFailures.delete(ip);
+    return { limited: false, retryAfter: 0 };
+  }
+  if (entry.count >= LOGIN_FAIL_LIMIT) {
+    return { limited: true, retryAfter: Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000)) };
+  }
+  return { limited: false, retryAfter: 0 };
+}
+
+function recordLoginFailure(ip, nowMs) {
+  let entry = loginFailures.get(ip);
+  if (!entry || nowMs >= entry.resetAt) {
+    if (loginFailures.size >= LOGIN_TRACK_MAX) {
+      for (const [k, v] of loginFailures) {
+        if (nowMs >= v.resetAt) loginFailures.delete(k);
+        if (loginFailures.size < LOGIN_TRACK_MAX) break;
+      }
+      if (loginFailures.size >= LOGIN_TRACK_MAX) {
+        const oldestKey = loginFailures.keys().next().value;
+        if (oldestKey !== undefined) loginFailures.delete(oldestKey);
+      }
+    }
+    entry = { count: 0, resetAt: nowMs + LOGIN_WINDOW_MS };
+  }
+  entry.count += 1;
+  loginFailures.set(ip, entry);
+}
 
 const BASE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -526,7 +562,7 @@ const PAGE_HTML = String.raw`<!doctype html>
 <script>
 (function () {
   const app = document.getElementById("app");
-  let state = { auth: "loading", snapshot: null, selectedId: null, error: "", busy: false };
+  let state = { auth: "loading", snapshot: null, selectedId: null, error: "", busy: false, etag: "" };
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -583,14 +619,21 @@ const PAGE_HTML = String.raw`<!doctype html>
     state.busy = true;
     render();
     try {
-      const res = await fetch("/api/snapshot", { credentials: "same-origin" });
+      const headers = state.etag ? { "If-None-Match": state.etag } : {};
+      const res = await fetch("/api/snapshot", { credentials: "same-origin", headers });
       if (res.status === 401) {
-        state = { auth: "login", snapshot: null, selectedId: null, error: "", busy: false };
+        state = { auth: "login", snapshot: null, selectedId: null, error: "", busy: false, etag: "" };
         render();
+        return;
+      }
+      if (res.status === 304) {
+        state.auth = "ok";
+        state.error = "";
         return;
       }
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
+      state.etag = res.headers.get("ETag") || "";
       state.auth = "ok";
       state.snapshot = data;
       state.error = "";
@@ -618,7 +661,11 @@ const PAGE_HTML = String.raw`<!doctype html>
         body: JSON.stringify({ token }),
       });
       if (!res.ok) {
-        state.error = res.status === 401 ? "只读口令不正确" : "登录请求失败";
+        state.error = res.status === 401
+          ? "只读口令不正确"
+          : res.status === 429
+            ? "尝试次数过多，请稍后再试"
+            : "登录请求失败";
         state.busy = false;
         render();
         return;
@@ -633,7 +680,7 @@ const PAGE_HTML = String.raw`<!doctype html>
 
   async function doLogout() {
     await fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
-    state = { auth: "login", snapshot: null, selectedId: null, error: "", busy: false };
+    state = { auth: "login", snapshot: null, selectedId: null, error: "", busy: false, etag: "" };
     render();
   }
 
@@ -870,6 +917,16 @@ export default {
     }
 
     if (request.method === "POST" && path === "/api/login") {
+      const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+      const nowMs = Date.now();
+      const limit = checkLoginRateLimit(clientIp, nowMs);
+      if (limit.limited) {
+        return jsonResponse(
+          { ok: false, error: "Too Many Requests" },
+          429,
+          { "Retry-After": String(limit.retryAfter) },
+        );
+      }
       const body = await readLimitedText(request, 4096);
       if (body.error) {
         return jsonResponse({ ok: false, error: body.error }, body.status);
@@ -882,9 +939,11 @@ export default {
       }
       const ok = await timingSafeEqual(String(parsed.token || ""), env.READ_TOKEN);
       if (!ok) {
+        recordLoginFailure(clientIp, nowMs);
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
       }
-      const expiresAtMs = Date.now() + SESSION_TTL_SECONDS * 1000;
+      loginFailures.delete(clientIp);
+      const expiresAtMs = nowMs + SESSION_TTL_SECONDS * 1000;
       const cookieVal = await signSessionCookie(env.READ_TOKEN, expiresAtMs);
       return jsonResponse(
         { ok: true },
@@ -909,10 +968,21 @@ export default {
       if (!raw) {
         return jsonResponse({ ok: true, empty: true });
       }
+      const etag = '"' + toHex(await sha256Bytes(raw)).slice(0, 32) + '"';
+      if (request.headers.get("If-None-Match") === etag) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            ETag: etag,
+            ...BASE_HEADERS,
+          },
+        });
+      }
       return new Response(raw, {
         status: 200,
         headers: {
           "Content-Type": "application/json; charset=utf-8",
+          ETag: etag,
           ...BASE_HEADERS,
         },
       });

@@ -278,3 +278,27 @@ class StabilityTests(unittest.TestCase):
         recorder({"type": "task_check_end"})
         self.assertNotIn("task_started", read_json(recorder.path))
         self.assertEqual(read_json(recorder.path)["phase"], "正在连接")
+
+    def test_enabling_reaction_keeps_worker_alive_while_disabling_stops_it(self):
+        proc = Mock(pid=123)
+        proc.poll.return_value = None
+        self.engine.workers[1] = proc
+        write_json(self.root / "settings.json", {**self.engine.config, "auto_like": True})
+        self.engine.reload_settings()
+        proc.terminate.assert_not_called()
+        self.assertIn(1, self.engine.workers)
+        write_json(self.root / "settings.json", {**self.engine.config, "auto_revive": False})
+        self.engine.reload_settings()
+        proc.terminate.assert_called_once()
+        self.assertNotIn(1, self.engine.workers)
+
+    def test_inproc_worker_runs_probe_when_enabled(self):
+        from desktop.inproc_worker import InProcHandle
+
+        output = self.root / "state" / "inproc-probe.json"
+        with patch.dict(os.environ, {"BILIOSHI_INPROC_WORKERS": "1"}), \
+             patch("desktop.worker.probe", side_effect=lambda r, out, force_tasks=False: (write_json(out, {"ok": True, "force": force_tasks}) or 0)):
+            handle = self.engine.spawn("--probe", str(output), "--force-tasks")
+            self.assertIsInstance(handle, InProcHandle)
+            self.assertEqual(handle.wait(timeout=5), 0)
+        self.assertEqual(read_json(output), {"ok": True, "force": True})

@@ -1,8 +1,12 @@
-/* BiliOshi JSX {"code_sha256":"2614d57c817aaf99081b96642fa5c01b2f769101f0ae8260a0597cd6b4ad5a5e","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"daily.jsx","source_sha256":"9d24a0edcb5e5cca1de311c240cd605b6c4ce83ba6eab55b469b0eb281ba433e"} */
+/* BiliOshi JSX {"code_sha256":"162cf50a235d457ca2a8a3dd5745f27657e0c75e6736683d18b3435bd800985b","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"daily.jsx","source_sha256":"e60829d97b33ef6c8772b5bd9a8531be77d6696fcb2f8bbc34f957b1264138ab"} */
 (function () {
 "use strict";
 /* Main-site Daily EXP dashboard (login + watch + share + optional coin). */
 
+const {
+  useEffect,
+  useRef
+} = React;
 const {
   Icon,
   numberLabel,
@@ -30,7 +34,7 @@ function DailyPage({
 }) {
   const signedIn = Boolean(account?.signed_in);
   const hold = account?.safety || {};
-  const blocked = Boolean(hold.blocked && hold.scope !== "interaction");
+  const blocked = Boolean(hold.blocked);
   const validDaily = daily && typeof daily === "object" ? daily : {};
   const isToday = Boolean(validDaily.day && (!today || validDaily.day === today));
   const user = validDaily.user || profile || {};
@@ -51,42 +55,88 @@ function DailyPage({
   const pendingSettlement = Boolean(isToday && validDaily.pending_settlement);
   const working = Boolean(busy || dailyRunning);
   const canExecute = signedIn && !blocked && !working;
+  const targetCoins = settings?.do_coin ? Math.max(0, Math.min(5, Number(settings?.coin_target ?? 5))) : 0;
+  const allEnabledDone = Boolean(isToday && loginDone && watchDone && shareDone && (!settings?.do_coin || coinsCount >= targetCoins));
   const taskResults = isToday && Array.isArray(validDaily.tasks) ? Object.fromEntries(validDaily.tasks.filter(t => t?.task).map(t => [t.task, t])) : {};
   const failedError = isToday && validDaily.ok === false ? validDaily.error || Object.values(taskResults).find(t => t && t.success === false && t.error)?.error || "" : "";
+  const autoRefreshedRef = useRef("");
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+  const accountKey = String(user.uid || account?.name || "");
+  const settleStamp = pendingSettlement && signedIn && !blocked ? `${accountKey}:${validDaily.day || ""}:${validDaily.updated || ""}` : "";
+  useEffect(() => {
+    autoRefreshedRef.current = "";
+  }, [accountKey]);
+  useEffect(() => {
+    if (!pendingSettlement) {
+      autoRefreshedRef.current = "";
+      return undefined;
+    }
+    if (!settleStamp || working) return undefined;
+    if (autoRefreshedRef.current) return undefined;
+    const timer = window.setTimeout(() => {
+      autoRefreshedRef.current = settleStamp;
+      if (typeof onRefreshRef.current === "function") {
+        onRefreshRef.current();
+      }
+    }, 12000);
+    return () => window.clearTimeout(timer);
+  }, [pendingSettlement, settleStamp, working]);
+  const handleRun = taskKey => {
+    autoRefreshedRef.current = "";
+    onRun(taskKey);
+  };
+  const loginPending = Boolean(isToday && !loginDone && taskResults.login?.submitted);
+  const watchPending = Boolean(isToday && !watchDone && taskResults.watch?.submitted);
+  const sharePending = Boolean(isToday && !shareDone && taskResults.share?.submitted);
+  const shareLimited = Boolean(isToday && !shareDone && taskResults.share?.limited);
+  const shareInfo = shareLimited && !sharePending ? taskResults.share?.message || "" : "";
+  const coinDone = coinsCount >= 5;
+  const coinExpected = (Number(validDaily.ledger_before?.coins_count) || 0) + (Number(taskResults.coin?.count) || 0);
+  const coinPending = Boolean(isToday && !coinDone && taskResults.coin?.submitted && pendingSettlement && coinsCount < Math.max(1, coinExpected));
   const tasks = [{
     key: "login",
     icon: "user",
     name: "每日登录",
     gain: "+5 经验",
     done: loginDone,
-    statusText: !isToday ? "等待获取" : loginDone ? "已完成" : "登录即领",
-    actionLabel: ""
+    pending: loginPending,
+    statusText: !isToday ? "等待获取" : loginDone ? "已完成" : loginPending ? "已提交，待到账" : "登录即领",
+    actionLabel: "",
+    actionDisabled: false
   }, {
     key: "watch",
     icon: "video",
     name: "观看视频",
     gain: "+5 经验",
     done: watchDone,
-    statusText: !isToday ? "等待获取" : watchDone ? "已完成" : "未完成",
-    actionLabel: watchDone ? "" : "去完成"
+    pending: watchPending,
+    statusText: !isToday ? "等待获取" : watchDone ? "已完成" : watchPending ? "已提交，待到账" : "未完成",
+    actionLabel: watchDone ? "" : "去完成",
+    actionDisabled: watchPending
   }, {
     key: "share",
     icon: "share",
     name: "分享视频",
     gain: "+5 经验",
     done: shareDone,
-    statusText: !isToday ? "等待获取" : shareDone ? "已完成" : "未完成",
-    actionLabel: shareDone ? "" : "去完成"
+    pending: sharePending,
+    sub: shareInfo,
+    statusText: !isToday ? "等待获取" : shareDone ? "已完成" : sharePending ? "已提交，待到账" : shareLimited ? "接口受限已跳过" : "未完成",
+    actionLabel: shareDone ? "" : "去完成",
+    actionDisabled: sharePending
   }, {
     key: "coin",
     icon: "coin",
     name: "视频投币",
     gain: `${coinsExp} / 50 经验`,
     sub: `${coinsCount} / 5 枚 · ${dailyCoinNote(settings)}`,
-    done: coinsCount >= 5,
+    done: coinDone,
+    pending: coinPending,
     partial: coinsCount > 0 && coinsCount < 5,
-    statusText: !isToday ? "等待获取" : coinsCount >= 5 ? "已领满" : `${coinsCount} / 5 枚`,
-    actionLabel: coinsCount < 5 ? coinsCount > 0 ? "继续投币" : "投币" : ""
+    statusText: !isToday ? "等待获取" : coinDone ? "已领满" : coinPending ? "已提交，待到账" : `${coinsCount} / 5 枚`,
+    actionLabel: coinDone ? "" : coinsCount > 0 ? "继续投币" : "投币",
+    actionDisabled: coinPending
   }];
   return /*#__PURE__*/React.createElement("div", {
     className: "daily-page",
@@ -125,7 +175,7 @@ function DailyPage({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "info",
     size: 14
-  }), /*#__PURE__*/React.createElement("span", null, "\u4ECA\u65E5\u4EFB\u52A1\u5DF2\u63D0\u4EA4\uFF0CB \u7AD9\u7ECF\u9A8C\u5230\u8D26\u5B58\u5728\u51E0\u79D2\u5EF6\u8FDF\uFF0C\u7A0D\u540E\u53EF\u70B9\u51FB\u5237\u65B0\u786E\u8BA4\u3002")) : null, /*#__PURE__*/React.createElement("section", {
+  }), /*#__PURE__*/React.createElement("span", null, "\u4ECA\u65E5\u4EFB\u52A1\u5DF2\u63D0\u4EA4\uFF0CB \u7AD9\u7ECF\u9A8C\u5230\u8D26\u5B58\u5728\u51E0\u79D2\u5EF6\u8FDF\uFF0C\u5C06\u7A0D\u540E\u81EA\u52A8\u5237\u65B0\u786E\u8BA4\u3002")) : null, /*#__PURE__*/React.createElement("section", {
     className: "card daily-hero"
   }, /*#__PURE__*/React.createElement("div", {
     className: "daily-hero-left"
@@ -166,7 +216,7 @@ function DailyPage({
     className: "daily-kpi-val tnum"
   }, earnedExp, /*#__PURE__*/React.createElement("small", null, " / 65")), /*#__PURE__*/React.createElement("span", {
     className: "daily-kpi-time"
-  }, validDaily.updated ? `更新于 ${relativeTime(validDaily.updated)}` : "尚未获取今日进度")), /*#__PURE__*/React.createElement("div", {
+  }, !isToday ? "等待今日同步" : validDaily.updated ? `更新于 ${relativeTime(validDaily.updated)}` : "尚未获取今日进度")), /*#__PURE__*/React.createElement("div", {
     className: "daily-actions"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -180,8 +230,9 @@ function DailyPage({
   }), "\u5237\u65B0\u8FDB\u5EA6"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn primary",
-    disabled: !canExecute,
-    onClick: () => onRun(null)
+    disabled: !canExecute || allEnabledDone,
+    title: allEnabledDone ? "今日已开启的签到任务已全部完成" : "",
+    onClick: () => handleRun(null)
   }, /*#__PURE__*/React.createElement(Icon, {
     name: working ? "refresh" : "sparkles",
     size: 13,
@@ -209,7 +260,7 @@ function DailyPage({
     }, task.name), /*#__PURE__*/React.createElement("div", {
       className: "daily-task-gain tnum"
     }, task.gain)), /*#__PURE__*/React.createElement("span", {
-      className: `pill ${task.done ? "live" : task.partial ? "" : "muted"}`
+      className: `pill ${task.done ? "live" : task.partial || task.pending ? "" : "muted"}`
     }, task.statusText)), (task.sub || err || task.actionLabel) && /*#__PURE__*/React.createElement("div", {
       className: "daily-task-foot"
     }, /*#__PURE__*/React.createElement("span", {
@@ -222,10 +273,22 @@ function DailyPage({
     }, "\u6295\u5E01\u8BBE\u7F6E"), task.actionLabel && /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn sm",
-      disabled: !canExecute,
-      onClick: () => onRun(task.key)
+      disabled: !canExecute || task.actionDisabled,
+      onClick: () => handleRun(task.key)
     }, task.actionLabel)));
-  }))));
+  })), signedIn && /*#__PURE__*/React.createElement("div", {
+    className: "notice neutral daily-notice notice-action",
+    role: "status"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "info",
+    size: 14
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "notice-body"
+  }, settings?.auto_daily_exp === false ? "已关闭自动签到，仅支持手动执行" : "已开启自动签到：每日会在后台自动完成，即使未开启直播挂机也会照常执行。"), onOpenSettings && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    onClick: onOpenSettings
+  }, "\u7B7E\u5230\u8BBE\u7F6E"))));
 }
 Object.assign(window, {
   DailyPage

@@ -1,5 +1,6 @@
 """Contract tests for merged BiliCheckin capabilities inside BiliOshi."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -15,9 +16,9 @@ from bilioshi.check_auth import check_daily_profile, check_login_profile, parse_
 from bilioshi.cli import daily as daily_cli
 from bilioshi.context import RuntimeContext, use_context
 from bilioshi.launch import watch_arguments
-from bilioshi.runtime import read_json, write_json
+from bilioshi.runtime import read_json, save_login, write_json
 from bilioshi.services import daily_exp, lookup
-from desktop.engine import Engine
+from desktop.engine import Engine, daily_window_timestamp
 from desktop.storage import initialize, load_config
 from desktop.webui.api import Api
 
@@ -118,15 +119,243 @@ class DailyExpServiceTests(unittest.TestCase):
                              {"aid": 22, "bvid": "BV2", "cid": 202, "title": "视频2", "duration": 120, "source": "popular"},
                          ],
                      ), \
+                     patch("bilioshi.services.daily_exp.get_json", return_value={"code": 0, "data": {"b_3": "test-b3", "b_4": "test-b4", "cid": 101, "duration": 90}}) as get_mock, \
+                     patch("bilioshi.services.daily_exp._fetch_web_b_nut", return_value={"b_nut": "1796489000"}), \
                      patch("bilioshi.services.daily_exp.post_form", return_value={"code": 0}) as post:
+                    sleeps = []
                     res = daily_exp.run_daily_tasks(
-                        SESSION, CSRF, do_coin=True, coin_target=2, coin_with_like=True, sleep_fn=lambda *_: None
+                        SESSION, CSRF, do_coin=True, coin_target=2, coin_with_like=True, sleep_fn=sleeps.append
                     )
                 self.assertTrue(res["ok"])
+                self.assertIn(3.0, sleeps)
                 self.assertEqual(res["confirmed_exp_today"], 35)
                 self.assertEqual(post.call_count, 4)  # watch + share + 2 coins
+                for call in post.call_args_list:
+                    hdrs = call.args[2]
+                    self.assertEqual(hdrs.get("Origin"), "https://www.bilibili.com")
+                    self.assertEqual(hdrs.get("Accept"), "application/json, text/plain, */*")
+                    self.assertEqual(hdrs.get("Accept-Encoding"), "gzip, deflate")
+                    self.assertEqual(hdrs.get("Sec-Fetch-Site"), "same-site")
+                    self.assertIn("(KHTML, like Gecko)", hdrs.get("User-Agent", ""))
+                    self.assertIn("b_nut=1796489000", hdrs.get("Cookie", ""))
+                    self.assertTrue(hdrs.get("Referer", "").endswith("/"))
+                share_call = next(c for c in post.call_args_list if c.args[0] == daily_exp.SHARE_URL)
+                self.assertEqual(share_call.args[1].get("source"), "web_normal")
+                self.assertEqual(share_call.args[1].get("eab_x"), "2")
+                self.assertEqual(share_call.args[1].get("ramval"), "0")
+                self.assertEqual(share_call.args[1].get("ga"), "1")
+                self.assertEqual(share_call.args[1].get("aid"), "11")
+                coin_calls = [c for c in post.call_args_list if c.args[0] == daily_exp.COIN_URL]
+                self.assertEqual(len(coin_calls), 2)
+                for coin_call in coin_calls:
+                    self.assertEqual(coin_call.args[1].get("source"), "web_normal")
+                    self.assertEqual(coin_call.args[1].get("eab_x"), "2")
+                    self.assertEqual(coin_call.args[1].get("ramval"), "0")
+                    self.assertEqual(coin_call.args[1].get("ga"), "1")
+                    self.assertEqual(coin_call.args[1].get("cross_domain"), "true")
+                view_urls = [c.args[0] for c in get_mock.call_args_list if c.args[0].startswith(daily_exp.VIEW_URL)]
+                self.assertEqual(view_urls.count(f"{daily_exp.VIEW_URL}?aid=11"), 1)
+                self.assertEqual(view_urls.count(f"{daily_exp.VIEW_URL}?aid=22"), 1)
+                device_path = root / "state" / "device-session.json"
+                raw_device_text = device_path.read_text(encoding="utf-8")
+                self.assertNotIn("test-b3", raw_device_text)
+                self.assertNotIn("[REDACTED]", raw_device_text)
+                device_cache = read_json(device_path)
+                self.assertEqual(device_cache.get("buvid3"), "test-b3")
+                self.assertEqual(device_cache.get("buvid4"), "test-b4")
+                self.assertEqual(device_cache.get("b_nut"), "1796489000")
+                from bilioshi.runtime import session_fingerprint
+                from bilioshi.session_headers import load_device_cookies
+
+                device_path.write_text(
+                    json.dumps({"fingerprint": session_fingerprint(SESSION), "buvid3": "[REDACTED]"}),
+                    encoding="utf-8",
+                )
+                self.assertEqual(load_device_cookies(SESSION, root / "credentials.json"), {})
                 saved = read_json(root / "state" / "daily-exp.json")
                 self.assertEqual(saved["ledger"]["coins_count"], 2)
+
+    def test_run_daily_gracefully_skips_share_403_without_blocking_coin_and_decodes_gzip(self):
+        import gzip
+        from bilioshi import http
+        from bilioshi.session_headers import normalize_user_agent
+
+        self.assertEqual(
+            normalize_user_agent(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        )
+        self.assertEqual(normalize_user_agent("QR UA"), "QR UA")
+
+        fake_resp = Mock()
+        fake_resp.read.return_value = gzip.compress(json.dumps({"code": 0, "data": {"ok": 1}}).encode("utf-8"))
+        fake_resp.headers = {"Content-Encoding": "gzip"}
+        fake_resp.__enter__ = Mock(return_value=fake_resp)
+        fake_resp.__exit__ = Mock(return_value=False)
+        with patch.object(http._PLAIN_OPENER, "open", return_value=fake_resp):
+            decoded = http._once("https://api.bilibili.com/test", {"Accept-Encoding": "gzip, deflate"})
+        self.assertEqual(decoded, {"code": 0, "data": {"ok": 1}})
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with use_context(RuntimeContext(root)):
+                safety.bind_account(SESSION, 123, root=root)
+                ledgers = iter(
+                    [
+                        {"ok": True, "login": True, "watch": False, "share": False, "coins_exp": 0, "coins_count": 0, "earned_exp": 5},
+                        {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 10, "coins_count": 1, "earned_exp": 20},
+                        {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 10, "coins_count": 1, "earned_exp": 20},
+                        {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 10, "coins_count": 1, "earned_exp": 20},
+                        {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 10, "coins_count": 1, "earned_exp": 20},
+                        {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 10, "coins_count": 1, "earned_exp": 20},
+                    ]
+                )
+
+                def fake_post(url, data, headers, timeout=10):
+                    op = safety.operation(url, data, "POST")
+                    if url == daily_exp.SHARE_URL:
+                        resp = {"code": -403, "message": "账号异常,操作失败"}
+                        safety.observe(SESSION, url, resp, mutation=True, op=op)
+                        return resp
+                    return {"code": 0}
+
+                with patch(
+                    "bilioshi.services.daily_exp.check_daily_profile",
+                    return_value=(True, "测试", {"uid": 123, "name": "测试", "level": 2, "current_exp": 1175, "next_exp": 1500, "is_max_level": False, "coins": 10.0}),
+                ), patch("bilioshi.services.daily_exp.query_reward_ledger", side_effect=lambda *_: next(ledgers)), \
+                     patch(
+                         "bilioshi.services.daily_exp.collect_candidate_videos",
+                         return_value=[{"aid": 11, "bvid": "BV1", "cid": 101, "title": "视频1", "duration": 90, "source": "popular"}],
+                     ), \
+                     patch("bilioshi.services.daily_exp.get_json", return_value={"code": 0, "data": {"b_3": "b3", "b_4": "b4", "cid": 101, "duration": 90}}), \
+                     patch("bilioshi.services.daily_exp._fetch_web_b_nut", return_value={"b_nut": "179"}), \
+                     patch("bilioshi.services.daily_exp.post_form", side_effect=fake_post) as post:
+                    res = daily_exp.run_daily_tasks(
+                        SESSION, CSRF, do_coin=True, coin_target=1, sleep_fn=lambda *_: None
+                    )
+                    self.assertTrue(res["ok"])
+                    self.assertFalse(safety.status(SESSION, root)["blocked"])
+                    self.assertTrue(safety.daily_share_blocked(SESSION, root))
+                    self.assertEqual(safety.pace_multiplier(SESSION, root), 1.0)
+                    share_task = next(t for t in res["tasks"] if t["task"] == "share")
+                    coin_task = next(t for t in res["tasks"] if t["task"] == "coin")
+                    self.assertTrue(share_task["skipped"])
+                    self.assertTrue(share_task["limited"])
+                    self.assertTrue(coin_task["success"])
+                    self.assertEqual(coin_task["count"], 1)
+
+                    calls_before = post.call_count
+                    res2 = daily_exp.run_daily_tasks(
+                        SESSION, CSRF, do_coin=False, sleep_fn=lambda *_: None
+                    )
+                    self.assertTrue(res2["ok"])
+                    self.assertEqual(post.call_count, calls_before)
+                    self.assertTrue(next(t for t in res2["tasks"] if t["task"] == "share")["skipped"])
+
+                    # Manual run retries share even during cooldown, still degrading gracefully on -403.
+                    res3 = daily_exp.run_daily_tasks(
+                        SESSION, CSRF, do_coin=False, manual=True, sleep_fn=lambda *_: None
+                    )
+                    self.assertTrue(res3["ok"])
+                    self.assertEqual(post.call_count, calls_before + 1)
+                    share3 = next(t for t in res3["tasks"] if t["task"] == "share")
+                    self.assertTrue(share3["skipped"])
+                    self.assertTrue(share3["limited"])
+
+    def test_do_watch_video_clamps_start_ts_to_current_china_day_and_coin_stops_on_403(self):
+        with tempfile.TemporaryDirectory() as folder, use_context(RuntimeContext(Path(folder))):
+            root = Path(folder)
+            safety.bind_account(SESSION, 123, root=root)
+            cn_tz = timezone(timedelta(hours=8))
+            midnight_plus_12 = datetime(2026, 12, 6, 0, 0, 12, tzinfo=cn_tz).timestamp()
+            with patch("bilioshi.services.daily_exp.time.time", return_value=midnight_plus_12), \
+                 patch("bilioshi.services.daily_exp.post_form", return_value={"code": 0}) as post:
+                res = daily_exp.do_watch_video(
+                    {"aid": 11, "bvid": "BV1", "cid": 101, "title": "测试视频", "duration": 180},
+                    123,
+                    SESSION,
+                    CSRF,
+                )
+            self.assertTrue(res["success"])
+            form = post.call_args.args[1]
+            self.assertEqual(form["realtime"], form["played_time"])
+            self.assertEqual(post.call_args.args[2]["Referer"], "https://www.bilibili.com/video/BV1/")
+            start_day = datetime.fromtimestamp(int(form["start_ts"]), cn_tz).date().isoformat()
+            self.assertEqual(start_day, "2026-12-06")
+            self.assertLessEqual(int(form["played_time"]), 7)
+
+            sleeps = []
+            candidates = [
+                {"aid": 1, "bvid": "BV1", "title": "V1"},
+                {"aid": 2, "bvid": "BV2", "title": "V2"},
+                {"aid": 3, "bvid": "BV3", "title": "V3"},
+            ]
+            with patch("bilioshi.services.daily_exp.get_json", return_value={"code": 0, "data": {"cid": 101}}) as coin_get, \
+                 patch("bilioshi.services.daily_exp.post_form", side_effect=[{"code": 0}, {"code": -403, "message": "账号异常"}]):
+                coin_res = daily_exp.do_coin_videos(
+                    candidates, 3, 10.0, SESSION, CSRF, root=root, pace=2.0, warmed_aids={1}, sleep_fn=sleeps.append
+                )
+            self.assertEqual(coin_res["count"], 1)
+            self.assertTrue(coin_res["partial"])
+            self.assertEqual(len(coin_res["details"]), 2)
+            # sleeps[0]: inter-coin cooldown >= 16.0 (8.0 * 2.0), sleeps[1]: warm view delay for aid=2 >= 4.0
+            self.assertEqual(len(sleeps), 2)
+            self.assertGreaterEqual(sleeps[0], 16.0)
+            self.assertGreaterEqual(sleeps[1], 4.0)
+            self.assertEqual(
+                [c.args[0] for c in coin_get.call_args_list],
+                [f"{daily_exp.VIEW_URL}?aid=2"],
+            )
+
+    def test_daily_window_timestamp_and_engine_scheduling_deferral(self):
+        cn_tz = timezone(timedelta(hours=8))
+        day_midnight = datetime(2026, 12, 6, 0, 0, 0, tzinfo=cn_tz).timestamp()
+        t0 = daily_window_timestamp("2026-12-06", "uid-1", stagger_index=0)
+        t1 = daily_window_timestamp("2026-12-06", "uid-2", stagger_index=1)
+        t2 = daily_window_timestamp("2026-12-06", "uid-3", stagger_index=2)
+        t0_next_day = daily_window_timestamp("2026-12-07", "uid-1", stagger_index=0)
+        self.assertGreaterEqual(t0 - day_midnight, (9 * 60 + 10) * 60)
+        self.assertLess(t0 - day_midnight, (9 * 60 + 40) * 60)
+        self.assertGreaterEqual(t1 - day_midnight, (9 * 60 + 45) * 60)
+        self.assertLess(t1 - day_midnight, (10 * 60 + 15) * 60)
+        self.assertGreaterEqual(t2 - day_midnight, (10 * 60 + 20) * 60)
+        self.assertLess(t2 - day_midnight, (10 * 60 + 50) * 60)
+        self.assertGreaterEqual(t1 - t0, 5 * 60)
+        self.assertGreaterEqual(t2 - t1, 5 * 60)
+        self.assertNotEqual((t0 - day_midnight), (t0_next_day - (day_midnight + 86400)))
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            initialize(root, [{"room": 1, "uid": 2, "name": "主播"}])
+            save_login(SESSION, CSRF, root / "credentials.json")
+            with use_context(RuntimeContext(root)):
+                safety.bind_account(SESSION, 123, root=root)
+                engine = Engine(root, job=Mock(), account_id="uid-123")
+                engine._probe_verified_for_daily = True
+                today = "2026-12-06"
+                ready_at = engine._daily_ready_at(today)
+
+                with patch("desktop.engine.task_day", return_value=today), \
+                     patch.object(engine.application, "run_daily") as run_daily:
+                    engine._maybe_schedule_daily(ready_at - 30)
+                    run_daily.assert_not_called()
+                    self.assertEqual(engine.auto_daily_attempted_day, "")
+
+                    # Interaction hold prevents daily EXP run even after ready_at.
+                    engine.safety = {"blocked": True, "scope": "interaction", "kind": "review", "reason": "paused"}
+                    engine._maybe_schedule_daily(ready_at + 10)
+                    run_daily.assert_not_called()
+                    self.assertEqual(engine.auto_daily_attempted_day, "")
+
+                    # Clearing hold schedules immediately once ready_at has passed.
+                    engine.safety = {"blocked": False}
+                    run_daily.return_value = {"ok": True, "user": {"name": "主播粉"}}
+                    engine._maybe_schedule_daily(ready_at + 10)
+                    if engine.daily_thread is not None:
+                        engine.daily_thread.join(timeout=2)
+                    run_daily.assert_called_once()
+                    self.assertEqual(engine.auto_daily_attempted_day, today)
 
     def test_coin_daily_budget_reservation_and_rate_classification(self):
         with tempfile.TemporaryDirectory() as folder, use_context(RuntimeContext(Path(folder))):
@@ -254,12 +483,33 @@ class DesktopMergeIntegrationTests(unittest.TestCase):
                     "tasks": [],
                     "submitted_gain": 10,
                 },
-            ):
+            ) as mocked_run_daily:
                 daily_res = api.run_daily()
             self.assertTrue(daily_res["ok"])
+            self.assertTrue(mocked_run_daily.call_args.kwargs.get("manual"))
             snap = api.snapshot()
             self.assertEqual(snap["daily"]["ledger"]["earned_exp"], 45)
             self.assertEqual(snap["profile"]["level"], 5)
+
+            with patch.object(
+                engine.application,
+                "run_daily",
+                return_value={
+                    "ok": True,
+                    "day": "2026-11-19",
+                    "updated": 1001.0,
+                    "user": {"name": "账号甲", "uid": 1, "level": 5, "current_exp": 100, "next_exp": 200, "is_max_level": False, "coins": 5.0},
+                    "ledger": {"ok": True, "login": True, "watch": True, "share": False, "coins_exp": 0, "coins_count": 0, "earned_exp": 10},
+                    "tasks": [
+                        {"task": "watch", "success": True, "already_done": True},
+                        {"task": "share", "success": True, "limited": True, "skipped": True},
+                    ],
+                    "submitted_gain": 0,
+                },
+            ):
+                limited_res = api.run_daily()
+            self.assertTrue(limited_res["ok"])
+            self.assertEqual(limited_res["message"], "其余任务已完成，分享接口暂受限已跳过（可稍后重试）")
 
             with patch.object(
                 engine.application,

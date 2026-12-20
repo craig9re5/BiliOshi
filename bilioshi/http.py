@@ -1,6 +1,7 @@
 """One HTTP/JSON boundary. Failures have explicit, credential-free metadata."""
 
 from collections import deque
+import gzip
 import hashlib
 import http.client
 import json
@@ -12,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import time
+import zlib
 from email.utils import parsedate_to_datetime
 from .login_fields import parse_cookie_header
 from .redaction import redact, register_secrets
@@ -28,7 +30,7 @@ from .task_window import (
 from .operating_mode import current_profile
 
 NAV_URL = "https://api.bilibili.com/x/web-interface/nav"
-_POOL_IDLE_TTL = 15.0
+_POOL_IDLE_TTL = 70.0
 _POOL_MAX_PER_HOST = 4
 _DEFAULT_SSL_CONTEXT = ssl.create_default_context()
 
@@ -249,24 +251,50 @@ _PLAIN_OPENER = urllib.request.build_opener(
 )
 
 
+def _decode_response_bytes(raw: bytes, headers=None) -> bytes:
+    encoding = str(headers.get("Content-Encoding", "") if headers else "").lower()
+    if "gzip" in encoding:
+        try:
+            return gzip.decompress(raw)
+        except (OSError, EOFError, zlib.error):
+            return raw
+    if "deflate" in encoding:
+        try:
+            return zlib.decompress(raw)
+        except zlib.error:
+            try:
+                return zlib.decompress(raw, -zlib.MAX_WBITS)
+            except zlib.error:
+                return raw
+    return raw
+
+
 def _once(url, headers=None, *, data=None, method=None, timeout=10):
     request = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
         if headers and headers.get("Cookie"):
             open_request = _AUTH_OPENER.open
+        elif "open" in _PLAIN_OPENER.__dict__:
+            open_request = _PLAIN_OPENER.open
         elif getattr(urllib.request.urlopen, "__module__", None) != "urllib.request":
             open_request = urllib.request.urlopen
         else:
             open_request = _PLAIN_OPENER.open
         with open_request(request, timeout=timeout) as response:
-            value = json.loads(response.read().decode("utf-8"))
+            raw_bytes = _decode_response_bytes(response.read(), getattr(response, "headers", None))
+            value = json.loads(raw_bytes.decode("utf-8"))
         if not isinstance(value, dict):
             raise ValueError("expected JSON object")
         return value
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
-            detail = exc.read(256).decode("utf-8", errors="replace").strip() if hasattr(exc, "read") else ""
+            raw_err = exc.read(512) if hasattr(exc, "read") else b""
+            detail = (
+                _decode_response_bytes(raw_err, getattr(exc, "headers", None))
+                .decode("utf-8", errors="replace")
+                .strip()
+            )
         except Exception:
             detail = ""
         finally:

@@ -86,10 +86,13 @@ def _read_json(path, default=None):
         return default
 
 
+PROTECTED_JSON_NAMES = {"credentials.json", "pushplus.credentials.json", "device-session.json"}
+
+
 def read_json(path, default=None):
     """Read compatible data; atomically protect an existing plaintext login file."""
     path = Path(path)
-    if path.name in {"credentials.json", "pushplus.credentials.json"} and path.exists():
+    if path.name in PROTECTED_JSON_NAMES and path.exists():
         raw = json.loads(_read_text_retry(path, encoding="utf-8-sig"))
         if raw and not is_envelope(raw):
             return update_json(path, lambda value: value, default)
@@ -100,7 +103,7 @@ def write_json(path, value):
     """Use a unique temporary file, including for writers in the same process."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    protected = path.name in {"credentials.json", "pushplus.credentials.json"} or (
+    protected = path.name in PROTECTED_JSON_NAMES or (
         isinstance(value, dict) and ("SESSDATA" in value or "bili_jct" in value)
     )
     old = None

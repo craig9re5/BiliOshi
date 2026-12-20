@@ -14,14 +14,26 @@ import time
 from pathlib import Path
 
 from bilioshi.accounts import ALL_ACCOUNTS, AccountStore, UnknownAccount
+from bilioshi.application import AppContext
 from bilioshi.members import load_account_members
-from bilioshi.runtime import FileLock, file_stat_signature, read_json, update_json
+from bilioshi.runtime import FileLock, file_stat_signature, read_json, task_day, update_json
 from bilioshi.safety import blocks_watch, describe_hold
+from desktop.daily_scheduler import (
+    DailyScheduleState,
+    call_run_daily,
+    daily_coin_target,
+    daily_needs_run,
+    daily_settings_expanded,
+    daily_window_timestamp,
+    is_safety_probe_due,
+    next_daily_action,
+)
 from desktop.engine import Engine
 from desktop.storage import initialize, resolve_auto_watch
 from desktop.windows import Job
 
 MAX_CONCURRENT_ACCOUNTS = 3
+_DEFAULT_READ_JSON = read_json
 
 
 class HostError(RuntimeError):
@@ -33,11 +45,20 @@ class AccountBusy(HostError):
 
 
 class AccountHost:
-    def __init__(self, root, store=None, *, engine_factory=Engine, job_factory=Job):
+    def __init__(
+        self,
+        root,
+        store=None,
+        *,
+        engine_factory=Engine,
+        job_factory=Job,
+        app_factory=None,
+    ):
         self.root = Path(root)
         self.store = store if store is not None else AccountStore(self.root)
         self.engine_factory = engine_factory
         self.job_factory = job_factory
+        self._app_factory = app_factory
         self.engines = {}
         self.locks = {}
         self.active_id = self.store.active_id
@@ -46,14 +67,64 @@ class AccountHost:
         self._resume_ids = []
         self._switch_lock = threading.RLock()
         self._state_lock = threading.RLock()
+        self._bg_daily_lock = threading.RLock()
+        self._bg_daily_state = {}
+        self._bg_daily_settings = {}
+        self._bg_daily_not_before = 0.0
         self.stopping = threading.Event()
         self.health_thread = None
+        self.daily_thread = None
         self.started_at = time.time()
         self.last_health_publish = 0
         self.last_tick = 0
         self.publish_error = ""
         self._mirror_sig = None
+        self._file_cache = {}
         self._started = False
+
+    def _read_cached_json(self, path, default):
+        if read_json is not _DEFAULT_READ_JSON:
+            return read_json(path, default)
+        key = str(path)
+        sig = file_stat_signature(path)
+        if sig is None:
+            with self._state_lock:
+                self._file_cache.pop(key, None)
+            return default
+        with self._state_lock:
+            cached = self._file_cache.get(key)
+            if cached is not None and cached[0] == sig:
+                return cached[1]
+        value = read_json(path, default)
+        new_sig = file_stat_signature(path)
+        if new_sig is not None:
+            with self._state_lock:
+                if len(self._file_cache) >= 128:
+                    self._file_cache.clear()
+                self._file_cache[key] = (new_sig, value)
+        return value
+
+    def _cached_account_members(self, root):
+        members_path = Path(root) / "members.json"
+        marker_path = Path(root) / "account.json"
+        key = f"members:{members_path}"
+        sig = (file_stat_signature(members_path), file_stat_signature(marker_path))
+        if sig[0] is None:
+            with self._state_lock:
+                self._file_cache.pop(key, None)
+            return load_account_members(root)
+        with self._state_lock:
+            cached = self._file_cache.get(key)
+            if cached is not None and cached[0] == sig:
+                return cached[1]
+        members = load_account_members(root)
+        new_sig = (file_stat_signature(members_path), file_stat_signature(marker_path))
+        if new_sig[0] is not None:
+            with self._state_lock:
+                if len(self._file_cache) >= 128:
+                    self._file_cache.clear()
+                self._file_cache[key] = (new_sig, members)
+        return members
 
     # ---------- lifecycle ----------
 
@@ -91,6 +162,8 @@ class AccountHost:
             except (HostError, OSError, ValueError, RuntimeError):
                 logging.exception("Cannot start active account %s", self.active_id)
                 self.active_id = None
+        self._bg_daily_not_before = time.time() + random.uniform(20.0, 45.0)
+        self._start_daily()
 
     def _activate_startup(self, account_id, *, stagger_index=0):
         row = self.store.get(account_id)
@@ -101,6 +174,9 @@ class AccountHost:
         engine = self._ensure_engine(account_id)
         if stagger_index > 0 and hasattr(engine, "stagger_initial_check"):
             engine.stagger_initial_check(stagger_index * 15.0 + random.uniform(1.0, 4.0))
+        if hasattr(engine, "stagger_daily_run"):
+            daily_delay = stagger_index * 180.0 + random.uniform(20.0, 90.0) if stagger_index > 0 else 0.0
+            engine.stagger_daily_run(stagger_index, startup_delay=daily_delay)
         engine.start()
         if self.global_paused and not engine.paused:
             if account_id not in self._resume_ids:
@@ -121,6 +197,191 @@ class AccountHost:
     def _health_loop(self):
         while not self.stopping.wait(5):
             self._publish_health()
+
+    def _make_app(self, account_root):
+        factory = self._app_factory if self._app_factory is not None else AppContext
+        return factory(account_root)
+
+    def _start_daily(self):
+        self.daily_thread = threading.Thread(
+            target=self._daily_loop,
+            name="account-daily",
+            daemon=True,
+        )
+        self.daily_thread.start()
+
+    def _daily_loop(self):
+        while not self.stopping.wait(30):
+            try:
+                self._run_background_daily_tick()
+            except Exception:
+                logging.exception("Background daily scheduler tick failed")
+
+    def _sync_bg_safety_status(self, account_root, safety_hold):
+        if not isinstance(safety_hold, dict):
+            return
+        for path in (account_root / "status.json", account_root / "state" / "last-snapshot.json"):
+            if not path.is_file():
+                continue
+            try:
+                update_json(
+                    path,
+                    lambda s: {**s, "safety": safety_hold} if isinstance(s, dict) else s,
+                    {},
+                )
+            except (OSError, ValueError):
+                logging.warning("Cannot update safety snapshot at %s", path)
+
+    def _get_bg_daily_state(self, account_id, today, settings):
+        with self._bg_daily_lock:
+            state = self._bg_daily_state.get(account_id)
+            if state is None:
+                state = DailyScheduleState()
+                self._bg_daily_state[account_id] = state
+            state.ensure_day(today)
+            previous = self._bg_daily_settings.get(account_id)
+            if previous is not None and daily_settings_expanded(previous, settings):
+                state.reset(today)
+            self._bg_daily_settings[account_id] = {
+                "auto_daily_exp": bool(settings.get("auto_daily_exp", True)),
+                "do_coin": bool(settings.get("do_coin", False)),
+                "coin_target": daily_coin_target(settings),
+            }
+            return state
+
+    def _run_background_daily_for_account(self, account_id, row, stagger_index, today, now):
+        account_root = self.store.account_root(account_id)
+        try:
+            settings = read_json(account_root / "settings.json", {})
+        except (OSError, ValueError):
+            settings = {}
+        if not isinstance(settings, dict):
+            settings = {}
+
+        app = self._make_app(account_root)
+        try:
+            safety_hold = app.safety_status()
+        except Exception:
+            logging.exception("Background safety status check failed account=%s", account_id)
+            return None
+        if not isinstance(safety_hold, dict):
+            safety_hold = {"blocked": False}
+
+        grace = (
+            safety_hold.get("kind") == "uncertain"
+            and now - float(safety_hold.get("since") or 0) < 20
+        )
+        due_probe = is_safety_probe_due(
+            safety_hold,
+            paused=bool(settings.get("paused")),
+            now=now,
+            grace=grace,
+        )
+        if due_probe:
+            try:
+                probe_result = app.probe_safety(auto=True)
+            except Exception:
+                logging.exception("Background safety auto-probe failed account=%s", account_id)
+                return None
+            new_hold = (
+                probe_result.get("hold")
+                if isinstance(probe_result, dict) and isinstance(probe_result.get("hold"), dict)
+                else app.safety_status()
+            )
+            recovered = not bool((new_hold or {}).get("blocked"))
+            if recovered and row.get("status") == "blocked":
+                self.store.update(account_id, status="ok")
+                row = {**row, "status": "ok"}
+            self._sync_bg_safety_status(account_root, new_hold)
+            return {
+                "account_id": account_id,
+                "action": "probe_safety",
+                "resumed": recovered,
+                "result": probe_result,
+            }
+        if row.get("status") == "blocked" and not safety_hold.get("blocked"):
+            self.store.update(account_id, status="ok")
+            row = {**row, "status": "ok"}
+            self._sync_bg_safety_status(account_root, safety_hold)
+
+        if row.get("status") != "ok" or settings.get("paused") or safety_hold.get("blocked"):
+            return None
+
+        state = self._get_bg_daily_state(account_id, today, settings)
+        try:
+            daily = read_json(account_root / "state" / "daily-exp.json", {})
+        except (OSError, ValueError):
+            daily = {}
+        if not isinstance(daily, dict):
+            daily = {}
+
+        do_coin = bool(settings.get("do_coin", False))
+        coin_target = daily_coin_target(settings)
+        ready_at = max(
+            daily_window_timestamp(today, account_id, stagger_index=stagger_index),
+            self._bg_daily_not_before,
+        )
+        decision = next_daily_action(
+            state,
+            settings,
+            daily,
+            today=today,
+            now=now,
+            ready_at=ready_at,
+            verified=True,
+        )
+        if decision is None:
+            return None
+        if decision in ("settle", "startup_settle"):
+            label = "settlement" if decision == "settle" else "startup settlement"
+            try:
+                res = app.daily_status(do_coin=do_coin, coin_target=coin_target)
+            except Exception:
+                logging.exception("Background daily %s refresh failed account=%s", label, account_id)
+                res = None
+            return {"account_id": account_id, "action": "daily_status", "result": res}
+
+        members = load_account_members(account_root)
+        try:
+            res = call_run_daily(
+                app,
+                manual=False,
+                do_coin=do_coin,
+                coin_target=coin_target,
+                prefer_medals=bool(settings.get("prefer_medals", True)),
+                coin_with_like=bool(settings.get("coin_with_like", False)),
+                members=members,
+            )
+        except Exception:
+            logging.exception("Background daily EXP execution failed account=%s", account_id)
+            res = None
+        state.record_auto_outcome(res, today, now, application=app)
+        return {"account_id": account_id, "action": "run_daily", "result": res}
+
+    def _run_background_daily_tick(self, now=None):
+        """Run due safety auto-probes and daily check-ins for accounts without an active Engine."""
+        if self.stopping.is_set() or self.global_paused:
+            return []
+        now = time.time() if now is None else float(now)
+        today = task_day()
+        actions = []
+        for idx, row in enumerate(self.store.accounts()):
+            if self.stopping.is_set() or self.global_paused:
+                break
+            account_id = row["id"]
+            if not self.store.has_credentials(account_id):
+                continue
+            engine = self.engine_for(account_id)
+            if engine is not None and getattr(engine, "_started", False) and not engine.suspended:
+                continue
+            try:
+                action = self._run_background_daily_for_account(account_id, row, idx, today, now)
+            except Exception:
+                logging.exception("Background daily tick error account=%s", account_id)
+                action = None
+            if action:
+                actions.append(action)
+        return actions
 
     def _publish_health(self):
         now = time.time()
@@ -270,6 +531,11 @@ class AccountHost:
                 if not target._started:
                     if others and hasattr(target, "stagger_initial_check"):
                         target.stagger_initial_check(random.uniform(2.5, 5.0))
+                    if others and hasattr(target, "stagger_daily_run"):
+                        target.stagger_daily_run(
+                            len(others),
+                            startup_delay=len(others) * 180.0 + random.uniform(20.0, 90.0),
+                        )
                     target.start()
                 if target.suspended:
                     target.activate()
@@ -348,6 +614,11 @@ class AccountHost:
                 if not target._started:
                     if others and hasattr(target, "stagger_initial_check"):
                         target.stagger_initial_check(random.uniform(2.5, 5.0))
+                    if others and hasattr(target, "stagger_daily_run"):
+                        target.stagger_daily_run(
+                            len(others),
+                            startup_delay=len(others) * 180.0 + random.uniform(20.0, 90.0),
+                        )
                     target.start()
                 if target.suspended:
                     target.activate()
@@ -370,6 +641,9 @@ class AccountHost:
 
             self.store.set_watch_enabled(account_id, False)
             self._close_engine(account_id)
+            with self._bg_daily_lock:
+                self._bg_daily_state.pop(account_id, None)
+                self._bg_daily_settings.pop(account_id, None)
             self._resume_ids = [item for item in self._resume_ids if item != account_id]
             remaining = self.active_engine_ids()
             if self.active_id == account_id:
@@ -443,20 +717,23 @@ class AccountHost:
         row = self.store.get(account_id)
         root = self.store.account_root(account_id)
         try:
-            settings = read_json(root / "settings.json", {})
+            settings = self._read_cached_json(root / "settings.json", {})
         except (OSError, ValueError):
             settings = {}
         if not isinstance(settings, dict):
             settings = {}
         engine = self.engine_for(account_id)
-        status = None
         try:
-            status = read_json(root / "status.json", {})
+            status = self._read_cached_json(root / "status.json", {})
         except (OSError, ValueError):
             status = {}
         if not isinstance(status, dict):
             status = {}
-        members = load_account_members(root)
+        if engine is not None and isinstance(getattr(engine, "members", None), list):
+            members = engine.members
+        else:
+            members = self._cached_account_members(root)
+        signed_in = self.store.has_credentials(account_id)
         safety_data = (
             getattr(engine, "safety", None) if engine is not None else status.get("safety")
         ) or {"blocked": False}
@@ -476,7 +753,7 @@ class AccountHost:
         paused = bool(engine.paused) if engine is not None else bool(settings.get("paused"))
         if blocked:
             state = "protection"
-        elif row["status"] == "needs_login" or not self.store.has_credentials(account_id):
+        elif row["status"] == "needs_login" or not signed_in:
             state = "needs_login"
         elif self.global_paused:
             state = "global_paused"
@@ -522,7 +799,7 @@ class AccountHost:
             safety_data = {**safety_data, **describe_hold(safety_data, members)}
         return {
             **row,
-            "signed_in": self.store.has_credentials(account_id),
+            "signed_in": signed_in,
             "engine_active": engine_active,
             "running": running,
             "live_watching": bool(running and auto_watch),
@@ -550,6 +827,9 @@ class AccountHost:
             existing is not None and not existing.suspended
         )
         self._close_engine(account_id)
+        with self._bg_daily_lock:
+            self._bg_daily_state.pop(account_id, None)
+            self._bg_daily_settings.pop(account_id, None)
         row = self.store.get(account_id)
         if not self.store.has_credentials(account_id):
             if row.get("watch_enabled"):
@@ -574,6 +854,9 @@ class AccountHost:
             self.store.get(account_id)
             was_active = self.active_id == account_id
             self._close_engine(account_id)
+            with self._bg_daily_lock:
+                self._bg_daily_state.pop(account_id, None)
+                self._bg_daily_settings.pop(account_id, None)
             self._resume_ids = [item for item in self._resume_ids if item != account_id]
             remaining = self.active_engine_ids()
             if was_active:
@@ -605,3 +888,5 @@ class AccountHost:
             self._close_engine(account_id)
         if self.health_thread is not None and self.health_thread.is_alive():
             self.health_thread.join(timeout=2)
+        if self.daily_thread is not None and self.daily_thread.is_alive():
+            self.daily_thread.join(timeout=2)

@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"b9c1d7b41fdb2bb7732f793612ea03cb0ae1b2c6e08d8700b271be348c20cbaf","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"659466f9c8ed78969567db0e1a26bde15e5d84317d323b34d8aa8f5ef425602c"} */
+/* BiliOshi JSX {"code_sha256":"8a5adf08ba3eb961c117366c4856ffc943f069208db2a1e4b6d88b4c006ed43b","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"ed169fd78d8f5467edd95b8632989f6a2d3bd22c71aa2e01e08c08b32cdf2c23"} */
 (function () {
 "use strict";
 /* Overview and room detail. Labels describe verified state from the engine. */
@@ -92,7 +92,7 @@ const TASK_ICONS = {
   watch: "monitor",
   light: "medal"
 };
-const RoomRow = ({
+const RoomRow = React.memo(({
   room,
   selected,
   onSelect,
@@ -147,7 +147,7 @@ const RoomRow = ({
   }, /*#__PURE__*/React.createElement("span", {
     className: `pill ${room.tone}`
   }, room.state)));
-};
+});
 const DetailPanel = ({
   room,
   image,
@@ -561,12 +561,12 @@ const Overview = ({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showToolbar]);
-  const filteredRooms = showToolbar ? rooms.filter(r => {
+  const filteredRooms = React.useMemo(() => showToolbar ? rooms.filter(r => {
     if (activeFilter === "live" && !r.live) return false;
     if (activeFilter === "warn" && r.tone !== "warn") return false;
     if (!keyword) return true;
     return [r.name, r.title, r.medal_name, r.area_name, r.room, r.uid].some(field => String(field || "").toLowerCase().includes(keyword));
-  }) : rooms;
+  }) : rooms, [showToolbar, rooms, activeFilter, keyword]);
   const allChecked = rooms.length > 0 && rooms.every(r => selectedBatch.has(r.room));
   const toggleAll = () => {
     if (allChecked) setSelectedBatch(new Set());else setSelectedBatch(new Set(rooms.map(r => r.room)));

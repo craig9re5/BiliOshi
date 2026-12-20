@@ -318,5 +318,92 @@ class HeartbeatNotificationTests(unittest.TestCase):
         heartbeat._notify("无上下文")
 
 
+class Round2OptimizationContractTests(unittest.TestCase):
+    def test_session_headers_cache_avoids_repeated_unseal_and_invalidates_on_write(self):
+        from bilioshi import session_headers as sh
+
+        with tempfile.TemporaryDirectory() as folder, use_context(RuntimeContext(root=Path(folder))):
+            root = Path(folder)
+            cred_path = root / "credentials.json"
+            runtime.save_login("sess-r2-1", "jct-r2-1", cred_path)
+            with patch("bilioshi.runtime.unseal", wraps=runtime.unseal) as spy:
+                sh.session_headers("sess-r2-1", "jct-r2-1")
+                sh.session_headers("sess-r2-1", "jct-r2-1")
+                self.assertEqual(spy.call_count, 1)
+                runtime.save_login("sess-r2-1", "jct-r2-1", cred_path, context={
+                    "cookies": {"SESSDATA": "sess-r2-1", "bili_jct": "jct-r2-1", "buvid3": "b3-new"},
+                    "user_agent": "CustomUA/1.0",
+                })
+                after_save = spy.call_count
+                hdrs = sh.session_headers("sess-r2-1", "jct-r2-1")
+                self.assertEqual(spy.call_count, after_save + 1)
+                sh.session_headers("sess-r2-1", "jct-r2-1")
+                self.assertEqual(spy.call_count, after_save + 1)
+                self.assertEqual(hdrs["User-Agent"], "CustomUA/1.0")
+                self.assertIn("buvid3=b3-new", hdrs["Cookie"])
+
+    def test_elapsed_label_uses_china_timezone(self):
+        from datetime import datetime, timedelta, timezone
+        from desktop.snapshot import elapsed_label
+
+        cn_tz = timezone(timedelta(hours=8))
+        now = datetime(2026, 12, 20, 12, 30, 0, tzinfo=cn_tz).timestamp()
+        label = elapsed_label(1, "2026-12-20 10:30:00", now)
+        self.assertEqual(label, "已播 2.0h")
+
+    def test_wbi_mixin_key_refreshes_across_task_day(self):
+        from bilioshi import wbi
+
+        nav_payload = {
+            "code": 0,
+            "data": {"wbi_img": {"img_url": f"https://i0.hdslb.com/bfs/wbi/{'a' * 32}.png",
+                                 "sub_url": f"https://i0.hdslb.com/bfs/wbi/{'b' * 32}.png"}},
+        }
+        wbi._CACHE.clear()
+        with patch.object(wbi, "task_day", return_value="2026-12-20") as day_mock, \
+             patch.object(wbi, "get_json", return_value=nav_payload) as get_mock:
+            first = wbi.get_mixin_key("sess-wbi-secret-123456", "jct-wbi")
+            second = wbi.get_mixin_key("sess-wbi-secret-123456", "jct-wbi")
+            self.assertEqual(first, second)
+            self.assertEqual(get_mock.call_count, 1)
+            self.assertTrue(all("sess-wbi-secret" not in k for k in wbi._CACHE))
+            day_mock.return_value = "2026-12-21"
+            wbi.get_mixin_key("sess-wbi-secret-123456", "jct-wbi")
+            self.assertEqual(get_mock.call_count, 2)
+
+    def test_updater_apply_now_preserves_update_available_when_not_downloaded(self):
+        from desktop.updater import DesktopUpdater
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            updater = DesktopUpdater(
+                root,
+                current_version="2026.10.18.3",
+                executable=root / "BiliOshi.exe",
+                frozen=True,
+                auto_start_background=False,
+            )
+            updater._status = "update_available"
+            updater._latest_version = "2026.12.20.1"
+            updater._self_updatable = True
+            res = updater.apply_now(manual=True)
+            self.assertFalse(res["ok"])
+            self.assertEqual(updater._status, "update_available")
+
+    def test_inproc_worker_records_handle_pid(self):
+        from desktop.inproc_worker import spawn_inproc
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            initialize(root, [{"room": 101, "uid": 202, "name": "测试主播"}])
+            fake_app = Mock()
+            fake_app.run_watch.return_value = 0
+            with patch("desktop.worker.AppContext", return_value=fake_app):
+                handle = spawn_inproc(root, ["--worker", "101", "--watch-only"])
+                self.assertEqual(handle.wait(timeout=5), 0)
+            state = runtime.read_json(root / "state" / "101.json", {})
+            self.assertEqual(state.get("pid"), handle.pid)
+
+
 if __name__ == "__main__":
     unittest.main()

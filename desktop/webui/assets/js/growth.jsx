@@ -58,17 +58,22 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const [onlyGained, setOnlyGained] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const request = useRef(0);
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
 
   useEffect(() => {
     if (!data?.rooms || typeof onNeedAvatar !== "function") return;
+    const currentImages = imagesRef.current || {};
     for (const room of data.rooms) {
-      if (room.uid && !images[room.uid]) onNeedAvatar(room.uid);
+      if (room.uid && !currentImages[room.uid]) onNeedAvatar(room.uid);
     }
-  }, [data?.rooms, images, onNeedAvatar]);
+  }, [data?.rooms, onNeedAvatar]);
 
   useEffect(() => {
     let live = true;
     const generation = ++request.current;
+    let lastLoadAt = Date.now();
+    let skippedHidden = false;
     setData(null);
     setError("");
     setSelectedRoom(null);
@@ -76,6 +81,8 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     setOnlyGained(false);
 
     const load = async (silent) => {
+      lastLoadAt = Date.now();
+      skippedHidden = false;
       try {
         if (!(await bridgeReady())) throw new Error("bridge-unavailable");
         const result = await call("growth", GROWTH_DAYS, viewId && viewId !== "all" ? viewId : "");
@@ -104,11 +111,24 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     };
 
     load(false);
-    const timer = window.setInterval(() => load(true), GROWTH_REFRESH_MS);
+    const timer = window.setInterval(() => {
+      if (document.hidden) {
+        skippedHidden = true;
+        return;
+      }
+      load(true);
+    }, GROWTH_REFRESH_MS);
+    const onVisible = () => {
+      if (!document.hidden && (skippedHidden || Date.now() - lastLoadAt >= GROWTH_REFRESH_MS)) {
+        load(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       live = false;
       request.current += 1;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [viewId, attempt]);
 

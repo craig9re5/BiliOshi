@@ -38,6 +38,16 @@ if (Test-Path -LiteralPath $installedExe) {
 }
 Copy-Item -LiteralPath $sourceExe -Destination $installedExe -Force
 $sourceDir = Split-Path -Path $sourceExe -Parent
+$sourceInternal = Join-Path $sourceDir '_internal'
+$destInternal = Join-Path $installDir '_internal'
+if (Test-Path -LiteralPath $sourceInternal -PathType Container) {
+    if (Test-Path -LiteralPath $destInternal) {
+        Remove-Item -LiteralPath $destInternal -Recurse -Force
+    }
+    Copy-Item -LiteralPath $sourceInternal -Destination $destInternal -Recurse -Force
+} elseif (Test-Path -LiteralPath $destInternal) {
+    Remove-Item -LiteralPath $destInternal -Recurse -Force
+}
 $sourceBuildInfo = Join-Path $sourceDir 'build-info.json'
 if (Test-Path -LiteralPath $sourceBuildInfo -PathType Leaf) {
     Copy-Item -LiteralPath $sourceBuildInfo -Destination (Join-Path $installDir 'build-info.json') -Force

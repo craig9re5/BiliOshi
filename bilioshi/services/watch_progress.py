@@ -229,7 +229,7 @@ class WatchProgressMonitor:
                 account["seconds_since_credit"] < ACCOUNT_STALL_SECONDS
         if self.verified.get("day") != self.tracker.day:
             self.verified = {}
-        if parse_watch_task(club) is not None:
+        if progress is not None:
             # Only a validated read can supply fresh task rows to the desktop.
             verified = {
                 "day": self.tracker.day,

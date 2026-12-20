@@ -5,9 +5,44 @@ import ctypes
 from ctypes import wintypes
 import json
 import os
+import threading
 import uuid
 
 FORMAT = "livesupport-protected-credentials"
+_DPAPI_LOCK = threading.Lock()
+_DPAPI_FUNCS = None
+
+
+class _Blob(ctypes.Structure):
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
+
+
+def _win_dpapi_funcs():
+    global _DPAPI_FUNCS
+    if _DPAPI_FUNCS is not None:
+        return _DPAPI_FUNCS
+    with _DPAPI_LOCK:
+        if _DPAPI_FUNCS is not None:
+            return _DPAPI_FUNCS
+        crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        argtypes = [
+            ctypes.POINTER(_Blob),
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(_Blob),
+        ]
+        crypt32.CryptProtectData.argtypes = argtypes
+        crypt32.CryptProtectData.restype = wintypes.BOOL
+        crypt32.CryptUnprotectData.argtypes = argtypes
+        crypt32.CryptUnprotectData.restype = wintypes.BOOL
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+        _DPAPI_FUNCS = (crypt32.CryptProtectData, crypt32.CryptUnprotectData, kernel32.LocalFree)
+        return _DPAPI_FUNCS
 
 
 def is_envelope(value):
@@ -18,27 +53,11 @@ def _dpapi(data, decrypt=False):
     if os.name != "nt":
         raise RuntimeError("当前系统无法解密 Windows 凭证，请重新登录")
 
-    class Blob(ctypes.Structure):
-        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
-
+    protect_fn, unprotect_fn, local_free = _win_dpapi_funcs()
     buffer = ctypes.create_string_buffer(data)
-    source = Blob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)))
-    result = Blob()
-    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    operation = crypt32.CryptUnprotectData if decrypt else crypt32.CryptProtectData
-    operation.argtypes = [
-        ctypes.POINTER(Blob),
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        ctypes.POINTER(Blob),
-    ]
-    operation.restype = wintypes.BOOL
-    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-    kernel32.LocalFree.restype = ctypes.c_void_p
+    source = _Blob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)))
+    result = _Blob()
+    operation = unprotect_fn if decrypt else protect_fn
     # UI_FORBIDDEN only: never use LOCAL_MACHINE (which broadens access).
     if not operation(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)):
         raise RuntimeError("凭证保护失败，请使用原 Windows 用户登录或重新扫码")
@@ -47,7 +66,7 @@ def _dpapi(data, decrypt=False):
     finally:
         if result.pbData:
             ctypes.memset(result.pbData, 0, result.cbData)
-            kernel32.LocalFree(result.pbData)
+            local_free(result.pbData)
 
 
 def _keyring():

@@ -7,6 +7,7 @@ from typing import Dict, Optional, Tuple
 import urllib.parse
 
 from .http import get_json
+from .runtime import task_day
 from .session_headers import DEFAULT_UA, session_headers
 
 MIXIN_KEY_ENC_TAB = [
@@ -16,7 +17,8 @@ MIXIN_KEY_ENC_TAB = [
     22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52,
 ]
 _CACHE_TTL = 1800.0
-_CACHE: Dict[str, Tuple[float, str]] = {}
+_CACHE: Dict[str, Tuple[float, str, str]] = {}
+_KEY_LOCKS: Dict[str, threading.Lock] = {}
 _LOCK = threading.Lock()
 
 
@@ -34,31 +36,42 @@ def extract_mixin_key(wbi_img: dict) -> str:
 
 def get_mixin_key(sessdata: str = "", bili_jct: str = "", *, public_cookies: str = "") -> Optional[str]:
     """Fetch and cache the current WBI mixin key for an authenticated or public session."""
-    cache_key = sessdata[:16] if sessdata else "public"
+    cache_key = hashlib.sha256(sessdata.encode("utf-8")).hexdigest()[:16] if sessdata else "public"
+    today = task_day()
     now = time.monotonic()
     with _LOCK:
         cached = _CACHE.get(cache_key)
-        if cached and now - cached[0] < _CACHE_TTL:
-            return cached[1]
-    if sessdata and bili_jct:
-        headers = session_headers(sessdata, bili_jct)
-    else:
-        headers = {"User-Agent": DEFAULT_UA, "Referer": "https://www.bilibili.com/"}
-        if public_cookies:
-            headers["Cookie"] = public_cookies
-    resp = get_json("https://api.bilibili.com/x/web-interface/nav", headers)
-    wbi_img = ((resp or {}).get("data") or {}).get("wbi_img")
-    if not isinstance(wbi_img, dict):
-        return None
-    try:
-        key = extract_mixin_key(wbi_img)
-    except ValueError:
-        return None
-    with _LOCK:
-        if len(_CACHE) >= 16:
-            _CACHE.clear()
-        _CACHE[cache_key] = (now, key)
-    return key
+        if cached and cached[1] == today and now - cached[0] < _CACHE_TTL:
+            return cached[2]
+        if len(_KEY_LOCKS) >= 16 and cache_key not in _KEY_LOCKS:
+            _KEY_LOCKS.clear()
+        key_lock = _KEY_LOCKS.setdefault(cache_key, threading.Lock())
+    with key_lock:
+        today = task_day()
+        now = time.monotonic()
+        with _LOCK:
+            cached = _CACHE.get(cache_key)
+            if cached and cached[1] == today and now - cached[0] < _CACHE_TTL:
+                return cached[2]
+        if sessdata and bili_jct:
+            headers = session_headers(sessdata, bili_jct)
+        else:
+            headers = {"User-Agent": DEFAULT_UA, "Referer": "https://www.bilibili.com/"}
+            if public_cookies:
+                headers["Cookie"] = public_cookies
+        resp = get_json("https://api.bilibili.com/x/web-interface/nav", headers)
+        wbi_img = ((resp or {}).get("data") or {}).get("wbi_img")
+        if not isinstance(wbi_img, dict):
+            return None
+        try:
+            key = extract_mixin_key(wbi_img)
+        except ValueError:
+            return None
+        with _LOCK:
+            if len(_CACHE) >= 16:
+                _CACHE.clear()
+            _CACHE[cache_key] = (time.monotonic(), today, key)
+        return key
 
 
 def sign_wbi(params: dict, mixin_key: str) -> dict:

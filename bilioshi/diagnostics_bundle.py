@@ -14,7 +14,7 @@ import re
 import sys
 import tempfile
 import time
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 import zipfile
 
 from .accounts import ALL_ACCOUNTS, AccountStore, AccountStoreError
@@ -29,6 +29,7 @@ MAX_EXPORT_ARCHIVES = 10
 _SENSITIVE_FILENAMES = {
     "credentials.json",
     "pushplus.credentials.json",
+    "mobile-sync.credentials.json",
     "credential-migration.json",
     "notifications.sqlite3",
     ".cookies.json",
@@ -47,6 +48,9 @@ _SENSITIVE_JSON_KEYS = {
     "live_like_cookie",
     "live_like_user_agent",
     "pushplus_token",
+    "mobile_sync_token",
+    "write_token",
+    "read_token",
     "access_token",
     "refresh_token",
     "secret_key",
@@ -75,6 +79,7 @@ def _is_sensitive_file(path):
     name = path.name.lower()
     return (
         name in _SENSITIVE_FILENAMES
+        or name.endswith(".credentials.json")
         or name.startswith("notifications.sqlite3")
         or name.endswith(".lock")
         or path.suffix.lower() in {".pem", ".pfx", ".har", ".sqlite3", ".db"}
@@ -120,11 +125,24 @@ def _collect_secret_values(root_dirs):
             for item in node:
                 walk(item)
 
+    seen_paths = set()
     for folder in root_dirs:
-        for filename in ("credentials.json", "pushplus.credentials.json"):
-            candidate = Path(folder) / filename
-            if not candidate.is_file():
+        base = Path(folder)
+        candidates = [
+            base / "credentials.json",
+            base / "pushplus.credentials.json",
+            base / "state" / "mobile-sync.credentials.json",
+        ]
+        if base.is_dir():
+            candidates.extend(base.glob("*.credentials.json"))
+        state_dir = base / "state"
+        if state_dir.is_dir():
+            candidates.extend(state_dir.glob("*.credentials.json"))
+        for candidate in candidates:
+            key = os.path.normcase(os.path.abspath(str(candidate)))
+            if key in seen_paths or not candidate.is_file():
                 continue
+            seen_paths.add(key)
             raw = _read_json_safe(candidate)
             if not raw:
                 continue
@@ -146,6 +164,8 @@ class _Anonymizer:
         self._uids = {}
         self._rooms = {}
         self._names = {}
+        self._endpoints = {}
+        self._compiled = None
 
     def register_account(self, account_id=None, uid=None, name=None):
         if account_id:
@@ -160,6 +180,7 @@ class _Anonymizer:
             clean = name.strip()
             tag = _short_hash("name", clean)
             self._names.setdefault(clean, f"账号#{tag}")
+        self._compiled = None
 
     def register_member(self, room=None, uid=None, name=None):
         if room is not None and str(room).isdigit():
@@ -171,6 +192,38 @@ class _Anonymizer:
         if isinstance(name, str) and len(name.strip()) >= 2:
             clean = name.strip()
             self._names.setdefault(clean, f"主播#{_short_hash('member', clean)}")
+        self._compiled = None
+
+    def register_endpoint(self, url):
+        if not isinstance(url, str) or not url.strip():
+            return
+        try:
+            host = urlsplit(url.strip()).netloc
+        except ValueError:
+            host = ""
+        if host:
+            self._endpoints.setdefault(host, f"[SYNC_HOST#{_short_hash('endpoint', host)}]")
+            self._compiled = None
+
+    def _ensure_compiled(self):
+        if self._compiled is not None:
+            return self._compiled
+        account_pairs = tuple(sorted(self._account_ids.items(), key=lambda kv: len(kv[0]), reverse=True))
+        name_pairs = tuple(sorted(self._names.items(), key=lambda kv: len(kv[0]), reverse=True))
+        endpoint_pairs = tuple(sorted(self._endpoints.items(), key=lambda kv: len(kv[0]), reverse=True))
+        id_map = {}
+        for orig, alias in self._uids.items():
+            if len(orig) >= 4:
+                id_map[orig] = alias
+        for orig, alias in self._rooms.items():
+            if len(orig) >= 4:
+                id_map[orig] = alias
+        id_regex = None
+        if id_map:
+            pattern = "|".join(re.escape(k) for k in sorted(id_map, key=len, reverse=True))
+            id_regex = re.compile(rf"(?<!\d)({pattern})(?!\d)")
+        self._compiled = (endpoint_pairs, account_pairs, name_pairs, id_map, id_regex)
+        return self._compiled
 
     def alias_account_id(self, account_id):
         if not self.enabled or not account_id:
@@ -204,10 +257,13 @@ class _Anonymizer:
     def scrub_text(self, text):
         if not self.enabled or not isinstance(text, str) or not text:
             return text
+        endpoint_pairs, account_pairs, name_pairs, id_map, id_regex = self._ensure_compiled()
         out = _AVATAR_URL_RE.sub("[AVATAR_URL]", text)
-        for orig, alias in sorted(self._account_ids.items(), key=lambda kv: len(kv[0]), reverse=True):
+        for orig, alias in endpoint_pairs:
             out = out.replace(orig, alias)
-        for orig, alias in sorted(self._names.items(), key=lambda kv: len(kv[0]), reverse=True):
+        for orig, alias in account_pairs:
+            out = out.replace(orig, alias)
+        for orig, alias in name_pairs:
             out = out.replace(orig, alias)
 
         def replace_keyed(match):
@@ -218,12 +274,8 @@ class _Anonymizer:
 
         out = _KEYED_NUMBER_RE.sub(replace_keyed, out)
         # Replace longer numeric IDs standalone without corrupting timestamps/codes.
-        for orig, alias in sorted(self._rooms.items(), key=lambda kv: len(kv[0]), reverse=True):
-            if len(orig) >= 4:
-                out = re.sub(rf"(?<!\d){re.escape(orig)}(?!\d)", alias, out)
-        for orig, alias in sorted(self._uids.items(), key=lambda kv: len(kv[0]), reverse=True):
-            if len(orig) >= 4:
-                out = re.sub(rf"(?<!\d){re.escape(orig)}(?!\d)", alias, out)
+        if id_regex is not None:
+            out = id_regex.sub(lambda m: id_map[m.group(1)], out)
         return out
 
     def scrub_json(self, value, *, key_name=""):
@@ -235,6 +287,9 @@ class _Anonymizer:
                     continue
                 if self.enabled and key_l == "face":
                     cleaned[key] = "[AVATAR_URL]" if item else ""
+                    continue
+                if self.enabled and key_l == "endpoint" and isinstance(item, str):
+                    cleaned[key] = f"[ENDPOINT#{_short_hash('endpoint', item)}]" if item else ""
                     continue
                 if self.enabled and key_l in {"title", "account"} and isinstance(item, str):
                     cleaned[key] = self.scrub_text(item) if key_l == "account" else (
@@ -355,6 +410,9 @@ def _build_anonymizer(host_root, registry, accounts, anonymize):
         for member in legacy_members:
             if isinstance(member, dict):
                 anon.register_member(member.get("room"), member.get("uid"), member.get("name"))
+    mobile_sync_cfg = _read_json_safe(Path(host_root) / "state" / "mobile-sync.json")
+    if isinstance(mobile_sync_cfg, dict) and isinstance(mobile_sync_cfg.get("endpoint"), str):
+        anon.register_endpoint(mobile_sync_cfg["endpoint"])
     return anon
 
 
@@ -381,7 +439,8 @@ def _recent_activity_failures(activity_sources, secrets, anonymizer, limit=15):
         if not act_path.is_file():
             continue
         try:
-            lines = act_path.read_text(encoding="utf-8", errors="replace").splitlines()[-300:]
+            text, _ = _read_tail_text(act_path, max(256_000, 300 * 1024))
+            lines = [ln for ln in text.splitlines() if not ln.startswith("[truncated")][-300:]
         except OSError:
             continue
         for raw in lines:
@@ -592,7 +651,8 @@ def _render_entry_payload(kind, src_path, secrets, anon, max_log_bytes, max_acti
         text, _ = _read_tail_text(src_path, max_log_bytes)
         return _scrub_line(text, secrets, anon), None
     if kind == "jsonl_tail":
-        raw_lines = src_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        text, _ = _read_tail_text(src_path, max(256_000, max_activity_lines * 1024))
+        raw_lines = [ln for ln in text.splitlines() if not ln.startswith("[truncated")]
         out_lines = []
         for line in raw_lines[-max_activity_lines:]:
             cleaned = line.strip()

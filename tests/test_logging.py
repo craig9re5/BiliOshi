@@ -92,6 +92,17 @@ class LoggingSetupTests(unittest.TestCase):
         self.assertTrue((logs / "desktop.previous.log").exists())
         self.assertFalse(logging_setup.rotate_startup(path, limit=5))
 
+    def test_runtime_role_log_rotates_without_restart(self):
+        with patch.object(logging_setup, "ROLE_LOG_BYTES", 120):
+            path = logging_setup.setup(self.root, "desktop")
+            logging.info("first line " + "a" * 120)
+            logging.info("second")
+            self.flush()
+            prev = self.root / "logs" / "desktop.previous.log"
+            self.assertTrue(prev.exists())
+            self.assertIn("first line", prev.read_text(encoding="utf-8"))
+            self.assertIn("second", path.read_text(encoding="utf-8"))
+
     def test_prune_removes_stale_files_and_keeps_fresh_ones(self):
         logs = self.root / "logs"
         logs.mkdir()
@@ -219,6 +230,16 @@ class DiagnosticsAndContextTests(unittest.TestCase):
         (acc_root / "logs").mkdir(parents=True, exist_ok=True)
         secret_val = "sec-" + "998877665544"
         push_val = "push-" + "aabbccddeeff"
+        sync_val = "sync-" + "112233445566"
+        worker_host = "private-sync-test.workers.dev"
+        (self.root / "state").mkdir(parents=True, exist_ok=True)
+        (self.root / "state" / "mobile-sync.credentials.json").write_text(
+            json.dumps({"mobile_sync_token": sync_val}), encoding="utf-8"
+        )
+        (self.root / "state" / "mobile-sync.json").write_text(
+            json.dumps({"enabled": True, "endpoint": f"https://{worker_host}/api/snapshot", "interval_seconds": 180, "anonymous": False}),
+            encoding="utf-8",
+        )
         (acc_root / "credentials.json").write_text(
             json.dumps({"SESSDATA": secret_val, "bili_jct": "csrf-secret-value"}), encoding="utf-8"
         )
@@ -257,6 +278,8 @@ class DiagnosticsAndContextTests(unittest.TestCase):
             corpus = "\n".join(zf.read(n).decode("utf-8", errors="replace") for n in names)
             self.assertNotIn(secret_val, corpus)
             self.assertNotIn(push_val, corpus)
+            self.assertNotIn(sync_val, corpus)
+            self.assertNotIn(worker_host, corpus)
             self.assertNotIn("localowner", corpus)
             self.assertNotIn("私密昵称", corpus)
             self.assertNotIn("测试主播甲", corpus)

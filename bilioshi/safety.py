@@ -326,11 +326,13 @@ def bind_account(sessdata, uid, root=None):
             values[fingerprint] = key
             write_json(path, values)
     # Authentication resolves only an expired-login hold, never a risk/permission hold.
-    update_json(
-        _path(key, root),
-        lambda v: {**v, "hold": {}} if (v.get("hold") or {}).get("kind") == "auth" else v,
-        {},
-    )
+    existing = _read_cached_json(_path(key, root), {})
+    if (existing.get("hold") or {}).get("kind") == "auth":
+        update_json(
+            _path(key, root),
+            lambda v: {**v, "hold": {}} if (v.get("hold") or {}).get("kind") == "auth" else v,
+            {},
+        )
     return key
 
 

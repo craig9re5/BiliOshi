@@ -12,15 +12,21 @@ This module never performs network IO. It is deliberately independent from
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import re
+import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from .runtime import read_json, update_json
+from .runtime import FileLock, _read_json, file_stat_signature, read_json, write_json
+
+_DEFAULT_READ_JSON = read_json
+_GROWTH_CACHE_LOCK = threading.Lock()
+_GROWTH_CACHE = {}
 
 SCHEMA_VERSION = 1
 RETENTION_DAYS = 90
@@ -186,17 +192,18 @@ def _merge(days, day, updates, observed_at):
     rooms = entry.get("rooms")
     if not isinstance(rooms, dict):
         raise ValueError("成长记录日期内容无效")
+    newer_days = [key for key in days if key > day]
+    blocked_rooms = set()
+    for key in newer_days:
+        item = days.get(key)
+        if isinstance(item, dict) and isinstance(item.get("rooms"), dict):
+            blocked_rooms.update(item["rooms"].keys())
     applied = False
     for room, (value, meta) in updates.items():
         # Reject a sample earlier than this room's newest recorded day. This
         # prevents a clock rollback from rewriting history; a probe that
         # started before midnight is still allowed if it is the newest day.
-        newest = ""
-        for key, item in days.items():
-            if isinstance(item, dict) and isinstance(item.get("rooms"), dict):
-                if room in item["rooms"] and key > newest:
-                    newest = key
-        if newest and day < newest:
+        if room in blocked_rooms:
             continue
         cell = rooms.get(room)
         if not isinstance(cell, dict):
@@ -254,28 +261,29 @@ def record_samples(root, account_id, members, medals, observed_at, *, now=None):
     if not updates:
         return False
     path = growth_path(root)
-    applied = False
-
-    def change(data):
-        nonlocal applied
-        error = _validate(data, account_id)
-        if error:
-            raise ValueError(error)
-        days = data.setdefault("days", {})
-        if not isinstance(days, dict):
-            raise ValueError("成长记录日期结构无效")
-        if not _merge(days, day, updates, observed_at):
-            return data
-        _prune(days, today)
-        data["version"] = SCHEMA_VERSION
-        data["account_id"] = account_id or data.get("account_id", "")
-        data["updated"] = observed_at
-        applied = True
-        return data
-
     try:
-        update_json(path, change, _empty(account_id))
-        return applied
+        with FileLock(str(path) + ".guard", timeout=5) as lock:
+            if not lock.acquired:
+                raise TimeoutError("等待成长记录写入锁超时")
+            data = _read_json(path, _empty(account_id))
+            error = _validate(data, account_id)
+            if error:
+                raise ValueError(error)
+            days = data.setdefault("days", {})
+            if not isinstance(days, dict):
+                raise ValueError("成长记录日期结构无效")
+            if not _merge(days, day, updates, observed_at):
+                return False
+            _prune(days, today)
+            data["version"] = SCHEMA_VERSION
+            data["account_id"] = account_id or data.get("account_id", "")
+            data["updated"] = observed_at
+            write_json(path, data)
+            with _GROWTH_CACHE_LOCK:
+                prefix = str(path)
+                for k in [k for k in _GROWTH_CACHE if k[0] == prefix]:
+                    _GROWTH_CACHE.pop(k, None)
+            return True
     except (OSError, ValueError, TypeError, TimeoutError) as exc:
         logging.warning("Cannot record fan-medal growth; history left unchanged: %s", exc)
         return False
@@ -318,8 +326,25 @@ def _growth_error_payload(error, today, day_list, account_id):
 
 def _read_growth_store(root, account_id, today, day_list):
     """Load and validate the persisted growth payload for an account."""
+    path = growth_path(root)
+    use_cache = read_json is _DEFAULT_READ_JSON
+    sig = None
+    cache_key = None
+    if use_cache:
+        sig = file_stat_signature(path)
+        if sig is None:
+            with _GROWTH_CACHE_LOCK:
+                prefix = str(path)
+                for k in [k for k in _GROWTH_CACHE if k[0] == prefix]:
+                    _GROWTH_CACHE.pop(k, None)
+            return _empty(account_id), None
+        cache_key = (str(path), sig, account_id or "")
+        with _GROWTH_CACHE_LOCK:
+            cached = _GROWTH_CACHE.get(cache_key)
+            if cached is not None:
+                return copy.deepcopy(cached), None
     try:
-        raw = read_json(growth_path(root), None)
+        raw = read_json(path, None)
     except FileNotFoundError:
         raw = None
     except (OSError, ValueError, TypeError):
@@ -331,6 +356,13 @@ def _read_growth_store(root, account_id, today, day_list):
     error = _validate(raw, account_id)
     if error:
         return None, _growth_error_payload(error, today, day_list, account_id)
+    if use_cache:
+        new_sig = file_stat_signature(path)
+        if new_sig == sig and new_sig is not None:
+            with _GROWTH_CACHE_LOCK:
+                if len(_GROWTH_CACHE) >= 16:
+                    _GROWTH_CACHE.clear()
+                _GROWTH_CACHE[cache_key] = copy.deepcopy(raw)
     return raw, None
 
 

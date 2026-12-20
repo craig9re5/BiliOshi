@@ -70,6 +70,7 @@ class _FileGuard:
         self.path = Path(path)
         self.timeout = timeout
         self._fp = None
+        self._locked = False
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -82,6 +83,7 @@ class _FileGuard:
                     msvcrt.locking(self._fp.fileno(), msvcrt.LK_NBLCK, 1)
                 elif fcntl is not None:  # pragma: no cover
                     fcntl.flock(self._fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self._locked = True
                 return self
             except OSError:
                 if time.monotonic() >= deadline:
@@ -92,11 +94,13 @@ class _FileGuard:
         if self._fp is None:
             return
         try:
-            if msvcrt is not None:
-                self._fp.seek(0)
-                msvcrt.locking(self._fp.fileno(), msvcrt.LK_UNLCK, 1)
-            elif fcntl is not None:  # pragma: no cover
-                fcntl.flock(self._fp.fileno(), fcntl.LOCK_UN)
+            if self._locked:
+                if msvcrt is not None:
+                    self._fp.seek(0)
+                    msvcrt.locking(self._fp.fileno(), msvcrt.LK_UNLCK, 1)
+                elif fcntl is not None:  # pragma: no cover
+                    fcntl.flock(self._fp.fileno(), fcntl.LOCK_UN)
+                self._locked = False
         except OSError:
             pass
         finally:
@@ -221,6 +225,64 @@ def prune(directory, keep_days=RETENTION_DAYS, now=None):
     return removed
 
 
+class _RotatingFileStream:
+    """Line-buffered UTF-8 role log stream that rolls over to .previous.log at runtime."""
+
+    def __init__(self, path, *, max_bytes=ROLE_LOG_BYTES):
+        self.path = Path(path)
+        self.max_bytes = max_bytes
+        self.encoding = "utf-8"
+        self._lock = threading.Lock()
+        self._fp = self.path.open("a", encoding=self.encoding, buffering=1)
+        try:
+            self._bytes = self.path.stat().st_size
+        except OSError:
+            self._bytes = 0
+
+    @property
+    def closed(self):
+        return self._fp is None or self._fp.closed
+
+    def _rollover_locked(self):
+        try:
+            self._fp.flush()
+            self._fp.close()
+        except OSError:
+            pass
+        try:
+            os.replace(self.path, self.path.with_suffix(".previous.log"))
+        except OSError:
+            pass
+        self._fp = self.path.open("a", encoding=self.encoding, buffering=1)
+        try:
+            self._bytes = self.path.stat().st_size
+        except OSError:
+            self._bytes = 0
+
+    def write(self, data):
+        if not data:
+            return 0
+        encoded_len = len(data.encode(self.encoding, errors="replace"))
+        with self._lock:
+            if self._fp is None or self._fp.closed:
+                return 0
+            written = self._fp.write(data)
+            self._bytes += encoded_len
+            if self._bytes >= self.max_bytes and data.endswith("\n"):
+                self._rollover_locked()
+            return written
+
+    def flush(self):
+        with self._lock:
+            if self._fp is not None and not self._fp.closed:
+                self._fp.flush()
+
+    def close(self):
+        with self._lock:
+            if self._fp is not None and not self._fp.closed:
+                self._fp.close()
+
+
 def setup(root, role, worker=None, level=None):
     """Redirect the process streams and logging to this role's log files.
 
@@ -234,7 +296,7 @@ def setup(root, role, worker=None, level=None):
     rotate_startup(path)
     ctx = _context_label(root, role, worker)
     stream = SafeStream(
-        path.open("a", encoding="utf-8", buffering=1),
+        _RotatingFileStream(path, max_bytes=ROLE_LOG_BYTES),
         line_prefix=lambda: f"{time.strftime('%Y-%m-%d %H:%M:%S')},000 [{ctx}] ",
     )
     sys.stdout = sys.stderr = stream

@@ -137,17 +137,22 @@ class DailyNotifications:
             return
         day = local_time(now).date().isoformat()
         key = f"daily:{account}:{day}"
+        scheduled = False
         if config["enabled"] and local_time(now).strftime("%H:%M") >= config["summary_at"] and not box.contains(key):
             self._schedule(box, key, account, destination, config, now)
+            scheduled = True
         # Configuration/login changes during IO invalidate the queued summary.
         if self.stopping.is_set():
             return
-        current = settings.load(self.root)
-        current_token = settings.token(self.root)
-        if current != config or destination_key(current_token, current) != destination or self._account() != account:
-            return
-        posted_at = self.clock()
-        box.maintain(posted_at, destination, account, config["enabled"])
+        if scheduled:
+            current = settings.load(self.root)
+            current_token = settings.token(self.root)
+            if current != config or destination_key(current_token, current) != destination or self._account() != account:
+                return
+            posted_at = self.clock()
+            box.maintain(posted_at, destination, account, config["enabled"])
+        else:
+            posted_at = now
         message = box.claim(posted_at)
         if message is None:
             return

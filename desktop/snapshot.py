@@ -564,8 +564,11 @@ def elapsed_label(live_status, live_time_val, now):
             if isinstance(live_time_val, (int, float)) and live_time_val > 0:
                 t = float(live_time_val)
             else:
-                t = time.mktime(
-                    datetime.datetime.strptime(str(live_time_val), "%Y-%m-%d %H:%M:%S").timetuple()
+                cn_tz = datetime.timezone(datetime.timedelta(hours=8))
+                t = (
+                    datetime.datetime.strptime(str(live_time_val), "%Y-%m-%d %H:%M:%S")
+                    .replace(tzinfo=cn_tz)
+                    .timestamp()
                 )
             diff = max(0, int(now - t))
             live_duration = (

@@ -1,13 +1,37 @@
 """One account-bound session header builder for all authenticated modules."""
 
-from .runtime import credentials_path, read_json, session_fingerprint, write_json
+import threading
+
+from . import runtime as _runtime
+from .runtime import credentials_path, file_stat_signature, read_json, session_fingerprint, write_json
 from .login_fields import login_context, parse_cookie_header
 from .redaction import register_secrets
+
+_DEFAULT_READ_JSON = read_json
+_CACHE_LOCK = threading.Lock()
+_CACHE_LIMIT = 32
+_DEVICE_CACHE = {}
+_LOGIN_CTX_CACHE = {}
+_HEADER_COOKIE_CACHE = {}
 
 DEFAULT_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+
+
+def _cache_set(cache, key, value):
+    if len(cache) >= _CACHE_LIMIT:
+        cache.clear()
+    cache[key] = value
+
+
+def _invalidate_path_caches(path_str):
+    with _CACHE_LOCK:
+        for cache in (_DEVICE_CACHE, _LOGIN_CTX_CACHE, _HEADER_COOKIE_CACHE):
+            for k in [k for k in cache if k[0] == path_str]:
+                cache.pop(k, None)
+        _HEADER_COOKIE_CACHE.clear()
 
 
 def normalize_user_agent(ua):
@@ -29,30 +53,65 @@ def device_session_path(cred_path=None):
 def load_device_cookies(sessdata, cred_path=None):
     if not sessdata:
         return {}
+    dev_path = device_session_path(cred_path)
+    fp = session_fingerprint(sessdata)
+    use_cache = read_json is _DEFAULT_READ_JSON
+    dev_sig = None
+    cache_key = None
+    if use_cache:
+        dev_sig = file_stat_signature(dev_path)
+        if dev_sig is None:
+            return {}
+        cache_key = (str(dev_path), dev_sig, fp, id(_runtime.unseal))
+        with _CACHE_LOCK:
+            cached = _DEVICE_CACHE.get(cache_key)
+            if cached is not None:
+                return dict(cached)
     try:
-        cached = read_json(device_session_path(cred_path), {})
+        cached_raw = read_json(dev_path, {})
     except (OSError, ValueError, RuntimeError):
         return {}
-    if not isinstance(cached, dict) or cached.get("fingerprint") != session_fingerprint(sessdata):
-        return {}
-    extra = {}
-    for key in ("buvid3", "buvid4", "b_nut", "LIVE_BUVID"):
-        val = cached.get(key)
-        if isinstance(val, str):
-            stripped = val.strip()
-            if stripped and stripped != "[REDACTED]":
-                extra[key] = stripped
+    if not isinstance(cached_raw, dict) or cached_raw.get("fingerprint") != fp:
+        extra = {}
+    else:
+        extra = {}
+        for key in ("buvid3", "buvid4", "b_nut", "LIVE_BUVID"):
+            val = cached_raw.get(key)
+            if isinstance(val, str):
+                stripped = val.strip()
+                if stripped and stripped != "[REDACTED]":
+                    extra[key] = stripped
+    if use_cache:
+        new_sig = file_stat_signature(dev_path)
+        if new_sig == dev_sig and new_sig is not None:
+            with _CACHE_LOCK:
+                _cache_set(_DEVICE_CACHE, cache_key, dict(extra))
     return extra
 
 
-def _saved_login_cookies(sessdata, bili_jct="", cred_path=None):
+def _saved_login_context(sessdata, bili_jct="", cred_path=None):
     if not sessdata:
-        return {}
+        return None
     cred_file = cred_path or credentials_path()
+    fp_sess = session_fingerprint(sessdata)
+    fp_jct = session_fingerprint(bili_jct) if bili_jct else ""
+    use_cache = read_json is _DEFAULT_READ_JSON
+    cred_sig = None
+    cache_key = None
+    if use_cache:
+        cred_sig = file_stat_signature(cred_file)
+        if cred_sig is None:
+            return None
+        cache_key = (str(cred_file), cred_sig, fp_sess, fp_jct, id(_runtime.unseal))
+        with _CACHE_LOCK:
+            if cache_key in _LOGIN_CTX_CACHE:
+                cached = _LOGIN_CTX_CACHE[cache_key]
+                return None if cached is None else (dict(cached[0]), cached[1])
     try:
         saved = read_json(cred_file, {})
     except (OSError, ValueError, RuntimeError):
-        saved = {}
+        return None
+    result = None
     if isinstance(saved, dict) and saved.get("SESSDATA") == sessdata and (
         not bili_jct or saved.get("bili_jct") == bili_jct
     ):
@@ -63,11 +122,26 @@ def _saved_login_cookies(sessdata, bili_jct="", cred_path=None):
                 "user_agent": saved.get("live_like_user_agent"),
             }
         if isinstance(context, dict):
-            try:
-                return dict(login_context(context.get("cookies"), context.get("user_agent"))["cookies"])
-            except ValueError:
-                return {}
-    return {}
+            normalized = login_context(context.get("cookies"), context.get("user_agent"))
+            result = (dict(normalized["cookies"]), normalized["user_agent"])
+    if use_cache:
+        new_sig = file_stat_signature(cred_file)
+        if new_sig == cred_sig and new_sig is not None:
+            with _CACHE_LOCK:
+                _cache_set(
+                    _LOGIN_CTX_CACHE,
+                    cache_key,
+                    None if result is None else (dict(result[0]), result[1]),
+                )
+    return None if result is None else (dict(result[0]), result[1])
+
+
+def _saved_login_cookies(sessdata, bili_jct="", cred_path=None):
+    try:
+        ctx = _saved_login_context(sessdata, bili_jct, cred_path)
+    except ValueError:
+        return {}
+    return dict(ctx[0]) if ctx is not None else {}
 
 
 DEVICE_COOKIE_KEYS = ("buvid3", "buvid4", "b_nut")
@@ -117,48 +191,20 @@ def persist_device_cookies(sessdata, buvid3=None, buvid4=None, b_nut=None, cred_
             merged[key] = val
     if not merged:
         return False
+    dev_path = device_session_path(cred_path)
     payload = {"fingerprint": session_fingerprint(sessdata), **merged}
     try:
-        write_json(device_session_path(cred_path), payload)
+        write_json(dev_path, payload)
+        _invalidate_path_caches(str(dev_path))
         return True
     except (OSError, ValueError, RuntimeError):
         return False
 
 
-def session_headers(sessdata, bili_jct, referer="https://www.bilibili.com/"):
-    parts = {"SESSDATA": sessdata, "bili_jct": bili_jct}
-    ua = DEFAULT_UA
-    cred_file = credentials_path()
-    try:
-        saved = read_json(cred_file, {})
-    except RuntimeError:
-        # An explicitly supplied new login can be verified; existing callers cannot
-        # obtain an unreadable stored credential pair in the first place.
-        saved = {}
-    if saved.get("SESSDATA") == sessdata and saved.get("bili_jct") == bili_jct:
-        context = saved.get("qr_login_context")
-        if context is None and saved.get("live_like_cookie"):
-            context = {
-                "cookies": parse_cookie_header(saved["live_like_cookie"]),
-                "user_agent": saved.get("live_like_user_agent"),
-            }
-        if context is not None:
-            context = login_context(context.get("cookies"), context.get("user_agent"))
-            if (
-                context["cookies"].get("SESSDATA") != sessdata
-                or context["cookies"].get("bili_jct") != bili_jct
-            ):
-                raise ValueError("登录会话与当前账号不匹配，请重新登录")
-            parts, ua = context["cookies"], context["user_agent"]
-    for key, val in load_device_cookies(sessdata, cred_file).items():
-        parts.setdefault(key, val)
-    ua = normalize_user_agent(ua)
-    # Validate direct CLI credentials too, before any header is sent.
-    parts = login_context(parts, ua)["cookies"]
-    register_secrets(parts)
+def _build_header_dict(cookie_header, ua, referer):
     return {
         "User-Agent": ua,
-        "Cookie": "; ".join(f"{k}={v}" for k, v in sorted(parts.items())),
+        "Cookie": cookie_header,
         "Referer": referer,
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
@@ -167,3 +213,51 @@ def session_headers(sessdata, bili_jct, referer="https://www.bilibili.com/"):
         "Sec-Fetch-Mode": "cors",
         "Sec-Fetch-Dest": "empty",
     }
+
+
+def session_headers(sessdata, bili_jct, referer="https://www.bilibili.com/"):
+    cred_file = credentials_path()
+    dev_path = device_session_path(cred_file)
+    use_cache = read_json is _DEFAULT_READ_JSON and bool(sessdata)
+    cred_sig = None
+    dev_sig = None
+    cache_key = None
+    if use_cache:
+        cred_sig = file_stat_signature(cred_file)
+        dev_sig = file_stat_signature(dev_path)
+        cache_key = (
+            str(cred_file),
+            cred_sig,
+            dev_sig,
+            session_fingerprint(sessdata),
+            session_fingerprint(bili_jct) if bili_jct else "",
+            id(_runtime.unseal),
+        )
+        with _CACHE_LOCK:
+            cached = _HEADER_COOKIE_CACHE.get(cache_key)
+            if cached is not None:
+                return _build_header_dict(cached[0], cached[1], referer)
+
+    parts = {"SESSDATA": sessdata, "bili_jct": bili_jct}
+    ua = DEFAULT_UA
+    ctx = _saved_login_context(sessdata, bili_jct, cred_file)
+    if ctx is not None:
+        ctx_cookies, ctx_ua = ctx
+        if (
+            ctx_cookies.get("SESSDATA") != sessdata
+            or ctx_cookies.get("bili_jct") != bili_jct
+        ):
+            raise ValueError("登录会话与当前账号不匹配，请重新登录")
+        parts, ua = ctx_cookies, ctx_ua
+    for key, val in load_device_cookies(sessdata, cred_file).items():
+        parts.setdefault(key, val)
+    ua = normalize_user_agent(ua)
+    # Validate direct CLI credentials too, before any header is sent.
+    parts = login_context(parts, ua)["cookies"]
+    register_secrets(parts)
+    cookie_header = "; ".join(f"{k}={v}" for k, v in sorted(parts.items()))
+    if use_cache:
+        if file_stat_signature(cred_file) == cred_sig and file_stat_signature(dev_path) == dev_sig:
+            with _CACHE_LOCK:
+                _cache_set(_HEADER_COOKIE_CACHE, cache_key, (cookie_header, ua))
+    return _build_header_dict(cookie_header, ua, referer)

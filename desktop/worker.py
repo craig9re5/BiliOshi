@@ -62,7 +62,7 @@ class RoomStateRecorder:
     _DISK_OWNED_FIELDS = ("watch_warning_dismissed",)
     _DISK_TASK_FIELDS = ("task_result", "task_updated")
 
-    def __init__(self, path, member, *, watch_only=False):
+    def __init__(self, path, member, *, watch_only=False, worker_pid=None):
         self.path = path
         self._write_task_result = False
         self.state = {
@@ -70,7 +70,7 @@ class RoomStateRecorder:
             "name": member["name"],
             "phase": "正在连接",
             "beats": 0,
-            "pid": os.getpid(),
+            "pid": worker_pid if worker_pid is not None else os.getpid(),
             "started": time.time(),
             **({"watch_only": True} if watch_only else {}),
         }
@@ -161,7 +161,7 @@ class RoomStateRecorder:
         self.save()
 
 
-def watch(root, room, skip_actions=False, *, watch_only=False, stop_event=None):
+def watch(root, room, skip_actions=False, *, watch_only=False, stop_event=None, worker_pid=None):
     config, members = load_config(root)
     # The legacy skip_actions flag remains ignored for command compatibility.
     if watch_only:
@@ -171,7 +171,12 @@ def watch(root, room, skip_actions=False, *, watch_only=False, stop_event=None):
     if mutex is not None and not mutex.acquired:
         mutex.close()
         return 0
-    recorder = RoomStateRecorder(root / "state" / f"{room}.json", member, watch_only=watch_only)
+    recorder = RoomStateRecorder(
+        root / "state" / f"{room}.json",
+        member,
+        watch_only=watch_only,
+        worker_pid=worker_pid,
+    )
     code = 1
     try:
         app = AppContext(root, observer=recorder)

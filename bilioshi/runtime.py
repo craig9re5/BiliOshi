@@ -74,14 +74,18 @@ def _read_text_retry(path, encoding="utf-8-sig"):
             time.sleep(0.02 * (attempt + 1))
 
 
+def _decode_loaded_json(value):
+    if is_envelope(value):
+        value = unseal(value)
+    if isinstance(value, dict) and ("SESSDATA" in value or "pushplus_token" in value):
+        register_secrets(value)
+    return value
+
+
 def _read_json(path, default=None):
     try:
         value = json.loads(_read_text_retry(path, encoding="utf-8-sig"))
-        if is_envelope(value):
-            value = unseal(value)
-        if isinstance(value, dict) and ("SESSDATA" in value or "pushplus_token" in value):
-            register_secrets(value)
-        return value
+        return _decode_loaded_json(value)
     except FileNotFoundError:
         return default
 
@@ -92,10 +96,14 @@ PROTECTED_JSON_NAMES = {"credentials.json", "pushplus.credentials.json", "device
 def read_json(path, default=None):
     """Read compatible data; atomically protect an existing plaintext login file."""
     path = Path(path)
-    if path.name in PROTECTED_JSON_NAMES and path.exists():
-        raw = json.loads(_read_text_retry(path, encoding="utf-8-sig"))
+    if path.name in PROTECTED_JSON_NAMES:
+        try:
+            raw = json.loads(_read_text_retry(path, encoding="utf-8-sig"))
+        except FileNotFoundError:
+            return default
         if raw and not is_envelope(raw):
             return update_json(path, lambda value: value, default)
+        return _decode_loaded_json(raw)
     return _read_json(path, default)
 
 

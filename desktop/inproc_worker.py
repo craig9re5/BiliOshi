@@ -22,13 +22,17 @@ class InProcHandle:
         self.returncode = None
         self.stop_event = threading.Event()
         self._done = threading.Event()
+        self._killed = False
         self._thread = threading.Thread(target=self._run, args=(target,), name=name, daemon=True)
         self._thread.start()
 
     def _run(self, target):
         code = 1
         try:
-            result = target(self.stop_event)
+            try:
+                result = target(self.stop_event, self.pid)
+            except TypeError:
+                result = target(self.stop_event)
             code = int(result) if isinstance(result, int) else 0
         except Exception:
             logging.exception("In-process worker failed name=%s pid=%s", self._thread.name, self.pid)
@@ -44,10 +48,13 @@ class InProcHandle:
         self.stop_event.set()
 
     def kill(self):
+        self._killed = True
         self.stop_event.set()
 
     def wait(self, timeout=None):
         if not self._done.wait(timeout=timeout):
+            if self._killed:
+                return -1
             raise subprocess.TimeoutExpired(self._thread.name, timeout)
         return self.returncode
 
@@ -62,7 +69,7 @@ def spawn_inproc(root, args):
         output = Path(args[1])
         force_tasks = "--force-tasks" in args[2:]
 
-        def run_probe(_stop):
+        def run_probe(_stop, _worker_pid=None):
             from desktop.worker import probe
 
             return probe(root, output, force_tasks=force_tasks)
@@ -74,7 +81,7 @@ def spawn_inproc(root, args):
         skip_actions = "--skip-actions" in args[2:]
         watch_only = "--watch-only" in args[2:]
 
-        def run_watch(stop_event):
+        def run_watch(stop_event, worker_pid=None):
             from desktop.worker import watch
 
             return watch(
@@ -83,6 +90,7 @@ def spawn_inproc(root, args):
                 skip_actions=skip_actions,
                 watch_only=watch_only,
                 stop_event=stop_event,
+                worker_pid=worker_pid,
             )
 
         return InProcHandle(run_watch, name=f"inproc-worker-{room}")

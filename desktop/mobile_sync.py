@@ -17,7 +17,7 @@ from urllib.parse import urlsplit, urlunsplit
 from bilioshi.accounts import ACCOUNT_MARKER
 from bilioshi.growth import load_history
 from bilioshi.members import load_account_members, load_members
-from bilioshi.redaction import forget_secrets, redact, redact_paths, register_secrets
+from bilioshi.redaction import _SECRET_KEYS, forget_secrets, redact, redact_paths, register_secrets
 from bilioshi.runtime import APP_VERSION, file_stat_signature, read_json, task_day, write_json
 from bilioshi.safety import blocks_watch, describe_hold
 from bilioshi.secret_store import discard, is_envelope, seal, unseal
@@ -292,20 +292,23 @@ def save_mobile_sync_settings(root, config, *, write_token=None, clear_token=Fal
 
 def _sanitize_public(value):
     """Strip secret keys, redact tokens/paths, and coerce non-finite floats to None."""
-    value = redact(redact_paths(value))
     if isinstance(value, dict):
-        return {
-            str(k): _sanitize_public(v)
-            for k, v in value.items()
-            if str(k).lower() not in _SECRET_FIELDS
-        }
+        result = {}
+        for k, v in value.items():
+            key_str = str(k)
+            if key_str.lower() in _SECRET_FIELDS:
+                continue
+            result[key_str] = "[REDACTED]" if _SECRET_KEYS.match(key_str) else _sanitize_public(v)
+        return result
     if isinstance(value, (list, tuple)):
         return [_sanitize_public(item) for item in value]
-    if value is None or type(value) in (bool, int, str):
+    if isinstance(value, str):
+        return redact(redact_paths(value))
+    if value is None or type(value) in (bool, int):
         return value
     if isinstance(value, float):
         return value if math.isfinite(value) else None
-    return str(value)
+    return redact(redact_paths(str(value)))
 
 
 def _num(value, default=None):

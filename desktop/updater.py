@@ -64,6 +64,8 @@ def can_self_update(executable=None, *, frozen=None):
     parent = target.parent
     if not target.is_file() or not parent.is_dir():
         return False, "未找到可替换的程序路径"
+    if (parent / "_internal").is_dir():
+        return False, "目录模式安装不支持单文件原地覆盖，请通过安装脚本更新"
     probe = parent / f".bilioshi-write-probe-{os.getpid()}"
     try:
         probe.write_bytes(b"")
@@ -512,10 +514,9 @@ class DesktopUpdater:
             if self._status == "applying":
                 return {"ok": True, "applying": True, "message": "正在重启并安装更新…"}
             if self._status != "ready" or not self._staged_path or not self._ready_version:
-                if manual and self._self_updatable and self._latest_version:
-                    pass
-                else:
-                    return {"ok": False, "error": "当前没有已就绪的更新包。"}
+                if manual and self._status == "update_available" and self._self_updatable and self._latest_version:
+                    return {"ok": False, "error": "新版本尚未下载就绪，请先点击检查更新并等待下载完成。"}
+                return {"ok": False, "error": "当前没有已就绪的更新包。"}
             if not self._self_updatable:
                 return {"ok": False, "error": self._self_update_reason or "当前环境不支持自动替换安装。"}
             staged = self._staged_path

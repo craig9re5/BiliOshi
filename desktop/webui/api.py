@@ -27,7 +27,7 @@ from bilioshi.diagnostics_bundle import collect_diagnostic_preview, export_diagn
 from bilioshi.growth import CHINA_TZ, load_history
 from bilioshi.members import load_account_members, load_members
 from bilioshi.operating_mode import PROFILES, profile_for
-from bilioshi.redaction import redact, redact_paths
+from bilioshi.redaction import _SECRET_KEYS, redact, redact_paths
 from bilioshi.runtime import APP_VERSION, file_stat_signature, read_json, task_day, update_json
 from bilioshi.safety import describe_hold, format_task_errors
 from bilioshi.secret_store import is_envelope
@@ -80,14 +80,23 @@ _ACTIVE_VIEW_ONLY = {
 
 def _public(value, *, sanitize_exceptions=True):
     """Only JSON data crosses the boundary; secrets and raw exception names do not."""
-    value = redact(value)
     if isinstance(value, dict):
-        return {str(key): _public(item, sanitize_exceptions=sanitize_exceptions) for key, item in value.items()
-                if str(key).lower() not in _SECRET_FIELDS}
+        result = {}
+        for key, item in value.items():
+            key_str = str(key)
+            if key_str.lower() in _SECRET_FIELDS:
+                continue
+            result[key_str] = (
+                "[REDACTED]"
+                if _SECRET_KEYS.match(key_str)
+                else _public(item, sanitize_exceptions=sanitize_exceptions)
+            )
+        return result
     if isinstance(value, (list, tuple)):
         return [_public(item, sanitize_exceptions=sanitize_exceptions) for item in value]
     if isinstance(value, str):
-        return _EXCEPTION_NAME.sub("（详情见日志）", value) if sanitize_exceptions else value
+        cleaned = redact(value)
+        return _EXCEPTION_NAME.sub("（详情见日志）", cleaned) if sanitize_exceptions else cleaned
     if value is None or type(value) in (bool, int):
         return value
     if isinstance(value, float):

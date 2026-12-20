@@ -11,10 +11,15 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 
-from bilioshi.runtime import FileLock, read_json, update_json, write_json
+from bilioshi.runtime import FileLock, file_stat_signature, read_json, update_json, write_json
 from desktop.windows import Mutex, instance_name, process_identity, terminate_verified
+
+_DEFAULT_READ_JSON = read_json
+_READ_CACHE = {}
+_READ_CACHE_LOCK = threading.Lock()
 
 POLL_SECONDS = 15
 STARTUP_GRACE = 120
@@ -25,9 +30,31 @@ MAX_BACKOFF = 900
 
 
 def _read(path):
-    value = read_json(path, {})
+    target = Path(path)
+    if read_json is _DEFAULT_READ_JSON:
+        key = str(target)
+        sig = file_stat_signature(target)
+        if sig is None:
+            with _READ_CACHE_LOCK:
+                _READ_CACHE.pop(key, None)
+            return {}
+        with _READ_CACHE_LOCK:
+            cached = _READ_CACHE.get(key)
+            if cached is not None and cached[0] == sig:
+                return dict(cached[1])
+        value = read_json(target, {})
+        if not isinstance(value, dict):
+            raise ValueError(f"Invalid lifecycle record: {target.name}")
+        new_sig = file_stat_signature(target)
+        if new_sig == sig:
+            with _READ_CACHE_LOCK:
+                if len(_READ_CACHE) >= 32:
+                    _READ_CACHE.clear()
+                _READ_CACHE[key] = (new_sig, dict(value))
+        return value
+    value = read_json(target, {})
     if not isinstance(value, dict):
-        raise ValueError(f"Invalid lifecycle record: {path.name}")
+        raise ValueError(f"Invalid lifecycle record: {target.name}")
     return value
 
 

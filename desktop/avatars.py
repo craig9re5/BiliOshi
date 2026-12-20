@@ -3,14 +3,20 @@
 import io
 import json
 import logging
+import os
+import tempfile
 import threading
 import time
 import urllib.request
+from pathlib import Path
 from urllib.parse import urlsplit
 
 MAX_BYTES = 2 * 1024 * 1024
 CACHE_SECONDS = 24 * 60 * 60
 IMAGE_HOSTS = {f"i{i}.hdslb.com" for i in range(4)}
+_DEFAULT_BUILD_OPENER = urllib.request.build_opener
+_OPENER_LOCK = threading.Lock()
+_OPENER = None
 
 
 def avatar_url(value):
@@ -37,9 +43,19 @@ class AvatarRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _get_opener():
+    global _OPENER
+    if urllib.request.build_opener is not _DEFAULT_BUILD_OPENER:
+        return urllib.request.build_opener(AvatarRedirect())
+    with _OPENER_LOCK:
+        if _OPENER is None:
+            _OPENER = _DEFAULT_BUILD_OPENER(AvatarRedirect())
+        return _OPENER
+
+
 def _read(url, limit):
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.build_opener(AvatarRedirect()).open(request, timeout=8) as response:
+    with _get_opener().open(request, timeout=8) as response:
         body = response.read(limit + 1)
     if len(body) > limit:
         raise ValueError("Avatar response too large")
@@ -81,9 +97,14 @@ def load_avatar(root, uid, url=""):
         except Image.DecompressionBombError as exc:
             raise ValueError("Avatar dimensions too large") from exc
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".tmp")
-        thumbnail.save(temporary, format="PNG")
-        temporary.replace(path)
+        fd, tmp_name = tempfile.mkstemp(prefix=f"{uid}.", suffix=".tmp", dir=str(path.parent))
+        os.close(fd)
+        temporary = Path(tmp_name)
+        try:
+            thumbnail.save(temporary, format="PNG")
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
         return thumbnail.convert("RGBA")
     except (OSError, ValueError, KeyError, TypeError):
         # A transient proxy/network outage must not erase a working avatar.

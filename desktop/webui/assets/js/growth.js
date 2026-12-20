@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"9d21f58f81a7d5b316834ad6dc5f54d825922b2ea2f9402e534a00c4f618b1e3","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"8eb5b15069a239fc9bb5b521000382a946c360cdb5cde5a97e7c751dede6cdf4"} */
+/* BiliOshi JSX {"code_sha256":"5c5bceab24c1beea33355af9193665bfb87a7a559552f1a6f961d105ff829c79","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"689ff35c2b0afba31855e7852fd870f12f78449812d5da2d1106b7c887d6042d"} */
 (function () {
 "use strict";
 /* Growth page: daily fan-medal intimacy per room, from Api.growth.
@@ -85,21 +85,28 @@ function GrowthPage({
   const [onlyGained, setOnlyGained] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const request = useRef(0);
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
   useEffect(() => {
     if (!data?.rooms || typeof onNeedAvatar !== "function") return;
+    const currentImages = imagesRef.current || {};
     for (const room of data.rooms) {
-      if (room.uid && !images[room.uid]) onNeedAvatar(room.uid);
+      if (room.uid && !currentImages[room.uid]) onNeedAvatar(room.uid);
     }
-  }, [data?.rooms, images, onNeedAvatar]);
+  }, [data?.rooms, onNeedAvatar]);
   useEffect(() => {
     let live = true;
     const generation = ++request.current;
+    let lastLoadAt = Date.now();
+    let skippedHidden = false;
     setData(null);
     setError("");
     setSelectedRoom(null);
     setSelectedDay(null);
     setOnlyGained(false);
     const load = async silent => {
+      lastLoadAt = Date.now();
+      skippedHidden = false;
       try {
         if (!(await bridgeReady())) throw new Error("bridge-unavailable");
         const result = await call("growth", GROWTH_DAYS, viewId && viewId !== "all" ? viewId : "");
@@ -127,11 +134,24 @@ function GrowthPage({
       }
     };
     load(false);
-    const timer = window.setInterval(() => load(true), GROWTH_REFRESH_MS);
+    const timer = window.setInterval(() => {
+      if (document.hidden) {
+        skippedHidden = true;
+        return;
+      }
+      load(true);
+    }, GROWTH_REFRESH_MS);
+    const onVisible = () => {
+      if (!document.hidden && (skippedHidden || Date.now() - lastLoadAt >= GROWTH_REFRESH_MS)) {
+        load(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       live = false;
       request.current += 1;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [viewId, attempt]);
   const retry = () => setAttempt(value => value + 1);

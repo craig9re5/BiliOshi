@@ -54,6 +54,13 @@ _DEFAULT_LOAD_CONFIG = load_config
 _DEFAULT_READ_JSON = read_json
 
 
+def _use_inproc_workers():
+    flag = os.environ.get("BILIOSHI_INPROC_WORKERS")
+    if flag is not None and flag.strip() != "":
+        return flag.strip().lower() not in ("0", "false", "no", "off")
+    return bool(getattr(sys, "frozen", False))
+
+
 def command(*args):
     if getattr(sys, "frozen", False):
         return [sys.executable, *args]
@@ -296,7 +303,7 @@ class Engine:
             return changed
 
     def spawn(self, *args):
-        if os.environ.get("BILIOSHI_INPROC_WORKERS") == "1":
+        if _use_inproc_workers():
             handle = spawn_inproc(self.root, args)
             if handle is not None:
                 return handle

@@ -48,7 +48,7 @@ def _live_status_label(status_code) -> str:
     return "待更新"
 
 
-def resolve_room_meta(room_id_or_short: int, sessdata: str = "", bili_jct: str = "") -> dict:
+def resolve_room_meta(room_id_or_short: int, sessdata: str = "", bili_jct: str = "", *, fetch_master: bool = True) -> dict:
     """Resolve short or real room_id via Room/get_info and fetch streamer name/medal."""
     headers = _live_headers(sessdata, bili_jct)
     resp = get_json(f"{ROOM_INFO_URL}?room_id={int(room_id_or_short)}", headers)
@@ -67,11 +67,12 @@ def resolve_room_meta(room_id_or_short: int, sessdata: str = "", bili_jct: str =
 
     uname = ""
     medal_name = ""
-    master = get_json(f"{MASTER_INFO_URL}?uid={uid}", headers)
-    if master and master.get("code") == 0 and isinstance(master.get("data"), dict):
-        info = master["data"].get("info") or {}
-        uname = str(info.get("uname") or "").strip()
-        medal_name = str(master["data"].get("medal_name") or "").strip()
+    if fetch_master:
+        master = get_json(f"{MASTER_INFO_URL}?uid={uid}", headers)
+        if master and master.get("code") == 0 and isinstance(master.get("data"), dict):
+            info = master["data"].get("info") or {}
+            uname = str(info.get("uname") or "").strip()
+            medal_name = str(master["data"].get("medal_name") or "").strip()
 
     return {
         "ok": True,
@@ -116,7 +117,7 @@ def _lookup_uid(uid: int, sessdata: str = "", bili_jct: str = "") -> dict:
             "error_kind": "no_room",
             "message": f"用户 {uname or uid} 尚未开通直播间",
         }
-    meta = resolve_room_meta(room_id, sessdata, bili_jct)
+    meta = resolve_room_meta(room_id, sessdata, bili_jct, fetch_master=not uname)
     if meta["ok"]:
         return {
             "type": "found",
@@ -282,7 +283,7 @@ def _match_local_medal(text: str, sessdata: str, bili_jct: str) -> Optional[dict
     if len(exact) != 1:
         return None
     hit = exact[0]
-    meta = resolve_room_meta(hit["room"], sessdata, bili_jct)
+    meta = resolve_room_meta(hit["room"], sessdata, bili_jct, fetch_master=False)
     room_id = meta["room"] if meta["ok"] else hit["room"]
     return _found_payload(
         hit["uid"],

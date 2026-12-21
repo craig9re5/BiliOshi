@@ -91,6 +91,14 @@ def _read_json(path, default=None):
 
 
 PROTECTED_JSON_NAMES = {"credentials.json", "pushplus.credentials.json", "device-session.json"}
+_COMPACT_JSON_NAMES = {"status.json", "monitor-health.json", "supervisor-health.json"}
+
+
+def _is_compact_json_path(path: Path) -> bool:
+    name = path.name
+    if name in _COMPACT_JSON_NAMES or name.startswith("probe-"):
+        return True
+    return path.parent.name == "state" and name[:-5].isdigit() if name.endswith(".json") else False
 
 
 def read_json(path, default=None):
@@ -125,9 +133,13 @@ def write_json(path, value):
     committed = False
     fd, name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     temp = Path(name)
+    compact = not protected and _is_compact_json_path(path)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(value, stream, ensure_ascii=False, indent=2)
+            if compact:
+                json.dump(value, stream, ensure_ascii=False, separators=(",", ":"))
+            else:
+                json.dump(value, stream, ensure_ascii=False, indent=2)
         for attempt in range(5):
             try:
                 os.replace(temp, path)

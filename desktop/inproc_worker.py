@@ -17,12 +17,14 @@ _PID_SEQ = itertools.count(100001)
 class InProcHandle:
     """Minimal Popen-compatible wrapper for cooperative daemon-thread workers."""
 
-    def __init__(self, target, *, name="inproc-worker"):
+    def __init__(self, target, *, name="inproc-worker", on_done=None):
         self.pid = next(_PID_SEQ)
         self.returncode = None
+        self.probe_result = None
         self.stop_event = threading.Event()
         self._done = threading.Event()
         self._killed = False
+        self._on_done = on_done
         self._thread = threading.Thread(target=self._run, args=(target,), name=name, daemon=True)
         self._thread.start()
 
@@ -40,6 +42,11 @@ class InProcHandle:
         finally:
             self.returncode = code
             self._done.set()
+            if callable(self._on_done):
+                try:
+                    self._on_done()
+                except Exception:
+                    logging.exception("In-process worker completion callback failed")
 
     def poll(self):
         return self.returncode
@@ -59,7 +66,7 @@ class InProcHandle:
         return self.returncode
 
 
-def spawn_inproc(root, args):
+def spawn_inproc(root, args, *, on_done=None):
     """Launch ``--probe`` or ``--worker`` in-process, or return None if unsupported."""
     if not args:
         return None
@@ -68,13 +75,23 @@ def spawn_inproc(root, args):
     if mode == "--probe" and len(args) >= 2:
         output = Path(args[1])
         force_tasks = "--force-tasks" in args[2:]
+        holder = {}
 
         def run_probe(_stop, _worker_pid=None):
-            from desktop.worker import probe
+            from desktop import worker as worker_mod
 
-            return probe(root, output, force_tasks=force_tasks)
+            if worker_mod.probe is worker_mod._DEFAULT_PROBE:
+                return worker_mod.probe(
+                    root,
+                    None,
+                    force_tasks=force_tasks,
+                    sink=lambda payload: holder.__setitem__("result", payload),
+                )
+            return worker_mod.probe(root, output, force_tasks=force_tasks)
 
-        return InProcHandle(run_probe, name="inproc-probe")
+        handle = InProcHandle(run_probe, name="inproc-probe", on_done=on_done)
+        handle._probe_holder = holder
+        return handle
 
     if mode == "--worker" and len(args) >= 2:
         room = int(args[1])
@@ -93,6 +110,6 @@ def spawn_inproc(root, args):
                 worker_pid=worker_pid,
             )
 
-        return InProcHandle(run_watch, name=f"inproc-worker-{room}")
+        return InProcHandle(run_watch, name=f"inproc-worker-{room}", on_done=on_done)
 
     return None

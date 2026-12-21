@@ -77,6 +77,7 @@ class Engine:
         self.notifications = DailyNotifications(root) if AVAILABLE and DailyNotifications else None
         self.lock = threading.RLock()
         self.stopping = threading.Event()
+        self._wake = threading.Event()
         self.job = job if job is not None else Job()
         self.suspended = False
         self.generation = 0
@@ -302,9 +303,12 @@ class Engine:
                     logging.warning("Cannot persist settings update for %s", self.account_id or "root")
             return changed
 
+    def wake(self):
+        self._wake.set()
+
     def spawn(self, *args):
         if _use_inproc_workers():
-            handle = spawn_inproc(self.root, args)
+            handle = spawn_inproc(self.root, args, on_done=self.wake)
             if handle is not None:
                 return handle
         env = {**os.environ, "BILIOSHI_APP_DATA": str(self.root), "PYTHONIOENCODING": "utf-8"}
@@ -385,6 +389,7 @@ class Engine:
                 self.error = ""
             else:
                 self.next_check = 0
+                self.wake()
             self.persist()
 
     def check_now(self):
@@ -392,6 +397,7 @@ class Engine:
             self.next_check = 0
             self.force_probe = True
             self.manual_check_at = time.time()
+            self.wake()
 
     def stagger_initial_check(self, delay_seconds):
         with self.lock:
@@ -444,6 +450,7 @@ class Engine:
                 raise
             self._start_notifications()
             self.persist()
+            self.wake()
             logging.info("Engine activated account=%s", self.account_id)
 
     def _status_snapshot(self):
@@ -505,6 +512,7 @@ class Engine:
                                            "cooldown_until": now + 60, "skip_actions": True}
             self.next_check = 0
             self.force_probe = True
+            self.wake()
             append_event(self.root / "logs/activity.jsonl", {"type": "manual_reconnect", "room": room})
             self.persist()
             return True, "已请求重连，正在确认直播状态；只恢复看播连接。"
@@ -663,6 +671,7 @@ class Engine:
 
     def close(self):
         self.stopping.set()
+        self._wake.set()
         self._stop_notifications()
         with self.lock:
             self.suspended = True
@@ -1167,7 +1176,11 @@ class Engine:
                 self.probe.wait()
                 self.error = "网络检查超时，稍后重试。"
             if self.probe.poll() is not None:
-                result = read_json(self.probe_path, {})
+                holder = getattr(self.probe, "_probe_holder", None)
+                if isinstance(holder, dict) and isinstance(holder.get("result"), dict):
+                    result = holder["result"]
+                else:
+                    result = read_json(self.probe_path, {})
                 self.probe_path.unlink(missing_ok=True)
                 self.probe = None
                 self.last_check = now
@@ -1199,11 +1212,29 @@ class Engine:
             self.next_check = now + self.config["check_minutes"] * 60
         self._maybe_schedule_daily(now)
 
+    def _idle_wait_seconds(self):
+        if self.stopping.is_set():
+            return 0.0
+        if self.suspended:
+            return 3.0
+        if self.probe is not None:
+            return 1.0
+        now = time.time()
+        candidates = [2.0 if self.workers else 3.0]
+        next_publish = self.last_status_publish + STATUS_PUBLISH_SECONDS
+        candidates.append(next_publish - now)
+        if self._live_monitoring_enabled() and not self.paused and self.next_check > 0:
+            candidates.append(self.next_check - now)
+        return max(0.2, min(3.0, min(candidates)))
+
     def run(self):
         while not self.stopping.is_set():
             with self.lock:
                 self.cycle()
-            self.stopping.wait(1)
+                wait_seconds = self._idle_wait_seconds()
+            if wait_seconds > 0:
+                self._wake.wait(wait_seconds)
+                self._wake.clear()
 
     def _apply_probe_failure(self, result, now):
         """Record a failed or auth-rejected probe without losing member error visibility."""

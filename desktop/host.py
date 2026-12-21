@@ -195,7 +195,7 @@ class AccountHost:
         self.health_thread.start()
 
     def _health_loop(self):
-        while not self.stopping.wait(5):
+        while not self.stopping.wait(10):
             self._publish_health()
 
     def _make_app(self, account_root):

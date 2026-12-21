@@ -14,7 +14,7 @@ def prepare(root, members=None):
     return AppContext(root)
 
 
-def probe(root, output, *, force_tasks=False):
+def probe(root, output=None, *, force_tasks=False, sink=None):
     try:
         _, members = load_config(root)
         previous_tasks = None
@@ -53,8 +53,14 @@ def probe(root, output, *, force_tasks=False):
         if missing_login:
             result["auth_invalid"] = True
         logging.exception("Probe failed")
-    write_json(output, result)
+    if callable(sink):
+        sink(result)
+    if output is not None:
+        write_json(output, result)
     return 1 if result.get("error") else 0
+
+
+_DEFAULT_PROBE = probe
 
 
 class RoomStateRecorder:

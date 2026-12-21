@@ -453,20 +453,25 @@ class AppContext:
                 "error": f"登录验证失败：{message}",
                 "auth_invalid": not message.startswith("认证接口请求失败"),
             }
-        statuses = self.call("check_live_status", [m["room"] for m in members], *credentials)
-        medals = self.call("get_my_medals", *credentials)
-        # Fan-medal counters were read here; task queries may take long enough
-        # to cross midnight, so growth samples use this timestamp, not the end
-        # of the whole probe.
-        medals_at = time.time()
-        tasks, errors = self._query_tasks(
-            members,
-            credentials,
-            statuses=statuses,
-            previous_tasks=previous_tasks,
-            previous_statuses=previous_statuses,
-            force_all_tasks=force_all_tasks,
-        )
+        def _fetch_medals():
+            fetched = self.call("get_my_medals", *credentials)
+            return fetched, time.time()
+
+        # Fan-medal counters are fetched in parallel with live statuses and task
+        # queries; growth samples use the timestamp recorded right after medals
+        # return rather than the end of the whole probe.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            medals_fut = pool.submit(_fetch_medals)
+            statuses = self.call("check_live_status", [m["room"] for m in members], *credentials)
+            tasks, errors = self._query_tasks(
+                members,
+                credentials,
+                statuses=statuses,
+                previous_tasks=previous_tasks,
+                previous_statuses=previous_statuses,
+                force_all_tasks=force_all_tasks,
+            )
+            medals, medals_at = medals_fut.result()
         missing = [m["name"] for m in members if m["room"] not in statuses]
         result = {
             "statuses": statuses,
@@ -554,7 +559,7 @@ class AppContext:
         if len(to_query) <= 1:
             results = [self._query_one_task(member, credentials) for member in to_query]
         else:
-            with ThreadPoolExecutor(max_workers=min(4, len(to_query))) as pool:
+            with ThreadPoolExecutor(max_workers=min(6, len(to_query))) as pool:
                 results = list(
                     pool.map(lambda member: self._query_one_task(member, credentials), to_query)
                 )

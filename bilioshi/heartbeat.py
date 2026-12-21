@@ -288,11 +288,33 @@ def check_live_status(room_ids, sessdata, bili_jct):
                     "live_time": info.get("live_time", ""),
                     "face": info.get("face", ""),
                 }
-    for room in room_ids:
-        if room not in result:
-            info = _get_room_info(room, sessdata, bili_jct)
-            if info and info.get("live_status") in (0, 1, 2):
-                result[room] = info
+    missing_rooms = [room for room in room_ids if room not in result]
+    if len(missing_rooms) == 1:
+        info = _get_room_info(missing_rooms[0], sessdata, bili_jct)
+        if info and info.get("live_status") in (0, 1, 2):
+            result[missing_rooms[0]] = info
+    elif len(missing_rooms) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        import contextvars
+
+        with ThreadPoolExecutor(max_workers=min(4, len(missing_rooms))) as pool:
+            futures = [
+                (
+                    room,
+                    pool.submit(
+                        contextvars.copy_context().run,
+                        _get_room_info,
+                        room,
+                        sessdata,
+                        bili_jct,
+                    ),
+                )
+                for room in missing_rooms
+            ]
+            for room, fut in futures:
+                info = fut.result()
+                if info and info.get("live_status") in (0, 1, 2):
+                    result[room] = info
     return result
 
 

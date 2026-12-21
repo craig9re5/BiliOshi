@@ -361,8 +361,22 @@ function App() {
   );
   const viewedSettings = { ...DEFAULT_SETTINGS, ...(viewed.settings || snap.settings || {}) };
 
+  const prevRoomsRef = useRef(new Map());
   const rooms = useMemo(() => {
-    const rawRooms = (viewed.rows || []).map((row) => toRoom(row, viewed));
+    const prevMap = prevRoomsRef.current;
+    const nextMap = new Map();
+    const rawRooms = (viewed.rows || []).map((row) => {
+      const next = toRoom(row, viewed);
+      const sig = JSON.stringify(next);
+      const cached = prevMap.get(next.room);
+      if (cached && cached.sig === sig) {
+        nextMap.set(next.room, cached);
+        return cached.room;
+      }
+      nextMap.set(next.room, { sig, room: next });
+      return next;
+    });
+    prevRoomsRef.current = nextMap;
     return typeof roomSortTier === "function"
       ? rawRooms
           .map((room, idx) => [room, idx])
@@ -977,13 +991,13 @@ function App() {
 
   handlers.current = { openQr, openAdd, openMedals, openDiagnostics, refresh };
 
-  const select = (id) => { userSelected.current = id; setSelectedId(id); };
+  const select = useCallback((id) => { userSelected.current = id; setSelectedId(id); }, []);
   const remove = (room) => { setMenu(null); setDialog({ type: "remove", room }); };
   const batchRemove = (roomList) => {
     setMenu(null);
     setDialog({ type: "batchRemove", rooms: roomList });
   };
-  const onContextMenu = (event, id, mode = "context") => {
+  const onContextMenu = useCallback((event, id, mode = "context") => {
     event.preventDefault?.();
     const fromKeyboard = mode === "overflow"
       ? event.detail === 0
@@ -1009,7 +1023,7 @@ function App() {
     }
     select(id);
     setMenu({ room: id, x: event.clientX, y: event.clientY, anchorRect: null, mode: "context", fromKeyboard });
-  };
+  }, [select]);
 
   const dialogCopy = {
     remove: { title: "移除主播？", desc: `将从关注列表中移除「${dialog?.room?.name || ""}」，后续可随时重新添加。`, confirmLabel: "移除主播", danger: true },

@@ -419,14 +419,14 @@ const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
     if (allChecked) setSelectedBatch(new Set());
     else setSelectedBatch(new Set(rooms.map((r) => r.room)));
   };
-  const toggleCheck = (roomId) => {
+  const toggleCheck = React.useCallback((roomId) => {
     setSelectedBatch((current) => {
       const next = new Set(current);
       if (next.has(roomId)) next.delete(roomId);
       else next.add(roomId);
       return next;
     });
-  };
+  }, []);
   const handleBatchRemove = () => {
     if (selectedBatch.size === 0 || typeof onBatchRemove !== "function") return;
     const targetRooms = rooms.filter((r) => selectedBatch.has(r.room));

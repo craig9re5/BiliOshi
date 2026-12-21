@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"8a5adf08ba3eb961c117366c4856ffc943f069208db2a1e4b6d88b4c006ed43b","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"ed169fd78d8f5467edd95b8632989f6a2d3bd22c71aa2e01e08c08b32cdf2c23"} */
+/* BiliOshi JSX {"code_sha256":"c31557e7cfddc7117020ad995c26567bba5db7ec6bd1304beca86d7be9f7bbc1","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"a16aa84c4d1e9caff3c79083299ff7e98db5deeeb5452d6cff99edb964281007"} */
 (function () {
 "use strict";
 /* Overview and room detail. Labels describe verified state from the engine. */
@@ -571,13 +571,13 @@ const Overview = ({
   const toggleAll = () => {
     if (allChecked) setSelectedBatch(new Set());else setSelectedBatch(new Set(rooms.map(r => r.room)));
   };
-  const toggleCheck = roomId => {
+  const toggleCheck = React.useCallback(roomId => {
     setSelectedBatch(current => {
       const next = new Set(current);
       if (next.has(roomId)) next.delete(roomId);else next.add(roomId);
       return next;
     });
-  };
+  }, []);
   const handleBatchRemove = () => {
     if (selectedBatch.size === 0 || typeof onBatchRemove !== "function") return;
     const targetRooms = rooms.filter(r => selectedBatch.has(r.room));

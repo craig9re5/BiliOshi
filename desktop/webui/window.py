@@ -21,8 +21,8 @@ from desktop.storage import read_json
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 INDEX = ASSETS / "index.html"
-PUSH_INTERVAL = 0.75
-HIDDEN_PUSH_INTERVAL = 2.5
+PUSH_INTERVAL = 1.0
+HIDDEN_PUSH_INTERVAL = 5.0
 SNAPSHOT_KEEPALIVE_SECONDS = 15.0
 
 
@@ -458,11 +458,8 @@ class WebHost:
     @staticmethod
     def _snapshot_digest(snapshot):
         stable = {k: v for k, v in snapshot.items() if k != "updated"}
-        return hashlib.sha256(
-            json.dumps(stable, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
-                "utf-8"
-            )
-        ).hexdigest()
+        raw = json.dumps(stable, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def _observe_snapshot(self, snapshot):
         self._update_tray(snapshot)
@@ -534,7 +531,7 @@ class WebHost:
                 self._last_push_digest = None
                 self._ready.clear()
                 self._api._set_ui_error("界面刷新失败，正在自动重试；可重试界面或查看日志。")
-            self._wake.wait(timeout=0.5 if hidden else 0.2)
+            self._wake.wait(timeout=1.0 if hidden else 0.25)
             self._wake.clear()
 
     def _drain(self):
@@ -915,8 +912,10 @@ def _js(value, *, already_public=False):
         from .api import _public
 
         value = _public(value)
-    text = json.dumps(value, ensure_ascii=False, allow_nan=False)
-    return text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    text = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    if "\u2028" in text or "\u2029" in text:
+        text = text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    return text
 
 
 def available():

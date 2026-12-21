@@ -10,6 +10,7 @@ from collections import OrderedDict
 from contextlib import nullcontext
 import copy
 from datetime import datetime
+from functools import lru_cache
 import io
 import json
 import logging
@@ -78,27 +79,50 @@ _ACTIVE_VIEW_ONLY = {
 }
 
 
+@lru_cache(maxsize=512)
+def _classify_key(key_str: str) -> int:
+    """0=safe, 1=drop secret field, 2=redact value."""
+    if key_str.lower() in _SECRET_FIELDS:
+        return 1
+    if _SECRET_KEYS.match(key_str):
+        return 2
+    return 0
+
+
 def _public(value, *, sanitize_exceptions=True):
     """Only JSON data crosses the boundary; secrets and raw exception names do not."""
-    if isinstance(value, dict):
+    value_type = type(value)
+    if value_type is str:
+        if not value:
+            return value
+        cleaned = redact(value)
+        if sanitize_exceptions and ("Error" in cleaned or "Exception" in cleaned):
+            return _EXCEPTION_NAME.sub("（详情见日志）", cleaned)
+        return cleaned
+    if value is None or value_type is bool or value_type is int:
+        return value
+    if value_type is float:
+        return value if math.isfinite(value) else None
+    if value_type is dict or isinstance(value, dict):
         result = {}
         for key, item in value.items():
-            key_str = str(key)
-            if key_str.lower() in _SECRET_FIELDS:
+            key_str = key if type(key) is str else str(key)
+            kind = _classify_key(key_str)
+            if kind == 1:
                 continue
             result[key_str] = (
                 "[REDACTED]"
-                if _SECRET_KEYS.match(key_str)
+                if kind == 2
                 else _public(item, sanitize_exceptions=sanitize_exceptions)
             )
         return result
-    if isinstance(value, (list, tuple)):
+    if value_type is list or value_type is tuple or isinstance(value, (list, tuple)):
         return [_public(item, sanitize_exceptions=sanitize_exceptions) for item in value]
     if isinstance(value, str):
         cleaned = redact(value)
-        return _EXCEPTION_NAME.sub("（详情见日志）", cleaned) if sanitize_exceptions else cleaned
-    if value is None or type(value) in (bool, int):
-        return value
+        if sanitize_exceptions and ("Error" in cleaned or "Exception" in cleaned):
+            return _EXCEPTION_NAME.sub("（详情见日志）", cleaned)
+        return cleaned
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     raise TypeError("Bridge responses must contain JSON data")
@@ -116,10 +140,14 @@ def _signature(path):
     return file_stat_signature(path)
 
 
+def _png_bytes_uri(raw: bytes) -> str:
+    return "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+
+
 def _png_uri(image):
     stream = io.BytesIO()
     image.save(stream, format="PNG")
-    return "data:image/png;base64," + base64.b64encode(stream.getvalue()).decode("ascii")
+    return _png_bytes_uri(stream.getvalue())
 
 
 def _qr_data_uri(url):
@@ -164,6 +192,7 @@ class Api:
         self._medals_cache = None
         self._growth_signature = None
         self._growth_cache = None
+        self._member_uids_cache = {}
         self._avatars = OrderedDict()
         self._qr = QrBridge(self, qr_data_uri_fn=lambda url: _qr_data_uri(url), public_fn=_public)
 
@@ -221,7 +250,8 @@ class Api:
             self._medals_cache = None
             self._growth_signature = None
             self._growth_cache = None
-            self._avatars.clear()
+            for key in [k for k in self._avatars if not (isinstance(k, tuple) and k[:1] == ("anchor",))]:
+                self._avatars.pop(key, None)
 
     def _active_account_id(self):
         if self._host is not None:
@@ -338,7 +368,7 @@ class Api:
                         if not (fresh.get("safety") or {}).get("blocked"):
                             self._sync_unblocked_status()
                         with self._cache_lock:
-                            self._last_snapshot = copy.deepcopy(fresh)
+                            self._last_snapshot = fresh
                         busy = False
                 except Exception:
                     logging.exception("Web snapshot failed")
@@ -455,15 +485,17 @@ class Api:
             initialize(root, [])
         return self._cached_settings(root)
 
-    def _summary_public(self, summary):
-        value = {key: summary.get(key) for key in (
+    def _summary_fields(self, summary):
+        return {key: summary.get(key) for key in (
             "id", "uid", "name", "face", "created_at", "last_used_at",
             "last_checked_at", "status", "watch_enabled", "credential_token",
             "signed_in", "engine_active", "running", "live_watching", "auto_watch",
             "auto_daily_exp", "paused", "global_paused", "state", "room_count",
             "live_room_count", "gain", "snapshot_at", "stale", "safety", "account",
         )}
-        return _public(value)
+
+    def _summary_public(self, summary):
+        return _public(self._summary_fields(summary))
 
     def _multi_snapshot(self):
         busy, failed = self._poll_engine_snapshot()
@@ -488,7 +520,7 @@ class Api:
             closing=self._closing.is_set(),
             ui_error=ui_error,
         )
-        snap["accounts"] = [self._summary_public(item) for item in self._host.summaries()]
+        snap["accounts"] = [self._summary_fields(item) for item in self._host.summaries()]
         view_id = self._host.view_id
         if not view_id and not self._host.active_id and snap["accounts"]:
             view_id = snap["accounts"][0]["id"]
@@ -502,7 +534,7 @@ class Api:
             snap["ui_error"] = "设置无法读取，请检查本机配置后重试界面。"
         self._finalize_snapshot(snap, controls, rooms, row_account_id=self._host.active_id or "")
         if view_id and view_id not in (self._host.active_id, ALL_ACCOUNTS):
-            snap["view"] = self._view_snapshot(view_id)
+            snap["view"] = self._view_snapshot(view_id, raw=True)
         return _public(snap)
 
     @staticmethod
@@ -516,7 +548,7 @@ class Api:
         user = saved.get("user")
         return saved, (dict(user) if isinstance(user, dict) else {})
 
-    def _view_snapshot(self, account_id):
+    def _view_snapshot(self, account_id, *, raw=False):
         live_engine = self._host.engine_for(account_id) if self._host is not None else None
         if live_engine is not None and not live_engine.suspended:
             try:
@@ -543,7 +575,7 @@ class Api:
                     "account": live_snap.get("account") or summary.get("name", ""),
                     "account_confirmed": bool(live_snap.get("account_confirmed") or summary.get("account")),
                     "rows": rows,
-                    "settings": _public(settings),
+                    "settings": settings if raw else _public(settings),
                     "accountInfo": {
                         "signed_in": summary.get("signed_in", False),
                         "name": live_snap.get("account") or summary.get("name", ""),
@@ -568,7 +600,7 @@ class Api:
                         for action in ("open", "redo", "reconnect", "wear", "remove")
                     }
                 view["recovery"] = recovery_route(view)
-                return _public(view)
+                return view if raw else _public(view)
         root = self._store.account_root(account_id)
         try:
             status = read_json(root / "state/last-snapshot.json", {})
@@ -644,7 +676,7 @@ class Api:
             "daily_running": daily_running,
             "today": task_day(),
             "profile": profile,
-            "settings": _public(settings),
+            "settings": settings if raw else _public(settings),
             "accountInfo": {
                 "signed_in": signed_in,
                 "name": account_name,
@@ -668,7 +700,7 @@ class Api:
                 for action in ("open", "redo", "reconnect", "wear", "remove")
             }
         view["recovery"] = recovery_route(view)
-        return _public(view)
+        return view if raw else _public(view)
 
     def _credentials_present(self):
         # Inspect only the protected envelope/presence. Refreshing a page must not
@@ -1769,6 +1801,37 @@ class Api:
 
         return self._run("import", import_selected)
 
+    def _member_uids(self, root):
+        key = str(root)
+        members_path = Path(root) / "members.json"
+        sig = _signature(members_path)
+        if sig is not None:
+            with self._cache_lock:
+                cached = self._member_uids_cache.get(key)
+                if cached is not None and cached[0] == sig:
+                    return cached[1]
+        _config, members = load_config(root)
+        uids = frozenset(member.get("uid") for member in members if member.get("uid"))
+        new_sig = _signature(members_path)
+        if new_sig is not None:
+            with self._cache_lock:
+                if len(self._member_uids_cache) >= 32:
+                    self._member_uids_cache.clear()
+                self._member_uids_cache[key] = (new_sig, uids)
+        return uids
+
+    @staticmethod
+    def _avatar_data_uri(root, uid, url=""):
+        from desktop import avatars as avatars_mod
+
+        if avatars_mod.load_avatar is avatars_mod._DEFAULT_LOAD_AVATAR:
+            return _png_bytes_uri(avatars_mod.load_avatar_png_bytes(root, uid, url))
+        image = avatars_mod.load_avatar(root, uid, url)
+        try:
+            return _png_uri(image)
+        finally:
+            image.close()
+
     def avatar(self, uid, url="", account_id=None):
         try:
             uid = _positive_id(uid)
@@ -1780,12 +1843,12 @@ class Api:
         def fetch():
             # The renderer cannot turn this endpoint into arbitrary URL/UID IO.
             try:
-                _config, members = load_config(root)
+                uids = self._member_uids(root)
             except (OSError, ValueError):
                 return {"ok": False, "error": "账号设置无法读取。"}
-            if not any(member.get("uid") == uid for member in members):
+            if uid not in uids:
                 return {"ok": False, "error": "该主播已不在关注列表中。"}
-            key = (target_id, uid)
+            key = ("anchor", uid)
             with self._cache_lock:
                 cached = self._avatars.get(key)
                 snap = self._last_snapshot or {}
@@ -1794,16 +1857,10 @@ class Api:
                 if cached and time.monotonic() - cached[0] < 86400:
                     self._avatars.move_to_end(key)
                     return {"ok": True, "data_uri": cached[1]}
-            from desktop.avatars import load_avatar
-
-            image = load_avatar(root, uid, public_url or url)
-            try:
-                data_uri = _png_uri(image)
-            finally:
-                image.close()
+            data_uri = self._avatar_data_uri(root, uid, public_url or url)
             with self._cache_lock:
                 self._avatars[key] = time.monotonic(), data_uri
-                while len(self._avatars) > 64:
+                while len(self._avatars) > 128:
                     self._avatars.popitem(last=False)
             return {"ok": True, "data_uri": data_uri}
 
@@ -1829,7 +1886,7 @@ class Api:
                 return {"ok": False}
             if not present:
                 return {"ok": False}
-            from desktop.avatars import file_token, load_avatar, read_account_profile, save_account_profile
+            from desktop.avatars import file_token, read_account_profile, save_account_profile
 
             binding = file_token(root / "credentials.json")
             profile = read_account_profile(root, binding)
@@ -1847,14 +1904,10 @@ class Api:
                 if cached and time.monotonic() - cached[0] < 86400:
                     self._avatars.move_to_end(key)
                     return {"ok": True, "data_uri": cached[1]}
-            image = load_avatar(root, uid, profile["face"])
-            try:
-                data_uri = _png_uri(image)
-            finally:
-                image.close()
+            data_uri = self._avatar_data_uri(root, uid, profile["face"])
             with self._cache_lock:
                 self._avatars[key] = (time.monotonic(), data_uri)
-                while len(self._avatars) > 64:
+                while len(self._avatars) > 128:
                     self._avatars.popitem(last=False)
             return {"ok": True, "data_uri": data_uri}
 

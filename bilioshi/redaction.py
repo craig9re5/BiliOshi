@@ -102,6 +102,21 @@ def forget_secrets(value):
 
 
 def redact(value):
+    if isinstance(value, str):
+        if not value:
+            return value
+        if len(value) >= 12:
+            secrets = _sorted_known
+            if secrets:
+                for secret in secrets:
+                    if secret in value:
+                        value = value.replace(secret, "[REDACTED]")
+        if ":" in value:
+            value = _HEADER_SECRET.sub(r"\1[REDACTED]", value)
+            return _ASSIGNMENT.sub(r"\1[REDACTED]", value)
+        if "=" in value or "%" in value:
+            return _ASSIGNMENT.sub(r"\1[REDACTED]", value)
+        return value
     if isinstance(value, dict):
         return {
             key: "[REDACTED]" if _SECRET_KEYS.match(str(key)) else redact(item)
@@ -109,14 +124,7 @@ def redact(value):
         }
     if isinstance(value, (list, tuple)):
         return [redact(item) for item in value]
-    if not isinstance(value, str):
-        return value
-    secrets = _sorted_known
-    for secret in secrets:
-        if secret in value:
-            value = value.replace(secret, "[REDACTED]")
-    value = _HEADER_SECRET.sub(r"\1[REDACTED]", value)
-    return _ASSIGNMENT.sub(r"\1[REDACTED]", value)
+    return value
 
 
 def redact_paths(value):

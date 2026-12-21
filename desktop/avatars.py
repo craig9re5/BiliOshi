@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 MAX_BYTES = 2 * 1024 * 1024
 CACHE_SECONDS = 24 * 60 * 60
 IMAGE_HOSTS = {f"i{i}.hdslb.com" for i in range(4)}
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _DEFAULT_BUILD_OPENER = urllib.request.build_opener
 _OPENER_LOCK = threading.Lock()
 _OPENER = None
@@ -113,6 +114,41 @@ def load_avatar(root, uid, url=""):
             logging.info("Avatar refresh failed for UID %s; using the cached copy", uid)
             return _cached_avatar(path)
         raise
+
+
+_DEFAULT_LOAD_AVATAR = load_avatar
+
+
+def _cached_png_bytes(path):
+    raw = path.read_bytes()
+    if len(raw) > MAX_BYTES or not raw.startswith(_PNG_SIGNATURE):
+        raise ValueError("Invalid cached PNG avatar")
+    return raw
+
+
+def load_avatar_png_bytes(root, uid, url=""):
+    """Return cached 128x128 PNG bytes directly without Pillow decode/re-encode."""
+    uid = int(uid)
+    if uid <= 0:
+        raise ValueError("Invalid avatar UID")
+    path = root / "cache" / "avatars" / f"{uid}.png"
+    if path.exists() and time.time() - path.stat().st_mtime < CACHE_SECONDS:
+        try:
+            return _cached_png_bytes(path)
+        except (OSError, ValueError):
+            pass
+    image = load_avatar(root, uid, url)
+    try:
+        if path.exists():
+            try:
+                return _cached_png_bytes(path)
+            except (OSError, ValueError):
+                pass
+        stream = io.BytesIO()
+        image.save(stream, format="PNG")
+        return stream.getvalue()
+    finally:
+        image.close()
 
 
 ACCOUNT_PROFILE = "state/account-avatar.json"

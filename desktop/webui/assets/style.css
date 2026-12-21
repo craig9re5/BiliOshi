@@ -875,6 +875,8 @@ button:disabled { cursor: default; }
   background: transparent;
   text-align: left;
   cursor: default;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
   transition: background 110ms var(--ease), border-color 110ms var(--ease), transform 90ms var(--ease);
 }
 

@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"540c611ed851695c51883e8d3c6aa64c67acd9bdc09f86bd8d1c2f57839211e1","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"608406eaabf386bd89cc2916721bb1a7fea70c9dc5ad0c1fc2d5c0474c689cf8"} */
+/* BiliOshi JSX {"code_sha256":"f86de148db00881651cf3c35d5e6dc3390a787f78adab67e04d0b1a11e42a925","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"120c7062eb891a8853119ae244f77c7005dfabee4fd104817ff15b8c88896e34"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -593,8 +593,25 @@ function App() {
     ...DEFAULT_SETTINGS,
     ...(viewed.settings || snap.settings || {})
   };
+  const prevRoomsRef = useRef(new Map());
   const rooms = useMemo(() => {
-    const rawRooms = (viewed.rows || []).map(row => toRoom(row, viewed));
+    const prevMap = prevRoomsRef.current;
+    const nextMap = new Map();
+    const rawRooms = (viewed.rows || []).map(row => {
+      const next = toRoom(row, viewed);
+      const sig = JSON.stringify(next);
+      const cached = prevMap.get(next.room);
+      if (cached && cached.sig === sig) {
+        nextMap.set(next.room, cached);
+        return cached.room;
+      }
+      nextMap.set(next.room, {
+        sig,
+        room: next
+      });
+      return next;
+    });
+    prevRoomsRef.current = nextMap;
     return typeof roomSortTier === "function" ? rawRooms.map((room, idx) => [room, idx]).sort((a, b) => roomSortTier(a[0]) - roomSortTier(b[0]) || a[1] - b[1]).map(([room]) => room) : rawRooms;
   }, [viewed]);
   useEffect(() => {
@@ -1291,10 +1308,10 @@ function App() {
     openDiagnostics,
     refresh
   };
-  const select = id => {
+  const select = useCallback(id => {
     userSelected.current = id;
     setSelectedId(id);
-  };
+  }, []);
   const remove = room => {
     setMenu(null);
     setDialog({
@@ -1309,7 +1326,7 @@ function App() {
       rooms: roomList
     });
   };
-  const onContextMenu = (event, id, mode = "context") => {
+  const onContextMenu = useCallback((event, id, mode = "context") => {
     event.preventDefault?.();
     const fromKeyboard = mode === "overflow" ? event.detail === 0 : event.clientX === 0 && event.clientY === 0;
     if (mode === "overflow") {
@@ -1341,7 +1358,7 @@ function App() {
       mode: "context",
       fromKeyboard
     });
-  };
+  }, [select]);
   const dialogCopy = {
     remove: {
       title: "移除主播？",

@@ -76,8 +76,12 @@ class Engine:
         from bilioshi.notifications import AVAILABLE
         self.notifications = DailyNotifications(root) if AVAILABLE and DailyNotifications else None
         self.lock = threading.RLock()
+        self._safety_lock = threading.Lock()
+        self._safety_probe_running = False
         self.stopping = threading.Event()
         self._wake = threading.Event()
+        self._rev = 0
+        self.change_callback = None
         self.job = job if job is not None else Job()
         self.suspended = False
         self.generation = 0
@@ -296,6 +300,9 @@ class Engine:
             self.paused = paused
             if changed and self._live_monitoring_enabled():
                 self.next_check = 0
+                self.wake()
+            if changed:
+                self._bump_rev()
             if policy_changed and not self._live_watch_enabled():
                 try:
                     self.persist()
@@ -305,6 +312,14 @@ class Engine:
 
     def wake(self):
         self._wake.set()
+
+    def _bump_rev(self, *, notify=True):
+        self._rev += 1
+        if notify and callable(self.change_callback):
+            try:
+                self.change_callback()
+            except Exception:
+                logging.exception("Engine change callback failed")
 
     def spawn(self, *args):
         if _use_inproc_workers():
@@ -329,12 +344,30 @@ class Engine:
         for proc in processes:
             if proc.poll() is None:
                 proc.terminate()
-        for proc in processes:
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5)
+        if processes:
+            deadline = time.monotonic() + 5.0
+            pending = []
+            for proc in processes:
+                if proc.poll() is not None:
+                    continue
+                remaining = max(0.0, deadline - time.monotonic())
+                try:
+                    proc.wait(timeout=remaining)
+                except subprocess.TimeoutExpired:
+                    pending.append(proc)
+            if pending:
+                for proc in pending:
+                    if proc.poll() is None:
+                        proc.kill()
+                kill_deadline = time.monotonic() + 2.0
+                for proc in pending:
+                    if proc.poll() is not None:
+                        continue
+                    remaining = max(0.0, kill_deadline - time.monotonic())
+                    try:
+                        proc.wait(timeout=remaining)
+                    except subprocess.TimeoutExpired:
+                        pass
         for room in rooms:
             try:
                 self._record_interruption(room, reason)
@@ -349,6 +382,8 @@ class Engine:
                 pass
             self.probe_path = None
         self.probe = None
+        if rooms or processes:
+            self._bump_rev()
 
     def _record_interruption(self, room, reason, expected_pid=None):
         try:
@@ -391,12 +426,14 @@ class Engine:
                 self.next_check = 0
                 self.wake()
             self.persist()
+            self._bump_rev()
 
     def check_now(self):
         with self.lock:
             self.next_check = 0
             self.force_probe = True
             self.manual_check_at = time.time()
+            self._bump_rev()
             self.wake()
 
     def stagger_initial_check(self, delay_seconds):
@@ -450,6 +487,7 @@ class Engine:
                 raise
             self._start_notifications()
             self.persist()
+            self._bump_rev()
             self.wake()
             logging.info("Engine activated account=%s", self.account_id)
 
@@ -515,31 +553,41 @@ class Engine:
             self.wake()
             append_event(self.root / "logs/activity.jsonl", {"type": "manual_reconnect", "room": room})
             self.persist()
+            self._bump_rev()
             return True, "已请求重连，正在确认直播状态；只恢复看播连接。"
 
     def resume_safety(self, confirmed=False):
-        with self.lock:
+        with self._safety_lock:
             ok, message = self.application.resume_safety(confirmed)
-            self.safety = self.application.safety_status()
+            hold = self.application.safety_status()
+        with self.lock:
+            self.safety = hold
             if ok:
                 self._was_safety_blocked = False
                 self.error = ""
                 self.next_check = 0
                 self._clear_safety_task_results()
+                self.wake()
             self.persist()
+            self._bump_rev()
             return ok, message
 
     def check_safety(self, *, auto_resume=False):
-        with self.lock:
+        with self._safety_lock:
             result = self.application.probe_safety(auto=False, auto_resume=auto_resume)
-            self.safety = result.get("hold") or self.application.safety_status()
-            self.room_blocks = self.application.room_safety_blocks()
+            hold = result.get("hold") or self.application.safety_status()
+            room_blocks = self.application.room_safety_blocks()
+        with self.lock:
+            self.safety = hold
+            self.room_blocks = room_blocks
             if not self.safety.get("blocked"):
                 self._was_safety_blocked = False
                 self.error = ""
                 self.next_check = 0
                 self._clear_safety_task_results()
+                self.wake()
             self.persist()
+            self._bump_rev()
             return result
 
     def _update_room_task_result(self, room, updater):
@@ -780,6 +828,7 @@ class Engine:
                 self.safety = self.application.safety_status()
                 if not self.stopping.is_set() and not self.suspended:
                     self.persist()
+                self._bump_rev()
 
     def _run_daily_worker(self, *, auto=False, only_task=None, run_day=None):
         res = None
@@ -827,6 +876,7 @@ class Engine:
                         )
                     if not self.stopping.is_set() and not self.suspended:
                         self.persist()
+                self._bump_rev()
 
     def _maybe_schedule_daily(self, now):
         today = task_day()
@@ -911,6 +961,7 @@ class Engine:
                             self._daily_state.clear_settle()
                     self.safety = self.application.safety_status()
                     self.persist()
+                    self._bump_rev()
                 return res
             finally:
                 with self.lock:
@@ -1053,6 +1104,7 @@ class Engine:
                 self.worker_health.pop(room, None)
                 if completed:
                     self.persist()
+                self._bump_rev()
                 continue
             state = self._read_room_state(room)
             request = self.manual_reconnects.get(room)
@@ -1101,17 +1153,55 @@ class Engine:
             if room not in self.workers and self.probe is None:
                 self.next_check = min(self.next_check, now + max(0, retry["until"] - clock))
 
+    def _run_auto_safety_probe(self):
+        try:
+            with self._safety_lock:
+                if self.stopping.is_set() or self.suspended:
+                    return
+                result = self.application.probe_safety(auto=True)
+                hold = result.get("hold") or self.application.safety_status()
+                room_blocks = self.application.room_safety_blocks()
+            with self.lock:
+                self.safety = hold
+                self.room_blocks = room_blocks
+                if not self.safety.get("blocked"):
+                    self._was_safety_blocked = False
+                    self.error = ""
+                    self.next_check = 0
+                    self._clear_safety_task_results()
+                    self.persist()
+                self._bump_rev()
+                self.wake()
+        except Exception:
+            logging.exception("Background safety auto-probe failed account=%s", self.account_id)
+        finally:
+            with self.lock:
+                self._safety_probe_running = False
+
     def _probe_due_safety_hold(self, now, grace):
-        if is_safety_probe_due(self.safety, paused=self.paused, now=now, grace=grace):
+        if self._safety_probe_running:
+            return False
+        if not is_safety_probe_due(self.safety, paused=self.paused, now=now, grace=grace):
+            return False
+        if self._started:
+            self._safety_probe_running = True
+            threading.Thread(
+                target=self._run_auto_safety_probe,
+                name="safety-probe",
+                daemon=True,
+            ).start()
+            return False
+        with self._safety_lock:
             result = self.application.probe_safety(auto=True)
-            self.safety = result.get("hold") or self.application.safety_status()
-            if not self.safety.get("blocked"):
-                self._was_safety_blocked = False
-                self.error = ""
-                self.next_check = 0
-                self._clear_safety_task_results()
-                self.persist()
-                return True
+        self.safety = result.get("hold") or self.application.safety_status()
+        if not self.safety.get("blocked"):
+            self._was_safety_blocked = False
+            self.error = ""
+            self.next_check = 0
+            self._clear_safety_task_results()
+            self.persist()
+            self._bump_rev()
+            return True
         return False
 
     def tick(self):
@@ -1394,7 +1484,9 @@ class Engine:
         self.error = message
         if "statuses" not in result:
             self._apply_probe_failure(result, now)
+            self._bump_rev()
             return
         observed, received = self._record_probe_statuses(result, now)
         for member in self.members:
             self._reconcile_live_member(member, received.get(str(member["room"])), observed)
+        self._bump_rev()

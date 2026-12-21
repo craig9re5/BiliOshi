@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import time
 
+from .context import CURRENT
+
 _WINDOW = ContextVar("task_window", default=None)
 
 # Leave enough socket budget inside a cooperative task window so tail-end
@@ -61,7 +63,13 @@ def request_timeout(timeout, *, minimum=0):
 
 def wait(seconds):
     check_window(seconds)
-    time.sleep(seconds)
+    context = CURRENT.get()
+    stop_event = getattr(context, "stop_event", None) if context is not None else None
+    if stop_event is not None:
+        if stop_event.wait(seconds):
+            raise TaskDeferred("任务已收到停止信号")
+    else:
+        time.sleep(seconds)
     check_window()
 
 

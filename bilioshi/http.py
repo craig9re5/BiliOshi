@@ -30,7 +30,8 @@ from .task_window import (
 from .operating_mode import current_profile
 
 NAV_URL = "https://api.bilibili.com/x/web-interface/nav"
-_POOL_IDLE_TTL = 70.0
+# Stay well below Bilibili edge idle-close (~60s) so 60s POST heartbeats do not hit stale sockets.
+_POOL_IDLE_TTL = 15.0
 _POOL_MAX_PER_HOST = 4
 _DEFAULT_SSL_CONTEXT = ssl.create_default_context()
 

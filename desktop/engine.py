@@ -338,6 +338,12 @@ class Engine:
                 logging.exception("Cannot record worker interruption")
         self.workers.clear()
         self.worker_health.clear()
+        if self.probe_path is not None:
+            try:
+                self.probe_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.probe_path = None
         self.probe = None
 
     def _record_interruption(self, room, reason, expected_pid=None):

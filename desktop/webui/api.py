@@ -174,6 +174,7 @@ class Api:
         self._state = threading.Condition(threading.RLock())
         self._closing = threading.Event()
         self._active = 0
+        self._rev = 0
         self._room_operations, self._controls = {}, {}
         self._inactive_daily_running = set()
         self._settle_timers = {}
@@ -959,6 +960,7 @@ class Api:
             states[key] = {"kind": kind, "pending": True,
                            "message": _PENDING_MESSAGES.get(kind, "正在处理，请稍候"), "started": time.time()}
             self._active += 1
+            self._rev += 1
         self._ui.push_now()
         result = {"ok": False, "error": "操作未成功，请重试或查看日志。"}
         try:
@@ -1001,6 +1003,7 @@ class Api:
                 if not mutating:
                     states.pop(key, None)
                 self._active -= 1
+                self._rev += 1
                 self._state.notify_all()
             self._ui.push_now()
         return result
@@ -1972,6 +1975,7 @@ class Api:
     def _set_ui_error(self, message):
         with self._state:
             self._ui_error = message
+            self._rev += 1
 
     def _io_finished(self):
         with self._state:

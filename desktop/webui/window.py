@@ -17,6 +17,7 @@ import threading
 import time
 from pathlib import Path
 
+from bilioshi.runtime import file_stat_signature
 from desktop.storage import read_json
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -69,6 +70,7 @@ class WebHost:
         self._ready = threading.Event()
         self._wake = threading.Event()
         self._tray_ready = threading.Event()
+        self._ui_launch = threading.Event()
         self._lifecycle_lock = threading.RLock()
         self._queue = queue.Queue()
         self._commands = queue.Queue()
@@ -99,28 +101,36 @@ class WebHost:
         self._last_tray_state = None
         self._last_safety_blocked = False
         self._last_zoomed = False
+        self._webview_suspended = False
         self._snapshot_requested = threading.Event()
         self._last_push_digest = None
         self._last_observed_digest = None
+        self._last_pump_rev = None
+        self._last_pump_at = 0.0
         self._last_pushed_at = 0.0
 
-    def run(self, show=True, login=False):
+    def _create_and_start_window(self):
         import webview
 
+        # The page draws its own title bar (brand, page title, window
+        # buttons). Frameless drops the second copy of the name; native
+        # hit-testing restores edge resizing and the drag region moves it.
+        window = webview.create_window(
+            "ビリ推し", url=INDEX.as_uri(), js_api=self._api,
+            width=1180, height=760, min_size=(900, 600), background_color=_initial_background_color(),
+            text_select=False, hidden=False, zoomable=True,
+            frameless=True, easy_drag=True, shadow=True,
+        )
+        self._window = window
+        self._window_hidden = False
+        window.events.closing += self._on_closing
+        window.events.closed += self._on_closed
+        window.events.loaded += self._on_loaded
+        webview.start(gui="edgechromium", debug=False, private_mode=False)
+
+    def run(self, show=True, login=False):
         try:
-            # The page draws its own title bar (brand, page title, window
-            # buttons). Frameless drops the second copy of the name; native
-            # hit-testing restores edge resizing and the drag region moves it.
-            self._window = webview.create_window(
-                "ビリ推し", url=INDEX.as_uri(), js_api=self._api,
-                width=1180, height=760, min_size=(900, 600), background_color=_initial_background_color(),
-                text_select=False, hidden=not (show or login), zoomable=True,
-                frameless=True, easy_drag=True, shadow=True,
-            )
             self._window_hidden = not (show or login)
-            self._window.events.closing += self._on_closing
-            self._window.events.closed += self._on_closed
-            self._window.events.loaded += self._on_loaded
             self._start_tray()
             self._bind_notify()
             if self._engine is not None:
@@ -133,7 +143,16 @@ class WebHost:
             self._pump_thread.start()
             if login:
                 self.emit("open_login", {})
-            webview.start(gui="edgechromium", debug=False, private_mode=False)
+            if show or login:
+                self._create_and_start_window()
+            else:
+                # Tray-first lazy UI: stay pure Python (~25 MB) with no .NET CLR
+                # or WebView2 processes until the user actually opens the window.
+                while not self._closing.is_set() and not self._stop.is_set():
+                    if self._ui_launch.wait(timeout=1.0):
+                        break
+                if not self._closing.is_set() and not self._stop.is_set():
+                    self._create_and_start_window()
         finally:
             self.quit(explicit=False)
             self._closed.wait()
@@ -151,18 +170,22 @@ class WebHost:
             for eng in list(self._bound_engines):
                 if eng not in current_engines.values():
                     eng.notify_callback = None
+                    if getattr(eng, "change_callback", None) == self.push_now:
+                        eng.change_callback = None
                     self._bound_engines.discard(eng)
             for aid, eng in current_engines.items():
                 if eng not in self._bound_engines:
                     eng.notify_callback = (
                         lambda name, title, _aid=aid: self._commands.put(("notify_account", _aid, name, title))
                     )
+                    eng.change_callback = self.push_now
                     self._bound_engines.add(eng)
             return
         engine = self._engine
         if engine is None:
             return
         engine.notify_callback = lambda name, title: self._commands.put(("notify", name, title))
+        engine.change_callback = self.push_now
 
     def _sync_engine(self):
         """Follow the host's active Engine and keep all running Engines bound."""
@@ -219,10 +242,65 @@ class WebHost:
         self.quit()
         return True
 
+    def _suspend_webview(self):
+        """Ask hidden Edge WebView2 to suspend JS timers and trim renderer memory."""
+        if sys.platform != "win32" or self._window is None:
+            return
+        try:
+            native = getattr(self._window, "native", None)
+            browser = getattr(native, "browser", None)
+            wv = getattr(browser, "webview", None)
+            if native is None or wv is None or not hasattr(native, "Invoke"):
+                return
+            from System import Func, Object
+
+            def _do_suspend():
+                try:
+                    core = getattr(wv, "CoreWebView2", None)
+                    if core is not None and hasattr(core, "TrySuspendAsync") and not getattr(core, "IsSuspended", False):
+                        core.TrySuspendAsync()
+                        self._webview_suspended = True
+                except Exception:
+                    pass
+                return None
+
+            native.Invoke(Func[Object](_do_suspend))
+        except Exception:
+            pass
+
+    def _resume_webview(self):
+        if sys.platform != "win32" or self._window is None or not self._webview_suspended:
+            return
+        try:
+            native = getattr(self._window, "native", None)
+            browser = getattr(native, "browser", None)
+            wv = getattr(browser, "webview", None)
+            if native is None or wv is None or not hasattr(native, "Invoke"):
+                self._webview_suspended = False
+                return
+            from System import Func, Object
+
+            def _do_resume():
+                try:
+                    core = getattr(wv, "CoreWebView2", None)
+                    if core is not None and hasattr(core, "Resume"):
+                        core.Resume()
+                except Exception:
+                    pass
+                return None
+
+            native.Invoke(Func[Object](_do_resume))
+        except Exception:
+            pass
+        finally:
+            self._webview_suspended = False
+
     def hide(self):
         try:
-            self._window.hide()
+            if self._window is not None:
+                self._window.hide()
             self._window_hidden = True
+            self._suspend_webview()
             self._updater.wake()
             self._notify_tray_hint()
             return True
@@ -249,6 +327,15 @@ class WebHost:
 
     def show(self):
         try:
+            if self._window is None:
+                if self._closing.is_set() or self._stop.is_set():
+                    return False
+                self._window_hidden = False
+                self._last_push_digest = None
+                self._ui_launch.set()
+                self.push_now()
+                return True
+            self._resume_webview()
             self._window.show()
             self._window.restore()
             self._window_hidden = False
@@ -361,8 +448,19 @@ class WebHost:
         previous = {"proc": user32.SetWindowLongPtrW(hwnd, -4, 0)}
 
         WM_SIZE = 0x0005
+        WM_NCDESTROY = 0x0082
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        self._last_zoomed = bool(user32.IsZoomed(hwnd))
+        rect = wintypes.RECT()
+        rect_ref = ctypes.byref(rect)
 
         def handle(h, msg, wparam, lparam):
+            if msg == WM_NCDESTROY:
+                prev_proc = previous["proc"]
+                user32.SetWindowLongPtrW(h, -4, prev_proc)
+                self._resize_proc = None
+                return user32.CallWindowProcW(prev_proc, h, msg, wparam, lparam)
             if msg == WM_SIZE:
                 # Also covers resizing the window by any other means (double
                 # click, snap, keyboard), so the title-bar icon stays correct.
@@ -373,26 +471,24 @@ class WebHost:
                         self.emit("window_state", {"maximized": zoomed})
                 except Exception:
                     pass
-            if msg == WM_NCHITTEST and not self._zoomed():
-                point = wintypes.POINT(ctypes.c_short(lparam & 0xFFFF).value,
-                                       ctypes.c_short((lparam >> 16) & 0xFFFF).value)
-                user32.ScreenToClient(h, ctypes.byref(point))
-                rect = wintypes.RECT()
-                user32.GetClientRect(h, ctypes.byref(rect))
-                left = point.x < BORDER
-                right = point.x >= rect.right - BORDER
-                top = point.y < BORDER
-                bottom = point.y >= rect.bottom - BORDER
-                if (top and left) or (top and right) or (bottom and left) or (bottom and right):
-                    return borders[(bottom, left)]
-                if left:
-                    return 10
-                if right:
-                    return 11
-                if top:
-                    return 12
-                if bottom:
-                    return 15
+            elif msg == WM_NCHITTEST and not self._last_zoomed:
+                x = ctypes.c_short(lparam & 0xFFFF).value
+                y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+                if user32.GetWindowRect(h, rect_ref):
+                    left = x < rect.left + BORDER
+                    right = x >= rect.right - BORDER
+                    top = y < rect.top + BORDER
+                    bottom = y >= rect.bottom - BORDER
+                    if (top and left) or (top and right) or (bottom and left) or (bottom and right):
+                        return borders[(bottom, left)]
+                    if left:
+                        return 10
+                    if right:
+                        return 11
+                    if top:
+                        return 12
+                    if bottom:
+                        return 15
             return user32.CallWindowProcW(previous["proc"], h, msg, wparam, lparam)
 
         callback = wndproc(handle)
@@ -409,6 +505,7 @@ class WebHost:
                 return True
             self._closing.set()
             self._api._begin_shutdown()
+            self._ui_launch.set()
             self._wake.set()
             self._shutdown_thread = threading.Thread(target=self._shutdown, name="web-exit", daemon=True)
             self._shutdown_thread.start()
@@ -505,10 +602,54 @@ class WebHost:
         self._ready.clear()
         return False
 
+    def _snapshot_revision(self, hidden):
+        """Lightweight version token to skip full snapshot assembly when idle."""
+        api_rev = getattr(self._api, "_rev", 0)
+        if self._host is not None:
+            engines = list(self._host.engines.items())
+            engines_rev = tuple(
+                (
+                    aid,
+                    getattr(eng, "_rev", 0),
+                    bool(getattr(eng, "suspended", False)),
+                    bool(getattr(eng, "paused", False)),
+                    getattr(eng, "probe", None) is not None,
+                    bool(getattr(eng, "daily_running", False)),
+                )
+                for aid, eng in engines
+            )
+            host_rev = (
+                self._host.active_id,
+                self._host.view_id,
+                self._host.global_paused,
+                getattr(self._host, "_rev", 0),
+                engines_rev,
+            )
+            active_engines = [eng for _, eng in engines if eng is not None and not eng.suspended]
+        else:
+            eng = self._engine
+            host_rev = (
+                getattr(eng, "_rev", 0),
+                bool(getattr(eng, "suspended", False)),
+                bool(getattr(eng, "paused", False)),
+                getattr(eng, "probe", None) is not None,
+                bool(getattr(eng, "daily_running", False)),
+            ) if eng is not None else None
+            active_engines = [eng] if eng is not None and not eng.suspended else []
+        worker_sigs = []
+        for eng in active_engines:
+            for room in list(getattr(eng, "workers", ())):
+                worker_sigs.append(
+                    (eng.account_id, room, file_stat_signature(eng.root / "state" / f"{room}.json"))
+                )
+        upd_rev = getattr(self._updater, "_status", "") if self._updater is not None else ""
+        ms_rev = getattr(self._mobile_sync, "_last_attempt_at", 0.0) if self._mobile_sync is not None else 0.0
+        return (hidden, host_rev, api_rev, upd_rev, ms_rev, tuple(worker_sigs))
+
     def _pump(self):
         next_snapshot = 0.0
         while not self._stop.is_set():
-            hidden = self._window_hidden
+            hidden = self._window_hidden or self._window is None
             try:
                 self._sync_engine()
                 self._read_commands()
@@ -523,12 +664,21 @@ class WebHost:
                     if forced:
                         self._snapshot_requested.clear()
                     if forced or now >= next_snapshot:
-                        snapshot = self._api.snapshot()
-                        self._push_snapshot(snapshot, force=forced, now=now)
+                        rev = self._snapshot_revision(hidden)
+                        if (
+                            forced
+                            or rev != self._last_pump_rev
+                            or now - self._last_pump_at >= SNAPSHOT_KEEPALIVE_SECONDS
+                        ):
+                            snapshot = self._api.snapshot()
+                            self._push_snapshot(snapshot, force=forced, now=now)
+                            self._last_pump_rev = rev
+                            self._last_pump_at = now
                         next_snapshot = now + (HIDDEN_PUSH_INTERVAL if hidden else PUSH_INTERVAL)
             except Exception:
                 logging.exception("Web push failed")
                 self._last_push_digest = None
+                self._last_pump_rev = None
                 self._ready.clear()
                 self._api._set_ui_error("界面刷新失败，正在自动重试；可重试界面或查看日志。")
             self._wake.wait(timeout=1.0 if hidden else 0.25)

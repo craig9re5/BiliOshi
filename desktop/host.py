@@ -80,6 +80,7 @@ class AccountHost:
         self.publish_error = ""
         self._mirror_sig = None
         self._file_cache = {}
+        self._rev = 0
         self._started = False
 
     def _read_cached_json(self, path, default):
@@ -498,6 +499,7 @@ class AccountHost:
             self.store.get(account_id)
         self.store.set_view(account_id)
         self.view_id = account_id
+        self._rev += 1
         return self.view_id
 
     def switch_to(self, account_id, *, exclusive=False):
@@ -543,6 +545,7 @@ class AccountHost:
                 self.store.set_active_view(account_id)
                 self.active_id = account_id
                 self.view_id = account_id
+                self._rev += 1
                 if not already_up:
                     target.check_now()
                 return account_id
@@ -587,6 +590,7 @@ class AccountHost:
                 raise
             self.active_id = account_id
             self.view_id = account_id
+            self._rev += 1
             target.check_now()
             return account_id
 
@@ -637,6 +641,7 @@ class AccountHost:
                     self.view_id = account_id
                 if not already_up:
                     target.check_now()
+                self._rev += 1
                 return account_id
 
             self.store.set_watch_enabled(account_id, False)
@@ -650,6 +655,7 @@ class AccountHost:
                 next_active = remaining[0] if remaining else None
                 self.active_id = next_active
                 self.store.set_active(next_active)
+            self._rev += 1
             return self.active_id
 
     def set_account_paused(self, account_id, paused):
@@ -684,6 +690,7 @@ class AccountHost:
                         eng.suspend("global_paused")
             self.global_paused = paused
             self.store.set_global_paused(paused)
+            self._rev += 1
             if not paused:
                 resume = list(self._resume_ids)
                 self._resume_ids = []

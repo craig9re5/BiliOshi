@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ version = "2026.10.18.3"
 description = "BiliOshi desktop and CLI for configurable Bilibili live rooms"
 readme = "README.md"
 requires-python = ">=3.9"
-license = {text = "MIT"}
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
 authors = [{name = "BiliOshi contributors"}]
 dependencies = []
 

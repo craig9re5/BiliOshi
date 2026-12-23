@@ -450,7 +450,7 @@ def create_divider(parent, px=None):
 
 
 def center_window(window, parent=None, width=None, height=None, px=None):
-    """使窗口居中于父窗口或屏幕，避免靠边生硬"""
+    """使窗口居中于父窗口或所在显示器工作区，避免靠边或跨屏跑回主屏"""
     window.update_idletasks()
     p = px or (lambda v: v)
     w = width or window.winfo_width() or p(400)
@@ -462,11 +462,24 @@ def center_window(window, parent=None, width=None, height=None, px=None):
         parent_h = parent.winfo_height()
         x = parent_x + (parent_w - w) // 2
         y = parent_y + (parent_h - h) // 2
+        anchor_x, anchor_y = parent_x + parent_w // 2, parent_y + parent_h // 2
     else:
         screen_w = window.winfo_screenwidth()
         screen_h = window.winfo_screenheight()
         x = (screen_w - w) // 2
         y = (screen_h - h) // 2
+        anchor_x, anchor_y = None, None
+    try:
+        from desktop.windows import clamp_rect_to_work_area, monitor_work_area_for_point
+
+        mon = monitor_work_area_for_point(anchor_x, anchor_y)
+        if mon is not None:
+            work_rect, _mon_rect, _dpi = mon
+            left, top, right, bottom = clamp_rect_to_work_area((x, y, x + w, y + h), work_rect)
+            window.geometry(f"{right - left}x{bottom - top}+{left}+{top}")
+            return
+    except Exception:
+        pass
     window.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
 
 

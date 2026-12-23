@@ -184,9 +184,9 @@ class TrayUI:
         self.safety_notices = {}
         self.ui_error = ""
         if os.name == "nt":
-            import ctypes
+            from desktop.windows import enable_per_monitor_dpi
 
-            ctypes.windll.user32.SetProcessDPIAware()
+            enable_per_monitor_dpi()
         self.root = tk.Tk()
         self.root.report_callback_exception = self._callback_error
         self.engine.dispatcher = Dispatcher(self.root)
@@ -201,10 +201,10 @@ class TrayUI:
         self.px = lambda value: max(1, round(value * self.scale))
         p = self.px
         self.root.title("ビリ推し")
-        w, h = (min(p(1180), self.root.winfo_screenwidth() - p(40)),
-                min(p(760), self.root.winfo_screenheight() - p(80)))
+        w, h = (min(p(1180), max(p(320), self.root.winfo_screenwidth() - p(40))),
+                min(p(760), max(p(240), self.root.winfo_screenheight() - p(80))))
         self.root.geometry(f"{w}x{h}")
-        self.root.minsize(min(p(980), w), min(p(620), h))
+        self.root.minsize(min(p(800), w), min(p(540), h))
         self.root.protocol("WM_DELETE_WINDOW", self.root.withdraw)
         self.root.configure(bg=BG_WINDOW)
         self.closed = False

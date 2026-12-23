@@ -101,6 +101,9 @@ class WebHost:
         self._last_tray_state = None
         self._last_safety_blocked = False
         self._last_zoomed = False
+        self._min_logical_size = (680, 480)
+        self._current_dpi = 96
+        self._in_bounds_sync = False
         self._webview_suspended = False
         self._snapshot_requested = threading.Event()
         self._last_push_digest = None
@@ -111,13 +114,29 @@ class WebHost:
 
     def _create_and_start_window(self):
         import webview
+        from desktop.windows import compute_window_geometry, enable_per_monitor_dpi, monitor_work_area_for_point
+
+        enable_per_monitor_dpi()
+        preferred = (1180, 760)
+        min_logical = (680, 480)
+        width, height = preferred
+        min_size = min_logical
+        mon = monitor_work_area_for_point()
+        if mon is not None:
+            work_rect, _mon_rect, dpi = mon
+            self._current_dpi = dpi
+            width, height, min_w, min_h = compute_window_geometry(
+                work_rect, preferred_size=preferred, min_size=min_logical, dpi=dpi, margin=32
+            )
+            min_size = (min_w, min_h)
+        self._min_logical_size = min_logical
 
         # The page draws its own title bar (brand, page title, window
         # buttons). Frameless drops the second copy of the name; native
         # hit-testing restores edge resizing and the drag region moves it.
         window = webview.create_window(
             "ビリ推し", url=INDEX.as_uri(), js_api=self._api,
-            width=1180, height=760, min_size=(900, 600), background_color=_initial_background_color(),
+            width=width, height=height, min_size=min_size, background_color=_initial_background_color(),
             text_select=False, hidden=False, zoomable=True,
             frameless=True, easy_drag=True, shadow=True,
         )
@@ -339,6 +358,7 @@ class WebHost:
             self._window.show()
             self._window.restore()
             self._window_hidden = False
+            self._ensure_on_screen()
             self._last_push_digest = None
             self.push_now()
             return True
@@ -355,14 +375,29 @@ class WebHost:
             logging.exception("Minimizing window failed")
             return False
 
+    def _hwnd(self):
+        native = getattr(self._window, "native", None)
+        handle = getattr(native, "Handle", None)
+        if handle is None:
+            return 0
+        try:
+            value = handle.ToInt64() if hasattr(handle, "ToInt64") else handle.ToInt32()
+            return value if isinstance(value, int) else 0
+        except (AttributeError, TypeError, ValueError):
+            return 0
+
     def _is_foreground_active(self):
         if self._window_hidden or self._window is None or sys.platform != "win32":
             return False
         try:
             import ctypes
+            from ctypes import wintypes
 
             user32 = ctypes.windll.user32
-            hwnd = self._window.native.Handle.ToInt32()
+            user32.IsIconic.argtypes = [wintypes.HWND]
+            user32.IsIconic.restype = wintypes.BOOL
+            user32.GetForegroundWindow.restype = wintypes.HWND
+            hwnd = self._hwnd()
             if user32.IsIconic(hwnd):
                 return False
             if user32.GetForegroundWindow() == hwnd:
@@ -394,10 +429,13 @@ class WebHost:
     def _zoomed(self):
         """Read the real maximize state; pywebview's attribute is never updated."""
         import ctypes
+        from ctypes import wintypes
 
         try:
-            hwnd = self._window.native.Handle.ToInt32()
-            return bool(ctypes.windll.user32.IsZoomed(hwnd))
+            user32 = ctypes.windll.user32
+            user32.IsZoomed.argtypes = [wintypes.HWND]
+            user32.IsZoomed.restype = wintypes.BOOL
+            return bool(user32.IsZoomed(self._hwnd()))
         except Exception:
             return bool(getattr(self._window, "maximized", False))
 
@@ -415,29 +453,131 @@ class WebHost:
             logging.exception("Maximizing window failed")
             return False
 
-    def _install_resize_edges(self):
-        """Give a frameless window resize borders again.
+    def _scaled_min_physical(self, dpi, work_rect):
+        scale = max(0.5, float(dpi or 96) / 96.0)
+        work_w = max(1, int(work_rect[2] - work_rect[0]))
+        work_h = max(1, int(work_rect[3] - work_rect[1]))
+        min_w = min(work_w, max(320, round(self._min_logical_size[0] * scale)))
+        min_h = min(work_h, max(240, round(self._min_logical_size[1] * scale)))
+        return min_w, min_h
 
-        Removing the caption also removes the resizing frame, so the native
-        hit test is backed by a small window procedure. Dragging stays with
-        pywebview's drag region; only edge pixels are claimed here.
-        """
+    def _update_native_min_size(self, min_w, min_h):
+        try:
+            native = getattr(self._window, "native", None)
+            if native is None:
+                return
+            from System.Drawing import Size
+
+            if getattr(native, "InvokeRequired", False):
+                from System import Func, Object
+
+                native.Invoke(Func[Object](lambda: (setattr(native, "MinimumSize", Size(min_w, min_h)), None)[1]))
+            else:
+                native.MinimumSize = Size(min_w, min_h)
+        except Exception:
+            pass
+
+    def _ensure_on_screen(self, hwnd=None, *, suggested_rect=None, dpi_override=None):
+        """Keep the window inside the target monitor's work area after DPI or display changes."""
+        if sys.platform != "win32" or self._window is None or self._in_bounds_sync:
+            return
         import ctypes
         from ctypes import wintypes
+        from desktop.windows import clamp_rect_to_work_area, monitor_work_area_for_hwnd, monitor_work_area_for_point
+
+        self._in_bounds_sync = True
+        try:
+            user32 = ctypes.windll.user32
+            user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            user32.GetWindowRect.restype = wintypes.BOOL
+            user32.IsZoomed.argtypes = [wintypes.HWND]
+            user32.IsZoomed.restype = wintypes.BOOL
+            user32.IsIconic.argtypes = [wintypes.HWND]
+            user32.IsIconic.restype = wintypes.BOOL
+            user32.SetWindowPos.argtypes = [
+                wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                ctypes.c_int, ctypes.c_int, wintypes.UINT,
+            ]
+            user32.SetWindowPos.restype = wintypes.BOOL
+            target_hwnd = int(hwnd) if hwnd else self._hwnd()
+            if not target_hwnd or user32.IsIconic(target_hwnd):
+                return
+            if suggested_rect is not None:
+                cx = (suggested_rect[0] + suggested_rect[2]) // 2
+                cy = (suggested_rect[1] + suggested_rect[3]) // 2
+                mon = monitor_work_area_for_point(cx, cy) or monitor_work_area_for_hwnd(target_hwnd)
+            else:
+                mon = monitor_work_area_for_hwnd(target_hwnd) or monitor_work_area_for_point()
+            if mon is None:
+                return
+            work_rect, _mon_rect, mon_dpi = mon
+            dpi = int(dpi_override or mon_dpi or 96)
+            self._current_dpi = dpi
+            min_w, min_h = self._scaled_min_physical(dpi, work_rect)
+            self._update_native_min_size(min_w, min_h)
+            if user32.IsZoomed(target_hwnd):
+                if suggested_rect is None:
+                    w_l, w_t, w_r, w_b = work_rect
+                    user32.SetWindowPos(
+                        target_hwnd, None, w_l, w_t, w_r - w_l, w_b - w_t,
+                        0x0004 | 0x0010,  # SWP_NOZORDER | SWP_NOACTIVATE
+                    )
+                return
+            if suggested_rect is not None:
+                raw_rect = suggested_rect
+            else:
+                rect = wintypes.RECT()
+                if not user32.GetWindowRect(target_hwnd, ctypes.byref(rect)):
+                    return
+                raw_rect = (rect.left, rect.top, rect.right, rect.bottom)
+            clamped = clamp_rect_to_work_area(raw_rect, work_rect)
+            if suggested_rect is not None or clamped != raw_rect:
+                user32.SetWindowPos(
+                    target_hwnd, None,
+                    clamped[0], clamped[1], clamped[2] - clamped[0], clamped[3] - clamped[1],
+                    0x0004 | 0x0010,  # SWP_NOZORDER | SWP_NOACTIVATE
+                )
+        except Exception:
+            logging.exception("Failed to clamp window to monitor work area")
+        finally:
+            self._in_bounds_sync = False
+
+    def _install_resize_edges(self):
+        """Give a frameless window resize borders, DPI-aware bounds, and display-change recovery."""
+        import ctypes
+        from ctypes import wintypes
+        from desktop.windows import monitor_work_area_for_hwnd, scaled_border_px
 
         try:
-            hwnd = self._window.native.Handle.ToInt32()
+            hwnd = self._hwnd()
         except Exception:
             logging.exception("Cannot attach resize edges")
             return
         user32 = ctypes.windll.user32
         user32.IsZoomed.restype = ctypes.c_bool
         user32.IsZoomed.argtypes = [wintypes.HWND]
-        WM_NCHITTEST, BORDER = 0x0084, 6
+        user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+        user32.GetDpiForWindow.restype = wintypes.UINT
+        WM_NCHITTEST = 0x0084
+        WM_GETMINMAXINFO = 0x0024
+        WM_DISPLAYCHANGE = 0x007E
+        WM_DPICHANGED = 0x02E0
+        WM_SIZE = 0x0005
+        WM_NCDESTROY = 0x0082
         borders = {
             (True, True): 13, (False, True): 14,
             (True, False): 16, (False, False): 17,
         }
+
+        class MINMAXINFO(ctypes.Structure):
+            _fields_ = [
+                ("ptReserved", wintypes.POINT),
+                ("ptMaxSize", wintypes.POINT),
+                ("ptMaxPosition", wintypes.POINT),
+                ("ptMinTrackSize", wintypes.POINT),
+                ("ptMaxTrackSize", wintypes.POINT),
+            ]
+
         wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT,
                                      wintypes.WPARAM, wintypes.LPARAM)
         user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
@@ -447,11 +587,15 @@ class WebHost:
                                            wintypes.WPARAM, wintypes.LPARAM]
         previous = {"proc": user32.SetWindowLongPtrW(hwnd, -4, 0)}
 
-        WM_SIZE = 0x0005
-        WM_NCDESTROY = 0x0082
         user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
         user32.GetWindowRect.restype = wintypes.BOOL
         self._last_zoomed = bool(user32.IsZoomed(hwnd))
+        try:
+            init_dpi = int(user32.GetDpiForWindow(hwnd))
+            if init_dpi:
+                self._current_dpi = init_dpi
+        except (AttributeError, OSError):
+            pass
         rect = wintypes.RECT()
         rect_ref = ctypes.byref(rect)
 
@@ -461,7 +605,43 @@ class WebHost:
                 user32.SetWindowLongPtrW(h, -4, prev_proc)
                 self._resize_proc = None
                 return user32.CallWindowProcW(prev_proc, h, msg, wparam, lparam)
-            if msg == WM_SIZE:
+            if msg == WM_GETMINMAXINFO and lparam:
+                try:
+                    mon = monitor_work_area_for_hwnd(h)
+                    if mon is not None:
+                        work_rect, mon_rect, dpi = mon
+                        mmi = ctypes.cast(lparam, ctypes.POINTER(MINMAXINFO)).contents
+                        # Keep frameless maximized bounds aligned with the monitor work area
+                        # so the taskbar is never covered after display or resolution changes.
+                        w_l, w_t, w_r, w_b = work_rect
+                        m_l, m_t, _m_r, _m_b = mon_rect
+                        mmi.ptMaxPosition.x = w_l - m_l
+                        mmi.ptMaxPosition.y = w_t - m_t
+                        mmi.ptMaxSize.x = w_r - w_l
+                        mmi.ptMaxSize.y = w_b - w_t
+                        min_w, min_h = self._scaled_min_physical(dpi, work_rect)
+                        mmi.ptMinTrackSize.x = min_w
+                        mmi.ptMinTrackSize.y = min_h
+                        return 0
+                except Exception:
+                    pass
+            elif msg == WM_DPICHANGED and lparam:
+                try:
+                    new_dpi = int(wparam & 0xFFFF) or 96
+                    suggested = ctypes.cast(lparam, ctypes.POINTER(wintypes.RECT)).contents
+                    suggested_tuple = (suggested.left, suggested.top, suggested.right, suggested.bottom)
+                    self._ensure_on_screen(h, suggested_rect=suggested_tuple, dpi_override=new_dpi)
+                    self.emit("window_state", {"maximized": bool(user32.IsZoomed(h)), "dpi": new_dpi})
+                    return 0
+                except Exception:
+                    logging.exception("WM_DPICHANGED handling failed")
+            elif msg == WM_DISPLAYCHANGE:
+                try:
+                    self._ensure_on_screen(h)
+                    self.emit("window_state", {"maximized": bool(user32.IsZoomed(h))})
+                except Exception:
+                    pass
+            elif msg == WM_SIZE:
                 # Also covers resizing the window by any other means (double
                 # click, snap, keyboard), so the title-bar icon stays correct.
                 try:
@@ -475,10 +655,11 @@ class WebHost:
                 x = ctypes.c_short(lparam & 0xFFFF).value
                 y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
                 if user32.GetWindowRect(h, rect_ref):
-                    left = x < rect.left + BORDER
-                    right = x >= rect.right - BORDER
-                    top = y < rect.top + BORDER
-                    bottom = y >= rect.bottom - BORDER
+                    border = scaled_border_px(self._current_dpi, base=6)
+                    left = x < rect.left + border
+                    right = x >= rect.right - border
+                    top = y < rect.top + border
+                    bottom = y >= rect.bottom - border
                     if (top and left) or (top and right) or (bottom and left) or (bottom and right):
                         return borders[(bottom, left)]
                     if left:
@@ -494,6 +675,7 @@ class WebHost:
         callback = wndproc(handle)
         self._resize_proc = callback  # keep the callback alive while the window exists
         user32.SetWindowLongPtrW(hwnd, -4, ctypes.cast(callback, ctypes.c_void_p).value)
+        self._ensure_on_screen(hwnd)
 
     def quit(self, *, explicit=True):
         with self._lifecycle_lock:

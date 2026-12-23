@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"b9992f9a1d8ac098467909f76e80c4917ca9819b0bc0cb5bfb6a4653c4af0f76","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"406b48ffb74167d67e4ee306b132b1ed3af7559e708f6763a422d9fd1146904b"} */
+/* BiliOshi JSX {"code_sha256":"4a48ae048c6af411a7a83ae91b5ae1a1366f132158006bc7e0d2554eb12a800c","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"e37b6e1c03a1ea212b7fcd888a59ae14a673e04b0f1d28fbdf13e0b54d82de5b"} */
 (function () {
 "use strict";
 /* Dialogs keep focus inside the active view and restore it on close. */
@@ -470,6 +470,7 @@ const RoomMenu = ({
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", key);
     window.addEventListener("blur", dismiss);
+    window.addEventListener("resize", dismiss);
     scroller?.addEventListener("scroll", dismiss, {
       passive: true
     });
@@ -479,6 +480,7 @@ const RoomMenu = ({
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", key);
       window.removeEventListener("blur", dismiss);
+      window.removeEventListener("resize", dismiss);
       scroller?.removeEventListener("scroll", dismiss);
     };
   }, []);

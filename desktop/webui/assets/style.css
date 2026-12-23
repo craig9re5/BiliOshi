@@ -444,6 +444,7 @@ button:disabled { cursor: default; }
 .app {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   min-height: 0;
   overflow: hidden;
 }
@@ -1348,11 +1349,14 @@ button:disabled { cursor: default; }
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
   padding: 8px 24px;
   border-top: 1px solid var(--line);
   background: var(--paper);
   font-size: 12px;
   color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .statusbar .sep { color: var(--line-strong); }
@@ -1769,10 +1773,11 @@ button:disabled { cursor: default; }
 @media (max-width: 940px) {
   .workspace { flex-direction: column; overflow-y: auto; }
   .list { flex: 0 0 auto; max-height: none; }
-  .rooms { max-height: 340px; }
+  .rooms { max-height: min(340px, 44dvh); }
   .detail { width: auto; flex: 0 0 auto; min-height: 0; }
   .detail-scroll { overflow: visible; }
   .detail-foot { flex-wrap: wrap; }
+  .statusbar { padding: 8px 18px; }
 }
 
 
@@ -2988,6 +2993,12 @@ dialog.safety-dialog { width: min(540px, calc(100vw - 32px)); max-width: none; }
   .growth-cols,
   .growth-row { grid-template-columns: minmax(0, 1fr) 120px 64px 64px; gap: 10px; }
 }
+@media (max-width: 860px) {
+  .setting { flex-wrap: wrap; gap: 10px; }
+  .setting-text { flex: 1 1 260px; min-width: 0; }
+  .theme-options { justify-content: flex-start; max-width: 100%; }
+  .mobile-sync-token-row { justify-content: flex-start; }
+}
 @media (max-width: 820px) {
   .growth-cols,
   .growth-row { grid-template-columns: minmax(0, 1fr) 66px 66px; }
@@ -3001,6 +3012,10 @@ dialog.safety-dialog { width: min(540px, calc(100vw - 32px)); max-width: none; }
   .nav-item { justify-content: center; padding: 8px; }
   .sidebar-account-text { display: none; }
   .sidebar-account { justify-content: center; padding: 10px 0 6px; }
+  .chrome { padding: 0 4px 0 10px; gap: 6px; }
+  .chrome-actions .btn { padding: 0 8px; }
+  .win-buttons { margin-left: 2px; gap: 0; }
+  .win-btn { width: 34px; }
   .workspace { padding: 10px 12px 14px; }
   .statusbar { white-space: nowrap; overflow: hidden; padding: 8px 12px; }
   .statusbar .sep,
@@ -3026,6 +3041,17 @@ dialog.safety-dialog { width: min(540px, calc(100vw - 32px)); max-width: none; }
   .daily-hero { flex-direction: column; align-items: stretch; }
   .daily-hero-right { border-left: 0; border-top: 1px solid var(--line); padding-left: 0; padding-top: 14px; align-items: flex-start; text-align: left; }
   .daily-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 680px) {
+  .chrome-brand,
+  .chrome-divider { display: none; }
+  .chrome-title { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-height: 620px) {
+  .modal { padding: 16px 18px; }
+  .qr-wrap { width: 176px; height: 176px; margin-top: 12px; padding: 8px; }
+  .medal-list { max-height: 42dvh; }
+  .candidate-list { max-height: 36dvh; }
 }
 
 /* ---------- daily exp check-in ---------- */

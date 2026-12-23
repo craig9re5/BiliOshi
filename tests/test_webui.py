@@ -569,6 +569,22 @@ class WebUiTests(unittest.TestCase):
         self.assertFalse(web_host._window_hidden)
         self.assertTrue(web_host._snapshot_requested.is_set())
 
+    def test_window_geometry_clamps_for_low_res_and_negative_monitors(self):
+        from desktop.windows import clamp_rect_to_work_area, compute_window_geometry, scaled_border_px
+
+        # 1280x720 physical @ 150% DPI -> ~853x480 logical work area
+        w, h, min_w, min_h = compute_window_geometry((0, 0, 1280, 680), dpi=144, margin=24)
+        self.assertLessEqual(w, int(1280 / 1.5) - 24)
+        self.assertLessEqual(h, int(680 / 1.5) - 24)
+        self.assertLessEqual(min_w, w)
+        self.assertLessEqual(min_h, h)
+
+        # Secondary monitor placed to the left (negative coordinates) must keep window on that monitor.
+        clamped = clamp_rect_to_work_area((-2600, -100, -600, 1500), (-1920, 0, 0, 1040))
+        self.assertEqual(clamped, (-1920, 0, 0, 1040))
+        self.assertEqual(scaled_border_px(96), 6)
+        self.assertGreater(scaled_border_px(192), 6)
+
 
 if __name__ == "__main__":
     unittest.main()

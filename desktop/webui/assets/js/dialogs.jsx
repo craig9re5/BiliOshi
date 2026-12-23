@@ -322,6 +322,7 @@ const RoomMenu = ({ menu, room, onClose, onOpen, onAction, onRemove }) => {
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", key);
     window.addEventListener("blur", dismiss);
+    window.addEventListener("resize", dismiss);
     scroller?.addEventListener("scroll", dismiss, { passive: true });
     return () => {
       window.clearTimeout(focusTimer);
@@ -329,6 +330,7 @@ const RoomMenu = ({ menu, room, onClose, onOpen, onAction, onRemove }) => {
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", key);
       window.removeEventListener("blur", dismiss);
+      window.removeEventListener("resize", dismiss);
       scroller?.removeEventListener("scroll", dismiss);
     };
   }, []);

@@ -4,6 +4,163 @@ import os
 from ctypes import wintypes
 
 
+def enable_per_monitor_dpi() -> bool:
+    """Best-effort opt-in to Per-Monitor DPI Awareness v2 before creating windows."""
+    if os.name != "nt":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        user32.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
+        user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
+        if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return True
+    except (AttributeError, OSError):
+        pass
+    try:
+        shcore = ctypes.windll.shcore
+        # PROCESS_PER_MONITOR_DPI_AWARE = 2; S_OK = 0, E_ACCESSDENIED = 0x80070005 (already set)
+        if shcore.SetProcessDpiAwareness(2) == 0:
+            return True
+    except (AttributeError, OSError):
+        pass
+    try:
+        return bool(ctypes.windll.user32.SetProcessDPIAware())
+    except (AttributeError, OSError):
+        return False
+
+
+def scaled_border_px(dpi: int, base: int = 6) -> int:
+    """Scale a frameless resize border thickness with the window DPI."""
+    safe_dpi = max(96, int(dpi or 96))
+    return max(int(base), round(base * safe_dpi / 96.0))
+
+
+def compute_window_geometry(
+    work_rect,
+    *,
+    preferred_size=(1180, 760),
+    min_size=(680, 480),
+    dpi: int = 96,
+    margin: int = 24,
+):
+    """Fit preferred and minimum logical window sizes into a monitor work area.
+
+    work_rect is a (left, top, right, bottom) tuple in physical pixels.
+    Returns (width, height, min_width, min_height) in logical pixels.
+    """
+    scale = max(0.5, float(dpi or 96) / 96.0)
+    left, top, right, bottom = work_rect
+    work_w_log = max(320, int((right - left) / scale))
+    work_h_log = max(240, int((bottom - top) / scale))
+    avail_w = max(320, work_w_log - margin)
+    avail_h = max(240, work_h_log - margin)
+    min_w = min(int(min_size[0]), avail_w)
+    min_h = min(int(min_size[1]), avail_h)
+    width = max(min_w, min(int(preferred_size[0]), avail_w))
+    height = max(min_h, min(int(preferred_size[1]), avail_h))
+    return width, height, min_w, min_h
+
+
+def clamp_rect_to_work_area(rect, work_rect):
+    """Shrink and move a physical window rect so it stays inside work_rect."""
+    left, top, right, bottom = (int(v) for v in rect)
+    w_left, w_top, w_right, w_bottom = (int(v) for v in work_rect)
+    max_w = max(1, w_right - w_left)
+    max_h = max(1, w_bottom - w_top)
+    width = min(max(1, right - left), max_w)
+    height = min(max(1, bottom - top), max_h)
+    new_left = max(w_left, min(left, w_right - width))
+    new_top = max(w_top, min(top, w_bottom - height))
+    return new_left, new_top, new_left + width, new_top + height
+
+
+def _monitor_info(hmonitor):
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("rcMonitor", wintypes.RECT),
+            ("rcWork", wintypes.RECT),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    user32 = ctypes.windll.user32
+    user32.GetMonitorInfoW.argtypes = (wintypes.HMONITOR, ctypes.POINTER(MONITORINFO))
+    user32.GetMonitorInfoW.restype = wintypes.BOOL
+    info = MONITORINFO()
+    info.cbSize = ctypes.sizeof(MONITORINFO)
+    if not hmonitor or not user32.GetMonitorInfoW(hmonitor, ctypes.byref(info)):
+        return None
+    work = (info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom)
+    mon = (info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.bottom)
+    dpi = 96
+    try:
+        shcore = ctypes.windll.shcore
+        shcore.GetDpiForMonitor.argtypes = (
+            wintypes.HMONITOR, ctypes.c_int,
+            ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT),
+        )
+        shcore.GetDpiForMonitor.restype = ctypes.c_long
+        dx, dy = wintypes.UINT(96), wintypes.UINT(96)
+        if shcore.GetDpiForMonitor(hmonitor, 0, ctypes.byref(dx), ctypes.byref(dy)) == 0 and dx.value:
+            dpi = int(dx.value)
+    except (AttributeError, OSError):
+        try:
+            sys_dpi = user32.GetDpiForSystem()
+            if sys_dpi:
+                dpi = int(sys_dpi)
+        except (AttributeError, OSError):
+            pass
+    return work, mon, dpi
+
+
+def monitor_work_area_for_point(x=None, y=None):
+    """Return (work_rect, monitor_rect, dpi) for the monitor containing (x, y) or cursor."""
+    if os.name != "nt":
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        point = wintypes.POINT()
+        if x is None or y is None:
+            if not user32.GetCursorPos(ctypes.byref(point)):
+                point.x = 0
+                point.y = 0
+        else:
+            point.x = int(x)
+            point.y = int(y)
+        user32.MonitorFromPoint.argtypes = (wintypes.POINT, wintypes.DWORD)
+        user32.MonitorFromPoint.restype = wintypes.HMONITOR
+        hmon = user32.MonitorFromPoint(point, 2)  # MONITOR_DEFAULTTONEAREST
+        return _monitor_info(hmon)
+    except (AttributeError, OSError):
+        return None
+
+
+def monitor_work_area_for_hwnd(hwnd):
+    """Return (work_rect, monitor_rect, dpi) for the monitor containing hwnd."""
+    if os.name != "nt" or not hwnd:
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
+        user32.MonitorFromWindow.restype = wintypes.HMONITOR
+        hmon = user32.MonitorFromWindow(wintypes.HWND(int(hwnd)), 2)  # MONITOR_DEFAULTTONEAREST
+        result = _monitor_info(hmon)
+        if result is None:
+            return None
+        work, mon, dpi = result
+        try:
+            user32.GetDpiForWindow.argtypes = (wintypes.HWND,)
+            user32.GetDpiForWindow.restype = wintypes.UINT
+            win_dpi = user32.GetDpiForWindow(wintypes.HWND(int(hwnd)))
+            if win_dpi:
+                dpi = int(win_dpi)
+        except (AttributeError, OSError):
+            pass
+        return work, mon, dpi
+    except (AttributeError, OSError):
+        return None
+
+
 class Mutex:
 
     def __init__(self, name):

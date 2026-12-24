@@ -479,6 +479,8 @@ def _watch_until_offline(
             progress_monitor.maybe_recover(chain)
         if not watch_only and policy_root is not None:
             _sync_live_policy(task_runner, tasks, policy_root, policy_cache)
+            auto_revive = getattr(task_runner, "auto_revive", auto_revive)
+            auto_intimacy = getattr(task_runner, "auto_intimacy", auto_intimacy)
             send_danmaku = bool(
                 getattr(task_runner, "auto_revive", send_danmaku)
                 or getattr(task_runner, "auto_intimacy", send_danmaku)

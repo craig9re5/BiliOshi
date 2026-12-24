@@ -106,6 +106,15 @@ class LoginProfileTests(unittest.TestCase):
             "face": "https://i0.hdslb.com/bfs/face/example.jpg",
         })
 
+    def test_nav_transient_error_preserves_error_kind(self):
+        with patch("bilioshi.check_auth.request_json", return_value={
+            "code": 502, "http_status": 502, "error_kind": "http", "message": "HTTP 502",
+        }):
+            valid, message, profile = check_login_profile("synthetic", "synthetic")
+        self.assertFalse(valid)
+        self.assertEqual(profile.get("error_kind"), "http")
+        self.assertTrue(message.startswith("认证接口请求失败"))
+
 
 class QrCredentialSaveTests(unittest.TestCase):
     def dialog(self):

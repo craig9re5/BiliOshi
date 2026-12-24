@@ -68,6 +68,15 @@ class _ConnectionPool:
                 break
             if bucket is not None and not bucket:
                 self._idle.pop(key, None)
+            if len(self._idle) > 16:
+                for other_key in list(self._idle):
+                    if other_key == key:
+                        continue
+                    other = self._idle[other_key]
+                    while other and now - other[0][1] > self._idle_ttl:
+                        stale.append(other.popleft()[0])
+                    if not other:
+                        self._idle.pop(other_key, None)
         for conn in stale:
             try:
                 conn.close()
@@ -252,18 +261,26 @@ _PLAIN_OPENER = urllib.request.build_opener(
 )
 
 
-def _decode_response_bytes(raw: bytes, headers=None) -> bytes:
+def _decode_response_bytes(raw: bytes, headers=None, *, max_bytes: int = 0) -> bytes:
     encoding = str(headers.get("Content-Encoding", "") if headers else "").lower()
     if "gzip" in encoding:
         try:
+            if max_bytes > 0:
+                decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                out = decomp.decompress(raw, max_bytes)
+                return out
             return gzip.decompress(raw)
         except (OSError, EOFError, zlib.error):
             return raw
     if "deflate" in encoding:
         try:
+            if max_bytes > 0:
+                return zlib.decompressobj().decompress(raw, max_bytes)
             return zlib.decompress(raw)
         except zlib.error:
             try:
+                if max_bytes > 0:
+                    return zlib.decompressobj(-zlib.MAX_WBITS).decompress(raw, max_bytes)
                 return zlib.decompress(raw, -zlib.MAX_WBITS)
             except zlib.error:
                 return raw
@@ -290,9 +307,9 @@ def _once(url, headers=None, *, data=None, method=None, timeout=10):
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
-            raw_err = exc.read(512) if hasattr(exc, "read") else b""
+            raw_err = exc.read(16_384) if hasattr(exc, "read") else b""
             detail = (
-                _decode_response_bytes(raw_err, getattr(exc, "headers", None))
+                _decode_response_bytes(raw_err, getattr(exc, "headers", None), max_bytes=32_768)
                 .decode("utf-8", errors="replace")
                 .strip()
             )
@@ -324,17 +341,18 @@ def _once(url, headers=None, *, data=None, method=None, timeout=10):
                 if bili_msg:
                     value["message"] = f"HTTP {exc.code}: {bili_msg[:120]}"
         retry_after = exc.headers.get("Retry-After") if exc.headers else None
-        if retry_after and retry_after.isdigit():
-            value["retry_after"] = int(retry_after)
+        if isinstance(retry_after, str):
+            retry_after = retry_after.strip()
+        if retry_after and retry_after.isascii() and retry_after.isdigit():
+            value["retry_after"] = max(0, min(int(retry_after), 86400))
         elif retry_after:
             try:
-                value["retry_after"] = max(
-                    0, int(parsedate_to_datetime(retry_after).timestamp() - time.time())
-                )
+                parsed_delay = int(parsedate_to_datetime(retry_after).timestamp() - time.time())
+                value["retry_after"] = max(0, min(parsed_delay, 86400))
             except (TypeError, ValueError, OverflowError):
                 pass
         return value
-    except (OSError, urllib.error.URLError, TimeoutError) as exc:
+    except (OSError, urllib.error.URLError, TimeoutError, http.client.HTTPException) as exc:
         logging.warning(
             "HTTP request failed url=%s err=%s: %s",
             _safe_url(url),
@@ -401,7 +419,7 @@ def request_json(
         ):
             return safety.blocked_response(hold)
         if mutation and not safety.identity(sessdata).startswith("uid-"):
-            verified = request_json(NAV_URL, headers, timeout=timeout)
+            verified = request_json(NAV_URL, headers, timeout=timeout, auth_probe=True)
             if not safety.identity(sessdata).startswith("uid-"):
                 return (
                     verified

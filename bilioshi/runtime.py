@@ -126,7 +126,10 @@ def write_json(path, value):
     if protected:
         register_secrets(value)
         if path.exists():
-            old = json.loads(_read_text_retry(path, encoding="utf-8-sig"))
+            try:
+                old = json.loads(_read_text_retry(path, encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                old = None
         value = seal(value)
     else:
         value = redact(value)
@@ -140,17 +143,24 @@ def write_json(path, value):
                 json.dump(value, stream, ensure_ascii=False, separators=(",", ":"))
             else:
                 json.dump(value, stream, ensure_ascii=False, indent=2)
-        for attempt in range(5):
+            if not compact:
+                stream.flush()
+                try:
+                    os.fsync(stream.fileno())
+                except OSError:
+                    pass
+        delays = (0.05, 0.05, 0.1, 0.1, 0.15, 0.2, 0.2, 0.25, 0.25, 0.25)
+        for attempt in range(len(delays) + 1):
             try:
                 os.replace(temp, path)
                 committed = True
-                if protected:
+                if protected and old is not None:
                     discard(old)
                 return
             except PermissionError:
-                if attempt == 4:
+                if attempt == len(delays):
                     raise
-                time.sleep(0.05)
+                time.sleep(delays[attempt])
     finally:
         temp.unlink(missing_ok=True)
         if protected and not committed:
@@ -280,16 +290,19 @@ def save_login(sessdata, bili_jct, path=None, *, context=None):
 
     try:
         result = update_json(path, change, {})
-    except RuntimeError:
+    except (RuntimeError, ValueError):
         if context is None and (sessdata or bili_jct):
             raise
         # Confirmed QR login or explicit logout can replace an unreadable vault.
         with FileLock(str(path) + ".guard", timeout=5) as lease:
             if not lease.acquired:
                 raise TimeoutError("凭证恢复等待超时")
-            raw = json.loads(path.read_text(encoding="utf-8-sig"))
-            if not is_envelope(raw):
-                raise
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8-sig"))
+            except ValueError:
+                raw = None
+            if raw is not None and isinstance(raw, dict) and not is_envelope(raw):
+                raise ValueError("Refusing to overwrite unexpected plaintext credentials")
             result = change({})
             write_json(path, result)
     for old in previous:

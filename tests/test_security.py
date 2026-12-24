@@ -1265,3 +1265,49 @@ class SafetyAutoRecoveryTests(unittest.TestCase):
             self.assertFalse(share_entry.get("skipped", False))
             self.assertTrue(share_entry.get("already_done"))
             self.assertFalse(safety.daily_share_blocked(SESSION, root))
+
+    def test_review_hold_does_not_downgrade_auth_or_account_permission_hold(self):
+        with tempfile.TemporaryDirectory() as folder, use_context(RuntimeContext(Path(folder))):
+            root = Path(folder)
+            safety.bind_account(SESSION, 123, root=root)
+            safety.hold_account(SESSION, "auth", "登录已失效", code=-101, seconds=None, root=root)
+            safety.hold_account(
+                SESSION, "review", "互动风控", code=-352, seconds=None, scope="interaction", root=root
+            )
+            hold = safety.status(SESSION, root)
+            self.assertEqual(hold["kind"], "auth")
+            self.assertEqual(hold["scope"], "account")
+
+        with tempfile.TemporaryDirectory() as folder, use_context(RuntimeContext(Path(folder))):
+            root = Path(folder)
+            safety.bind_account(SESSION, 123, root=root)
+            safety.hold_account(
+                SESSION, "permission", "账号受限", code=-403, seconds=None, scope="account", root=root
+            )
+            safety.hold_account(
+                SESSION, "review", "风控", code=-412, seconds=None, scope="account", root=root
+            )
+            hold2 = safety.status(SESSION, root)
+            self.assertEqual(hold2["kind"], "permission")
+            self.assertEqual(hold2["scope"], "account")
+
+    def test_diagnostics_excludes_device_session_and_envelopes(self):
+        import zipfile
+        from bilioshi.diagnostics_bundle import export_diagnostic_bundle
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "state").mkdir(parents=True)
+            (root / "state" / "device-session.json").write_text(
+                json.dumps({"format": "dpapi-v1", "payload": "SUPER_SECRET_CIPHERTEXT"}),
+                encoding="utf-8",
+            )
+            (root / "state" / "custom-env.json").write_text(
+                json.dumps({"format": "livesupport-protected-credentials", "backend": "os-keyring", "reference": "secret-ref-id", "fingerprint": "abc"}),
+                encoding="utf-8",
+            )
+            result = export_diagnostic_bundle(root, include_state=True)
+            with zipfile.ZipFile(result["zip_path"], "r") as zf:
+                names = zf.namelist()
+            self.assertNotIn("host/state/device-session.json", names)
+            self.assertNotIn("host/state/custom-env.json", names)

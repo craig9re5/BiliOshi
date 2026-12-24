@@ -24,7 +24,7 @@ from .danmaku_pacing import send_paced, shared_lock_path
 from .operating_mode import current_profile
 from . import safety
 from .members import MEMBERS, load_members
-from .videos import _sign_wbi, get_mixin_key
+from .wbi import get_mixin_key, sign_wbi as _sign_wbi
 from .runtime import (
     data_dir,
     append_event,

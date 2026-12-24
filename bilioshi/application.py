@@ -347,10 +347,16 @@ class AppContext:
         except ValueError as exc:
             return {"ok": False, "passed": False, "resumed": False, "hold": hold, "summary": str(exc), "checks": []}
 
-        valid, msg, _profile = self.validate_credentials_profile(sessdata, bili_jct)
+        valid, msg, profile = self.validate_credentials_profile(sessdata, bili_jct)
         checks = [{"name": "账号会话", "ok": bool(valid), "detail": msg or ("登录有效" if valid else "会话验证失败")}]
         if not valid:
-            if not str(msg).startswith("认证接口请求失败"):
+            err_kind = profile.get("error_kind") if isinstance(profile, dict) else None
+            is_auth_invalid = (
+                err_kind == "auth"
+                if err_kind is not None
+                else not str(msg).startswith("认证接口请求失败")
+            )
+            if is_auth_invalid:
                 safety.hold_account(
                     sessdata, "auth", "登录已失效，请重新扫码登录",
                     code=-101, operation=hold.get("operation"), raw_message=str(msg or ""), root=self.root,
@@ -447,11 +453,17 @@ class AppContext:
         hold = self.safety_status()
         if safety.blocks_watch(hold):
             return {"error": hold["reason"], "safety": hold}
-        valid, message = self.validate_credentials(*credentials)
+        valid, message, profile = self.validate_credentials_profile(*credentials)
         if not valid:
+            err_kind = profile.get("error_kind") if isinstance(profile, dict) else None
+            auth_invalid = (
+                err_kind == "auth"
+                if err_kind is not None
+                else not str(message).startswith("认证接口请求失败")
+            )
             return {
                 "error": f"登录验证失败：{message}",
-                "auth_invalid": not message.startswith("认证接口请求失败"),
+                "auth_invalid": auth_invalid,
             }
         def _fetch_medals():
             fetched = self.call("get_my_medals", *credentials)

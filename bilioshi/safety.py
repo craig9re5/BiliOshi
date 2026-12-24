@@ -767,11 +767,26 @@ def hold_account(
         )
         if same_active:
             return current
-        escalates = (
-            not permanent
-            or (previous.get("scope") == "interaction" and target_scope == "account")
-            or kind in ("auth", "credentials", "review", "permission")
-        )
+        def _hold_rank(hold_kind, hold_scope):
+            scope_rank = 1 if hold_scope == "account" else 0
+            if hold_kind in ("credentials", "auth"):
+                return (4, 1)
+            if hold_kind == "permission":
+                return (3, scope_rank)
+            if hold_kind == "review":
+                return (2, scope_rank)
+            return (1, scope_rank)
+
+        prev_scope = previous.get("scope", "account")
+        if not permanent:
+            escalates = True
+        elif prev_scope == "account" and target_scope == "interaction":
+            # Never downgrade an account-level hold to an interaction-only hold.
+            escalates = False
+        elif prev_scope == "interaction" and target_scope == "account":
+            escalates = True
+        else:
+            escalates = _hold_rank(kind, target_scope) > _hold_rank(previous.get("kind"), prev_scope)
         if escalates:
             counts = {
                 name: n
@@ -996,7 +1011,12 @@ def observe(sessdata, url, response, *, mutation=False, op=None):
         elif kind == "edge_limit" and op_info.get("kind") in INTERACTION_OPS:
             reason = "触发平台短时访问限制，互动操作已冷却（看播正常继续）"
         if kind in ("rate", "edge_limit") and response.get("retry_after"):
-            delay = max(delay, response["retry_after"])
+            try:
+                retry_after = max(0, min(int(response["retry_after"]), 86400))
+            except (TypeError, ValueError):
+                retry_after = 0
+            if retry_after:
+                delay = max(delay, retry_after)
         hold_account(sessdata, kind, reason, code=response.get("code"), seconds=delay,
                      operation=op_info, raw_message=raw_msg)
     elif response.get("code") in (0, 71000):

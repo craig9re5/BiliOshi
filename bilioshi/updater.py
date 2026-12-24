@@ -501,12 +501,23 @@ def download_release_exe(
             raise ValueError("更新包下载不完整")
         if hasher.hexdigest() != verified["exe_sha256"]:
             raise ValueError("更新包哈希校验不匹配，已丢弃")
-        os.replace(part_path, final_path)
+        keep_part = False
+        delays = (0.1, 0.2, 0.3, 0.5, 0.5, 0.5)
+        for attempt in range(len(delays) + 1):
+            try:
+                os.replace(part_path, final_path)
+                break
+            except PermissionError:
+                if attempt == len(delays):
+                    keep_part = True
+                    raise
+                time.sleep(delays[attempt])
     except BaseException:
-        try:
-            part_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if not locals().get("keep_part", False):
+            try:
+                part_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         raise
 
     prune_staged_updates(host_root, keep_versions={verified["version"]})

@@ -30,6 +30,7 @@ _SENSITIVE_FILENAMES = {
     "credentials.json",
     "pushplus.credentials.json",
     "mobile-sync.credentials.json",
+    "device-session.json",
     "credential-migration.json",
     "notifications.sqlite3",
     ".cookies.json",
@@ -57,6 +58,9 @@ _SENSITIVE_JSON_KEYS = {
     "credential_token",
     "destination_key",
     "live_buvid",
+    "payload",
+    "reference",
+    "fingerprint",
 }
 _EXTRA_SECRET_KEYS = re.compile(
     r"^(?:SESSDATA|bili_jct|csrf(?:_token)?|refresh_token|access_token|"
@@ -666,6 +670,10 @@ def _render_entry_payload(kind, src_path, secrets, anon, max_log_bytes, max_acti
     parsed = _read_json_safe(src_path)
     if parsed is None:
         return None, "unreadable_json"
+    from .secret_store import is_envelope
+
+    if is_envelope(parsed):
+        return None, "sensitive_envelope"
     return json.dumps(_scrub_json_obj(parsed, secrets, anon), ensure_ascii=False, indent=2), None
 
 

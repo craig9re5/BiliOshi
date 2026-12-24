@@ -104,11 +104,17 @@ def check_login_profile(sessdata: str, bili_jct: str) -> Tuple[bool, str, dict]:
             auth_probe=True,
         )
     except (OSError, ValueError, RuntimeError) as exc:
-        return (False, f"认证接口请求失败: {type(exc).__name__}", {})
-    if body.get("error_kind") == "network":
-        return (False, "认证接口请求失败: network", {})
-    data = body.get("data") or {}
-    if body.get("code") == 0 and data.get("isLogin") is True:
+        return (False, f"认证接口请求失败: {type(exc).__name__}", {"error_kind": "network"})
+    if not isinstance(body, dict):
+        return (False, "认证接口返回异常", {"error_kind": "data"})
+    err_kind = body.get("error_kind")
+    if err_kind == "network":
+        return (False, "认证接口请求失败: network", {"error_kind": "network", "code": body.get("code")})
+    data = body.get("data")
+    if not isinstance(data, dict):
+        data = {}
+    code = body.get("code")
+    if code == 0 and data.get("isLogin") is True:
         name = data.get("uname") or "已登录账号"
         face = data.get("face")
         return (True, name, {
@@ -116,7 +122,24 @@ def check_login_profile(sessdata: str, bili_jct: str) -> Tuple[bool, str, dict]:
             "uid": _public_uid(data.get("mid")),
             "face": face if isinstance(face, str) else "",
         })
-    return (False, f"{body.get('code', '?')} {body.get('message', '账号未登录')}", {})
+    if err_kind in ("http", "data", "safety", "rate", "review", "edge_limit"):
+        return (
+            False,
+            f"认证接口请求失败: {err_kind} ({code})",
+            {"error_kind": err_kind, "code": code},
+        )
+    is_auth_failure = (
+        err_kind == "auth"
+        or code in (401, -101, -111)
+        or data.get("isLogin") is False
+    )
+    resolved_kind = "auth" if is_auth_failure else (err_kind or "data")
+    prefix = "" if resolved_kind == "auth" else "认证接口请求失败: "
+    return (
+        False,
+        f"{prefix}{code if code is not None else '?'} {body.get('message', '账号未登录')}",
+        {"error_kind": resolved_kind, "code": code},
+    )
 
 
 def check_login(sessdata: str, bili_jct: str) -> Tuple[bool, str]:

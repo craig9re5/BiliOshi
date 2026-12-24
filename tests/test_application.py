@@ -297,7 +297,7 @@ class ProbeCachingTests(unittest.TestCase):
             }
             with patch.object(app, "credentials", return_value=("s", "c")), \
                  patch.object(app, "safety_status", return_value={"blocked": False}), \
-                 patch.object(app, "validate_credentials", return_value=(True, "账号")):
+                 patch.object(app, "validate_credentials_profile", return_value=(True, "账号", {})):
                 res = app.probe(
                     members,
                     previous_tasks={"1": cached_entry},

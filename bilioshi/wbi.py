@@ -18,7 +18,7 @@ MIXIN_KEY_ENC_TAB = [
 ]
 _CACHE_TTL = 1800.0
 _CACHE: Dict[str, Tuple[float, str, str]] = {}
-_KEY_LOCKS: Dict[str, threading.Lock] = {}
+_KEY_LOCKS = tuple(threading.Lock() for _ in range(16))
 _LOCK = threading.Lock()
 
 
@@ -43,9 +43,7 @@ def get_mixin_key(sessdata: str = "", bili_jct: str = "", *, public_cookies: str
         cached = _CACHE.get(cache_key)
         if cached and cached[1] == today and now - cached[0] < _CACHE_TTL:
             return cached[2]
-        if len(_KEY_LOCKS) >= 16 and cache_key not in _KEY_LOCKS:
-            _KEY_LOCKS.clear()
-        key_lock = _KEY_LOCKS.setdefault(cache_key, threading.Lock())
+    key_lock = _KEY_LOCKS[int(hashlib.sha256(cache_key.encode("ascii")).hexdigest()[:8], 16) % len(_KEY_LOCKS)]
     with key_lock:
         today = task_day()
         now = time.monotonic()

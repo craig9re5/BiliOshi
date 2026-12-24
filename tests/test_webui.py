@@ -605,6 +605,27 @@ class WebUiTests(unittest.TestCase):
         self.assertEqual(ctypes.windll.user32.GetWindowRect.argtypes, orig_get_rect)
         self.assertEqual(ctypes.windll.user32.IsZoomed.argtypes, orig_is_zoomed)
 
+    def test_wait_for_io_times_out_and_qr_poll_clears_expired_session(self):
+        with self.api._state:
+            self.api._active = 1
+        try:
+            self.assertFalse(self.api._wait_for_io(timeout=0.02))
+        finally:
+            with self.api._state:
+                self.api._active = 0
+
+        fake_session = Mock()
+        fake_session.poll.return_value = SimpleNamespace(state="expired")
+        cancel = threading.Event()
+        with self.api._qr._lock:
+            self.api._qr._generation = 1
+            self.api._qr._session = fake_session
+            self.api._qr._cancel_event = cancel
+        with self.api._state:
+            self.api._active += 1
+        self.api._qr.poll(1, fake_session, cancel)
+        self.assertIsNone(self.api._qr_session)
+
 
 if __name__ == "__main__":
     unittest.main()

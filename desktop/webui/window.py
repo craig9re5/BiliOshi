@@ -72,7 +72,11 @@ class WebHost:
         self._tray_ready = threading.Event()
         self._ui_launch = threading.Event()
         self._lifecycle_lock = threading.RLock()
-        self._queue = queue.Queue()
+        self._suspend_lock = threading.Lock()
+        self._suspend_gen = 0
+        self._bounds_lock = threading.Lock()
+        self._queue = queue.Queue(maxsize=256)
+        self._pending_event = None
         self._commands = queue.Queue()
         self._updater = DesktopUpdater(
             self._host_root,
@@ -104,6 +108,9 @@ class WebHost:
         self._min_logical_size = (680, 480)
         self._current_dpi = 96
         self._in_bounds_sync = False
+        self._resize_proc = None
+        self._resize_hwnd = 0
+        self._retired_resize_procs = []
         self._webview_suspended = False
         self._snapshot_requested = threading.Event()
         self._last_push_digest = None
@@ -145,6 +152,8 @@ class WebHost:
         window.events.closing += self._on_closing
         window.events.closed += self._on_closed
         window.events.loaded += self._on_loaded
+        if self._closing.is_set() or self._closed.is_set():
+            return
         webview.start(gui="edgechromium", debug=False, private_mode=False)
 
     def run(self, show=True, login=False):
@@ -216,6 +225,13 @@ class WebHost:
         self._bind_notify()
 
     def _on_loaded(self):
+        if self._closing.is_set() or self._closed.is_set():
+            try:
+                if self._window is not None:
+                    self._window.destroy()
+            except Exception:
+                pass
+            return
         # loaded/shown can fire before React has created window.LS. The pump
         # checks the actual handlers; ready() also verifies them before pushing.
         self._install_resize_edges()
@@ -271,14 +287,46 @@ class WebHost:
             wv = getattr(browser, "webview", None)
             if native is None or wv is None or not hasattr(native, "Invoke"):
                 return
-            from System import Func, Object
+            if getattr(native, "IsDisposed", False) or getattr(wv, "IsDisposed", False):
+                return
+            from System import Action, Func, Object
+            from System.Threading.Tasks import Task
+
+            with self._suspend_lock:
+                self._suspend_gen += 1
+                gen = self._suspend_gen
+
+            def _on_suspend_done(task):
+                ok = False
+                try:
+                    if not task.IsFaulted and not task.IsCanceled:
+                        ok = bool(task.Result)
+                except Exception:
+                    ok = False
+                with self._suspend_lock:
+                    if gen != self._suspend_gen or not self._window_hidden:
+                        if ok:
+                            try:
+                                core = getattr(wv, "CoreWebView2", None)
+                                if core is not None and hasattr(core, "Resume"):
+                                    core.Resume()
+                            except Exception:
+                                pass
+                        self._webview_suspended = False
+                    else:
+                        self._webview_suspended = ok
 
             def _do_suspend():
                 try:
                     core = getattr(wv, "CoreWebView2", None)
                     if core is not None and hasattr(core, "TrySuspendAsync") and not getattr(core, "IsSuspended", False):
-                        core.TrySuspendAsync()
-                        self._webview_suspended = True
+                        task = core.TrySuspendAsync()
+                        if task is not None and hasattr(task, "ContinueWith"):
+                            task.ContinueWith(Action[Task](_on_suspend_done))
+                        else:
+                            with self._suspend_lock:
+                                if gen == self._suspend_gen and self._window_hidden:
+                                    self._webview_suspended = True
                 except Exception:
                     pass
                 return None
@@ -288,14 +336,19 @@ class WebHost:
             pass
 
     def _resume_webview(self):
-        if sys.platform != "win32" or self._window is None or not self._webview_suspended:
+        with self._suspend_lock:
+            self._suspend_gen += 1
+            was_suspended = self._webview_suspended
+            self._webview_suspended = False
+        if sys.platform != "win32" or self._window is None or not was_suspended:
             return
         try:
             native = getattr(self._window, "native", None)
             browser = getattr(native, "browser", None)
             wv = getattr(browser, "webview", None)
             if native is None or wv is None or not hasattr(native, "Invoke"):
-                self._webview_suspended = False
+                return
+            if getattr(native, "IsDisposed", False) or getattr(wv, "IsDisposed", False):
                 return
             from System import Func, Object
 
@@ -311,8 +364,6 @@ class WebHost:
             native.Invoke(Func[Object](_do_resume))
         except Exception:
             pass
-        finally:
-            self._webview_suspended = False
 
     def hide(self):
         try:
@@ -354,10 +405,24 @@ class WebHost:
                 self._ui_launch.set()
                 self.push_now()
                 return True
+            self._window_hidden = False
             self._resume_webview()
             self._window.show()
-            self._window.restore()
-            self._window_hidden = False
+            if sys.platform == "win32":
+                try:
+                    import ctypes
+                    from ctypes import wintypes
+
+                    user32 = ctypes.WinDLL("user32")
+                    user32.IsIconic.argtypes = [wintypes.HWND]
+                    user32.IsIconic.restype = wintypes.BOOL
+                    hwnd = self._hwnd()
+                    if hwnd and user32.IsIconic(hwnd):
+                        self._window.restore()
+                except Exception:
+                    self._window.restore()
+            else:
+                self._window.restore()
             self._ensure_on_screen()
             self._last_push_digest = None
             self.push_now()
@@ -479,7 +544,9 @@ class WebHost:
 
     def _ensure_on_screen(self, hwnd=None, *, suggested_rect=None, dpi_override=None):
         """Keep the window inside the target monitor's work area after DPI or display changes."""
-        if sys.platform != "win32" or self._window is None or self._in_bounds_sync:
+        if sys.platform != "win32" or self._window is None:
+            return
+        if not self._bounds_lock.acquire(blocking=False):
             return
         import ctypes
         from ctypes import wintypes
@@ -544,9 +611,27 @@ class WebHost:
             logging.exception("Failed to clamp window to monitor work area")
         finally:
             self._in_bounds_sync = False
+            self._bounds_lock.release()
 
     def _install_resize_edges(self):
         """Give a frameless window resize borders, DPI-aware bounds, and display-change recovery."""
+        if sys.platform != "win32" or self._window is None:
+            return
+        native = getattr(self._window, "native", None)
+        if native is not None and getattr(native, "InvokeRequired", False) and hasattr(native, "Invoke"):
+            try:
+                if getattr(native, "IsDisposed", False):
+                    return
+                from System import Func, Object
+
+                native.Invoke(Func[Object](lambda: (self._install_resize_edges_on_ui(), None)[1]))
+                return
+            except Exception:
+                logging.exception("Failed to marshal resize edge installation to UI thread")
+                return
+        self._install_resize_edges_on_ui()
+
+    def _install_resize_edges_on_ui(self):
         import ctypes
         from ctypes import wintypes
         from desktop.windows import monitor_work_area_for_hwnd, scaled_border_px
@@ -556,11 +641,19 @@ class WebHost:
         except Exception:
             logging.exception("Cannot attach resize edges")
             return
+        if not hwnd:
+            return
+        if self._resize_proc is not None and self._resize_hwnd == hwnd:
+            return
         user32 = ctypes.WinDLL("user32")
         user32.IsZoomed.restype = ctypes.c_bool
         user32.IsZoomed.argtypes = [wintypes.HWND]
-        user32.GetDpiForWindow.argtypes = [wintypes.HWND]
-        user32.GetDpiForWindow.restype = wintypes.UINT
+        try:
+            user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+            user32.GetDpiForWindow.restype = wintypes.UINT
+            has_get_dpi = True
+        except (AttributeError, OSError):
+            has_get_dpi = False
         WM_NCHITTEST = 0x0084
         WM_GETMINMAXINFO = 0x0024
         WM_DISPLAYCHANGE = 0x007E
@@ -583,31 +676,45 @@ class WebHost:
 
         wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT,
                                      wintypes.WPARAM, wintypes.LPARAM)
-        user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
-        user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        get_wnd_long = getattr(user32, "GetWindowLongPtrW", None) or user32.GetWindowLongW
+        set_wnd_long = getattr(user32, "SetWindowLongPtrW", None) or user32.SetWindowLongW
+        get_wnd_long.restype = ctypes.c_ssize_t
+        get_wnd_long.argtypes = [wintypes.HWND, ctypes.c_int]
+        set_wnd_long.restype = ctypes.c_ssize_t
+        set_wnd_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
         user32.CallWindowProcW.restype = ctypes.c_ssize_t
         user32.CallWindowProcW.argtypes = [ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT,
                                            wintypes.WPARAM, wintypes.LPARAM]
-        previous = {"proc": user32.SetWindowLongPtrW(hwnd, -4, 0)}
+        prev_proc = get_wnd_long(hwnd, -4)
+        if not prev_proc:
+            logging.warning("Cannot read existing WndProc; skipping resize edge subclassing")
+            return
+        previous = {"proc": prev_proc}
 
         user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
         user32.GetWindowRect.restype = wintypes.BOOL
         self._last_zoomed = bool(user32.IsZoomed(hwnd))
-        try:
-            init_dpi = int(user32.GetDpiForWindow(hwnd))
-            if init_dpi:
-                self._current_dpi = init_dpi
-        except (AttributeError, OSError):
-            pass
+        if has_get_dpi:
+            try:
+                init_dpi = int(user32.GetDpiForWindow(hwnd))
+                if init_dpi:
+                    self._current_dpi = init_dpi
+            except (AttributeError, OSError):
+                pass
         rect = wintypes.RECT()
         rect_ref = ctypes.byref(rect)
 
         def handle(h, msg, wparam, lparam):
             if msg == WM_NCDESTROY:
-                prev_proc = previous["proc"]
-                user32.SetWindowLongPtrW(h, -4, prev_proc)
-                self._resize_proc = None
-                return user32.CallWindowProcW(prev_proc, h, msg, wparam, lparam)
+                old = previous["proc"]
+                set_wnd_long(h, -4, old)
+                # Keep the thunk reference alive until host teardown so it is
+                # never garbage-collected while unwinding WM_NCDESTROY.
+                if self._resize_proc is not None:
+                    self._retired_resize_procs.append(self._resize_proc)
+                    self._resize_proc = None
+                self._resize_hwnd = 0
+                return user32.CallWindowProcW(old, h, msg, wparam, lparam)
             if msg == WM_GETMINMAXINFO and lparam:
                 try:
                     mon = monitor_work_area_for_hwnd(h)
@@ -677,7 +784,8 @@ class WebHost:
 
         callback = wndproc(handle)
         self._resize_proc = callback  # keep the callback alive while the window exists
-        user32.SetWindowLongPtrW(hwnd, -4, ctypes.cast(callback, ctypes.c_void_p).value)
+        self._resize_hwnd = hwnd
+        set_wnd_long(hwnd, -4, ctypes.cast(callback, ctypes.c_void_p).value)
         self._ensure_on_screen(hwnd)
 
     def quit(self, *, explicit=True):
@@ -730,7 +838,17 @@ class WebHost:
     def emit(self, event, payload):
         """Queue a safe JSON event until the renderer has installed handlers."""
         if not self._stop.is_set():
-            self._queue.put((event, payload))
+            try:
+                self._queue.put_nowait((event, payload))
+            except queue.Full:
+                try:
+                    self._queue.get_nowait()
+                except queue.Empty:
+                    pass
+                try:
+                    self._queue.put_nowait((event, payload))
+                except queue.Full:
+                    pass
             self._wake.set()
 
     def push_now(self):
@@ -833,6 +951,7 @@ class WebHost:
 
     def _pump(self):
         next_snapshot = 0.0
+        failures = 0
         while not self._stop.is_set():
             hidden = self._window_hidden or self._window is None
             try:
@@ -860,31 +979,95 @@ class WebHost:
                             self._last_pump_rev = rev
                             self._last_pump_at = now
                         next_snapshot = now + (HIDDEN_PUSH_INTERVAL if hidden else PUSH_INTERVAL)
+                failures = 0
             except Exception:
-                logging.exception("Web push failed")
+                failures += 1
+                logging.exception("Web push failed attempt=%s", failures)
                 self._last_push_digest = None
                 self._last_pump_rev = None
                 self._ready.clear()
                 self._api._set_ui_error("界面刷新失败，正在自动重试；可重试界面或查看日志。")
-            self._wake.wait(timeout=1.0 if hidden else 0.25)
+            backoff = min(5.0, 0.25 * (2 ** min(failures, 5))) if failures else (1.0 if hidden else 0.25)
+            self._wake.wait(timeout=backoff)
             self._wake.clear()
 
     def _drain(self):
         while not self._stop.is_set():
-            try:
-                event, payload = self._queue.get_nowait()
-            except queue.Empty:
-                return
+            if self._pending_event is not None:
+                event, payload = self._pending_event
+                self._pending_event = None
+            else:
+                try:
+                    event, payload = self._queue.get_nowait()
+                except queue.Empty:
+                    return
             pushed = self._eval("(function(){if(!window.LS || typeof window.LS.onEvent !== 'function') return false; "
                                 "window.LS.onEvent(" + _js({"type": event, "payload": payload}) + "); return true;})()")
             if not pushed:
-                self._queue.put((event, payload))
+                self._pending_event = (event, payload)
                 self._ready.clear()
                 return
 
-    def _eval(self, script):
+    def _eval(self, script, *, timeout=5.0):
         if self._window is None:
             return None
+        native = getattr(self._window, "native", None)
+        browser = getattr(native, "browser", None)
+        wv = getattr(browser, "webview", None)
+        if (
+            sys.platform == "win32"
+            and native is not None
+            and wv is not None
+            and hasattr(native, "Invoke")
+            and hasattr(wv, "ExecuteScriptAsync")
+        ):
+            if getattr(native, "IsDisposed", False) or getattr(wv, "IsDisposed", False):
+                return None
+            try:
+                from System import Action, Func, Object, String
+                from System.Threading.Tasks import Task, TaskScheduler
+
+                done = threading.Event()
+                holder = {"result": None, "error": None}
+                scheduler = getattr(browser, "syncContextTaskScheduler", None)
+
+                def _callback(task):
+                    try:
+                        if task.IsCanceled or task.IsFaulted:
+                            holder["error"] = "script-failed"
+                        else:
+                            raw = task.Result
+                            holder["result"] = json.loads(raw) if raw is not None else None
+                    except Exception as exc:
+                        holder["error"] = exc
+                    finally:
+                        done.set()
+
+                def _dispatch():
+                    try:
+                        if getattr(wv, "IsDisposed", False) or getattr(wv, "CoreWebView2", None) is None:
+                            done.set()
+                            return None
+                        task = wv.ExecuteScriptAsync(script)
+                        if scheduler is not None:
+                            task.ContinueWith(Action[Task[String]](_callback), scheduler)
+                        else:
+                            task.ContinueWith(Action[Task[String]](_callback))
+                    except Exception as exc:
+                        holder["error"] = exc
+                        done.set()
+                    return None
+
+                native.Invoke(Func[Object](_dispatch))
+                if not done.wait(timeout=timeout):
+                    logging.warning("WebView2 script evaluation timed out after %.1fs", timeout)
+                    return None
+                if holder["error"] is not None:
+                    return None
+                return holder["result"]
+            except Exception:
+                logging.exception("Bounded WebView2 evaluate_js failed")
+                return None
         return self._window.evaluate_js(script)
 
     def apply_settings(self):
@@ -1053,6 +1236,8 @@ class WebHost:
             self._commands.put("show")
 
     def _stop_tray(self):
+        if self._tray_thread is not None and self._tray_thread.is_alive() and not self._tray_ready.is_set():
+            self._tray_ready.wait(timeout=1.0)
         self._tray_ready.clear()
         if self._tray is not None:
             try:
@@ -1261,6 +1446,18 @@ def available():
         import webview
         import winreg
 
+        # pywebview falls back to MSHTML without .NET Framework >= 4.6.2.
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full",
+            ) as net_key:
+                release, _ = winreg.QueryValueEx(net_key, "Release")
+            if int(release) < 394802:
+                return False
+        except (OSError, ValueError):
+            return False
+
         if webview.settings.get("WEBVIEW2_RUNTIME_PATH"):
             return Path(webview.settings["WEBVIEW2_RUNTIME_PATH"]).is_dir()
         clients = ("{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
@@ -1274,14 +1471,25 @@ def available():
                         with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{client}",
                                             0, winreg.KEY_READ | view) as key:
                             version, _ = winreg.QueryValueEx(key, "pv")
-                        if int(str(version).split(".")[0]) >= 86:
+                        parts = [int(p) for p in str(version).split(".")[:3]]
+                        while len(parts) < 3:
+                            parts.append(0)
+                        if tuple(parts) >= (86, 0, 622):
                             return True
                     except (OSError, ValueError):
                         continue
         candidates = [Path(base) / "Microsoft/EdgeWebView/Application" for base in (
             os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""),
             os.environ.get("LOCALAPPDATA", "")) if base]
-        return any(path.is_dir() for path in candidates)
+        for base in candidates:
+            if not base.is_dir():
+                continue
+            try:
+                if any((child / "msedgewebview2.exe").is_file() for child in base.iterdir() if child.is_dir()):
+                    return True
+            except OSError:
+                continue
+        return False
     except ImportError:
         return False
     except Exception:

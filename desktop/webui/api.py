@@ -860,7 +860,7 @@ class Api:
                 self._host.switch_to(account_id, exclusive=bool(exclusive))
         except Exception as exc:
             logging.exception("Switch active account failed account_id=%s", account_id)
-            message = str(exc) if str(exc) else "切换账号失败，请稍后重试。"
+            message = _public(str(exc)) if str(exc) else "切换账号失败，请稍后重试。"
             return {"ok": False, "error": message}
         self._sync_active()
         self._ui.push_now()
@@ -876,7 +876,7 @@ class Api:
                 self._host.set_account_running(account_id, enabled)
         except Exception as exc:
             logging.exception("Set account running failed account_id=%s enabled=%s", account_id, enabled)
-            message = str(exc) if str(exc) else "无法修改此账号的挂机状态。"
+            message = _public(str(exc)) if str(exc) else "无法修改此账号的挂机状态。"
             return {"ok": False, "error": message}
         self._sync_active()
         self._ui.push_now()
@@ -1841,7 +1841,10 @@ class Api:
         except ValueError:
             return {"ok": False, "error": "主播编号无效。"}
         target_id = account_id or self._view_account_id()
-        root = self._account_root(target_id)
+        try:
+            root = self._account_root(target_id)
+        except Exception:
+            return {"ok": False, "error": "账号不存在或已被移除。"}
 
         def fetch():
             # The renderer cannot turn this endpoint into arbitrary URL/UID IO.
@@ -1867,7 +1870,7 @@ class Api:
                     self._avatars.popitem(last=False)
             return {"ok": True, "data_uri": data_uri}
 
-        return self._run(f"avatar:{target_id}:{uid}", fetch, mutating=False)
+        return self._run(f"avatar:{target_id}:{uid}", fetch, mutating=False, allow_without_engine=True)
 
     def account_avatar(self, account_id=None):
         """The requested account's public avatar; the renderer never supplies a UID."""
@@ -1914,7 +1917,7 @@ class Api:
                     self._avatars.popitem(last=False)
             return {"ok": True, "data_uri": data_uri}
 
-        return self._run(f"account_avatar:{target_id}", fetch, mutating=False)
+        return self._run(f"account_avatar:{target_id}", fetch, mutating=False, allow_without_engine=True)
 
     # QR login lifecycle delegates to QrBridge; private seams stay available for tests.
     def _cancel_qr(self):
@@ -1989,9 +1992,12 @@ class Api:
         self._cancel_settle_timers()
         self._cancel_qr()
 
-    def _wait_for_io(self):
+    def _wait_for_io(self, timeout=15.0):
         with self._state:
-            self._state.wait_for(lambda: self._active == 0)
+            finished = self._state.wait_for(lambda: self._active == 0, timeout=timeout)
+            if not finished:
+                logging.warning("Shutdown IO wait timed out with %s active calls remaining", self._active)
+            return finished
 
     def window(self, action):
         try:

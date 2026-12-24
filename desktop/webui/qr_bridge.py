@@ -277,5 +277,10 @@ class QrBridge:
                 {"state": "error", "message": "扫码登录失败，请刷新二维码重试。"},
             )
         finally:
+            with self._lock:
+                if session is self._session:
+                    self._session = None
+                    self._cancel_event = None
+                    self._target = None
             self._dispose(session)
             api._io_finished()

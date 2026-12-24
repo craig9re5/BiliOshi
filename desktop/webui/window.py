@@ -393,7 +393,7 @@ class WebHost:
             import ctypes
             from ctypes import wintypes
 
-            user32 = ctypes.windll.user32
+            user32 = ctypes.WinDLL("user32")
             user32.IsIconic.argtypes = [wintypes.HWND]
             user32.IsIconic.restype = wintypes.BOOL
             user32.GetForegroundWindow.restype = wintypes.HWND
@@ -432,7 +432,7 @@ class WebHost:
         from ctypes import wintypes
 
         try:
-            user32 = ctypes.windll.user32
+            user32 = ctypes.WinDLL("user32")
             user32.IsZoomed.argtypes = [wintypes.HWND]
             user32.IsZoomed.restype = wintypes.BOOL
             return bool(user32.IsZoomed(self._hwnd()))
@@ -487,7 +487,10 @@ class WebHost:
 
         self._in_bounds_sync = True
         try:
-            user32 = ctypes.windll.user32
+            # Use a private WinDLL handle so setting argtypes/restype does not
+            # mutate ctypes.windll.user32 (pywebview's move() passes None to
+            # SetWindowPos's integer cx/cy parameters).
+            user32 = ctypes.WinDLL("user32")
             user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
             user32.GetWindowRect.restype = wintypes.BOOL
             user32.IsZoomed.argtypes = [wintypes.HWND]
@@ -553,7 +556,7 @@ class WebHost:
         except Exception:
             logging.exception("Cannot attach resize edges")
             return
-        user32 = ctypes.windll.user32
+        user32 = ctypes.WinDLL("user32")
         user32.IsZoomed.restype = ctypes.c_bool
         user32.IsZoomed.argtypes = [wintypes.HWND]
         user32.GetDpiForWindow.argtypes = [wintypes.HWND]

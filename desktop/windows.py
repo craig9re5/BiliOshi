@@ -9,7 +9,7 @@ def enable_per_monitor_dpi() -> bool:
     if os.name != "nt":
         return False
     try:
-        user32 = ctypes.windll.user32
+        user32 = ctypes.WinDLL("user32")
         user32.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
         user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
         if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
@@ -17,14 +17,14 @@ def enable_per_monitor_dpi() -> bool:
     except (AttributeError, OSError):
         pass
     try:
-        shcore = ctypes.windll.shcore
+        shcore = ctypes.WinDLL("shcore")
         # PROCESS_PER_MONITOR_DPI_AWARE = 2; S_OK = 0, E_ACCESSDENIED = 0x80070005 (already set)
         if shcore.SetProcessDpiAwareness(2) == 0:
             return True
     except (AttributeError, OSError):
         pass
     try:
-        return bool(ctypes.windll.user32.SetProcessDPIAware())
+        return bool(ctypes.WinDLL("user32").SetProcessDPIAware())
     except (AttributeError, OSError):
         return False
 
@@ -83,7 +83,7 @@ def _monitor_info(hmonitor):
             ("dwFlags", wintypes.DWORD),
         ]
 
-    user32 = ctypes.windll.user32
+    user32 = ctypes.WinDLL("user32")
     user32.GetMonitorInfoW.argtypes = (wintypes.HMONITOR, ctypes.POINTER(MONITORINFO))
     user32.GetMonitorInfoW.restype = wintypes.BOOL
     info = MONITORINFO()
@@ -94,7 +94,7 @@ def _monitor_info(hmonitor):
     mon = (info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.bottom)
     dpi = 96
     try:
-        shcore = ctypes.windll.shcore
+        shcore = ctypes.WinDLL("shcore")
         shcore.GetDpiForMonitor.argtypes = (
             wintypes.HMONITOR, ctypes.c_int,
             ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT),
@@ -118,7 +118,7 @@ def monitor_work_area_for_point(x=None, y=None):
     if os.name != "nt":
         return None
     try:
-        user32 = ctypes.windll.user32
+        user32 = ctypes.WinDLL("user32")
         point = wintypes.POINT()
         if x is None or y is None:
             if not user32.GetCursorPos(ctypes.byref(point)):
@@ -140,7 +140,7 @@ def monitor_work_area_for_hwnd(hwnd):
     if os.name != "nt" or not hwnd:
         return None
     try:
-        user32 = ctypes.windll.user32
+        user32 = ctypes.WinDLL("user32")
         user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
         user32.MonitorFromWindow.restype = wintypes.HMONITOR
         hmon = user32.MonitorFromWindow(wintypes.HWND(int(hwnd)), 2)  # MONITOR_DEFAULTTONEAREST

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import threading
 import time
@@ -584,6 +585,25 @@ class WebUiTests(unittest.TestCase):
         self.assertEqual(clamped, (-1920, 0, 0, 1040))
         self.assertEqual(scaled_border_px(96), 6)
         self.assertGreater(scaled_border_px(192), 6)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows-only ctypes check")
+    def test_ensure_on_screen_does_not_pollute_global_windll(self):
+        import ctypes
+        from desktop.windows import enable_per_monitor_dpi, monitor_work_area_for_point
+
+        orig_set_pos = ctypes.windll.user32.SetWindowPos.argtypes
+        orig_get_rect = ctypes.windll.user32.GetWindowRect.argtypes
+        orig_is_zoomed = ctypes.windll.user32.IsZoomed.argtypes
+        enable_per_monitor_dpi()
+        monitor_work_area_for_point()
+        web_host = WebHost(self.engine)
+        web_host._window = object()
+        web_host._ensure_on_screen(hwnd=1)
+        # pywebview passes None for cx/cy in windll.user32.SetWindowPos; setting
+        # integer argtypes on the shared windll singleton breaks window dragging.
+        self.assertEqual(ctypes.windll.user32.SetWindowPos.argtypes, orig_set_pos)
+        self.assertEqual(ctypes.windll.user32.GetWindowRect.argtypes, orig_get_rect)
+        self.assertEqual(ctypes.windll.user32.IsZoomed.argtypes, orig_is_zoomed)
 
 
 if __name__ == "__main__":

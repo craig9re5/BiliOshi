@@ -302,8 +302,7 @@ html[data-theme="apricot"] {
   }
 }
 
-html[data-theme="dark"],
-:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+html[data-theme="dark"] {
   color-scheme: dark;
   --paper: #141716;
   --surface: #1b1f1e;
@@ -1659,6 +1658,10 @@ button:disabled { cursor: default; }
 
 .scrim {
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   display: grid;
   place-items: center;
@@ -1670,6 +1673,7 @@ button:disabled { cursor: default; }
 
 .modal {
   width: min(344px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
   overflow: auto;
   padding: 22px;
@@ -1773,7 +1777,7 @@ button:disabled { cursor: default; }
 @media (max-width: 940px) {
   .workspace { flex-direction: column; overflow-y: auto; }
   .list { flex: 0 0 auto; max-height: none; }
-  .rooms { max-height: min(340px, 44dvh); }
+  .rooms { max-height: min(340px, 44vh); max-height: min(340px, 44dvh); }
   .detail { width: auto; flex: 0 0 auto; min-height: 0; }
   .detail-scroll { overflow: visible; }
   .detail-foot { flex-wrap: wrap; }
@@ -3050,8 +3054,8 @@ dialog.safety-dialog { width: min(540px, calc(100vw - 32px)); max-width: none; }
 @media (max-height: 620px) {
   .modal { padding: 16px 18px; }
   .qr-wrap { width: 176px; height: 176px; margin-top: 12px; padding: 8px; }
-  .medal-list { max-height: 42dvh; }
-  .candidate-list { max-height: 36dvh; }
+  .medal-list { max-height: 42vh; max-height: 42dvh; }
+  .candidate-list { max-height: 36vh; max-height: 36dvh; }
 }
 
 /* ---------- daily exp check-in ---------- */

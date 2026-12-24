@@ -24,8 +24,8 @@ function Modal({ title, desc, children, actions, onClose, wide }) {
         event.preventDefault(); first.focus();
       }
     };
-    node.addEventListener("keydown", keydown);
-    return () => { node.removeEventListener("keydown", keydown); previous?.focus?.(); };
+    document.addEventListener("keydown", keydown);
+    return () => { document.removeEventListener("keydown", keydown); previous?.focus?.(); };
   }, []);
   return (
     <div className="scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
@@ -670,7 +670,7 @@ const SafetyModal = ({
           关闭
         </button>
         {canAct && needsLogin && (
-          <button type="button" className="btn primary" onClick={() => { dialogRef.current?.close(); onScan(account?.id || ""); }} disabled={busy}>
+          <button type="button" className="btn primary" onClick={() => { onClose(); onScan(account?.id || ""); }} disabled={busy}>
             重新扫码登录
           </button>
         )}

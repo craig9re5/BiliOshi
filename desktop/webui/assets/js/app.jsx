@@ -223,6 +223,8 @@ function App() {
   const roomPending = useRef(new Set());
   const settingsQueue = useRef(Promise.resolve());
   const settingOverrides = useRef({});
+  const settingOverrideSeq = useRef({});
+  const settingSeqCounter = useRef(0);
   const settingsBatch = useRef({});
   const settingsTimer = useRef(0);
   const settingsTargetAccount = useRef("");
@@ -254,15 +256,22 @@ function App() {
 
   const receiveSnapshot = useCallback((data) => {
     if (!data || !alive.current) return;
-    const overrides = settingOverrides.current || {};
-    const nextView = data.view
+    const rawView = data.view;
+    const targetAccount = settingsTargetAccount.current;
+    const overrides = (!targetAccount || data.active_account_id === targetAccount)
+      ? (settingOverrides.current || {})
+      : {};
+    const viewOverrides = (!targetAccount || rawView?.account_id === targetAccount)
+      ? (settingOverrides.current || {})
+      : {};
+    const nextView = rawView
       ? {
-          ...data.view,
-          settings: { ...DEFAULT_SETTINGS, ...data.view.settings, ...overrides },
+          ...rawView,
+          settings: { ...DEFAULT_SETTINGS, ...rawView.settings, ...viewOverrides },
           accountInfo: {
             ...EMPTY_SNAPSHOT.accountInfo,
-            ...data.view.accountInfo,
-            safety: data.view.safety || data.view.accountInfo?.safety || {},
+            ...rawView.accountInfo,
+            safety: rawView.safety || rawView.accountInfo?.safety || {},
           },
         }
       : undefined;
@@ -323,13 +332,13 @@ function App() {
         else if (event.type === "settings_changed") handlers.current.refresh?.();
       }
     };
-    window.__reportClientError = (msg) => call("report_client_error", [[msg]]).catch(() => {});
+    window.__reportClientError = (msg) => call("report_client_error", [msg]).catch(() => {});
     bridgeReady().then(async (ready) => {
       if (!alive.current) return;
       if (!ready) { toast("无法连接后台，重启应用后重试", "error"); return; }
       if (Array.isArray(window.__errs) && window.__errs.length) {
         const queued = window.__errs.splice(0, window.__errs.length);
-        call("report_client_error", [queued]).catch(() => {});
+        call("report_client_error", queued).catch(() => {});
       }
       try {
         await call("ready");
@@ -393,20 +402,21 @@ function App() {
   }, [rooms, selectedId]);
 
   const fetchAvatar = useCallback((uid) => {
-    if (!uid || imagesRef.current[uid] || avatarPending.current.has(uid)) return;
-    if (Date.now() < (avatarRetry.current[uid] || 0)) return;
-    avatarPending.current.add(uid);
+    const scopeKey = `${viewId}:${uid}`;
+    if (!uid || imagesRef.current[uid] || avatarPending.current.has(scopeKey)) return;
+    if (Date.now() < (avatarRetry.current[scopeKey] || 0)) return;
+    avatarPending.current.add(scopeKey);
     call("avatar", uid, "", viewId).then((result) => {
-      avatarPending.current.delete(uid);
+      avatarPending.current.delete(scopeKey);
       if (result?.ok && result.data_uri && alive.current) {
-        delete avatarRetry.current[uid];
+        delete avatarRetry.current[scopeKey];
         setImages((items) => (items[uid] === result.data_uri ? items : { ...items, [uid]: result.data_uri }));
       } else {
-        avatarRetry.current[uid] = Date.now() + 60000;
+        avatarRetry.current[scopeKey] = Date.now() + 60000;
       }
     }).catch(() => {
-      avatarPending.current.delete(uid);
-      avatarRetry.current[uid] = Date.now() + 60000;
+      avatarPending.current.delete(scopeKey);
+      avatarRetry.current[scopeKey] = Date.now() + 60000;
     });
   }, [viewId]);
 
@@ -445,6 +455,7 @@ function App() {
   // hiccups. A confirmed QR login bumps avatarVersion so a new account reloads.
   useEffect(() => {
     if (!connected || !account.signed_in) { setAccountAvatar(""); return; }
+    setAccountAvatar(accountAvatarsRef.current[viewId] || "");
     let live = true;
     let retry = 0;
     const load = () => {
@@ -563,19 +574,28 @@ function App() {
     settingsTimer.current = 0;
     const payload = { ...settingsBatch.current };
     const flushedKeys = Object.keys(payload);
+    const flushedSeqs = {};
+    for (const k of flushedKeys) flushedSeqs[k] = settingOverrideSeq.current[k];
     settingsBatch.current = {};
     if (!flushedKeys.length) return settingsQueue.current;
     const targetAccount = settingsTargetAccount.current || viewId;
     settingsQueue.current = settingsQueue.current.catch(() => {}).then(async () => {
       try {
         await invoke("save_settings", [payload, targetAccount]);
-        for (const k of flushedKeys) delete settingOverrides.current[k];
+        for (const k of flushedKeys) {
+          if (settingOverrideSeq.current[k] === flushedSeqs[k]) {
+            delete settingOverrides.current[k];
+            delete settingOverrideSeq.current[k];
+          }
+        }
         await refresh();
       } finally {
         if (alive.current) {
           setPendingSettings((current) => {
             const next = new Set(current);
-            for (const k of flushedKeys) next.delete(k);
+            for (const k of flushedKeys) {
+              if (!settingOverrideSeq.current[k]) next.delete(k);
+            }
             return next;
           });
         }
@@ -589,7 +609,9 @@ function App() {
     const keys = Object.keys(updates);
     if (!keys.length) return;
     for (const key of keys) {
+      settingSeqCounter.current += 1;
       settingOverrides.current[key] = updates[key];
+      settingOverrideSeq.current[key] = settingSeqCounter.current;
       settingsBatch.current[key] = updates[key];
     }
     settingsTargetAccount.current = viewId;
@@ -900,6 +922,8 @@ function App() {
       settingsTimer.current = 0;
     }
     settingOverrides.current = {};
+    settingOverrideSeq.current = {};
+    settingsTargetAccount.current = accountId;
     const alreadyRunning = Boolean(target.engine_active || target.running);
     const result = alreadyRunning
       ? await invoke("switch_account", [accountId, false])
@@ -1209,4 +1233,39 @@ function App() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null, retryKey: 0 };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  componentDidCatch(error) {
+    try {
+      const msg = String((error && error.message) || error || "render-error").slice(0, 400);
+      call("report_client_error", [`ErrorBoundary: ${msg}`]).catch(() => {});
+    } catch {}
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24, background: "var(--paper)", color: "var(--ink)" }}>
+          <div style={{ maxWidth: 420, textAlign: "center" }}>
+            <h2 style={{ margin: "0 0 8px", fontSize: 16, fontWeight: 600 }}>界面遇到异常</h2>
+            <p style={{ margin: "0 0 18px", fontSize: 13, color: "var(--ink-2)" }}>后台任务仍在运行。可以尝试重新加载界面，或打开日志目录查看详情。</p>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+              <button type="button" className="btn primary" onClick={() => this.setState((s) => ({ error: null, retryKey: s.retryKey + 1 }))}>重试界面</button>
+              <button type="button" className="btn" onClick={() => call("open_logs", [""]).catch(() => {})}>打开日志目录</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return <React.Fragment key={this.state.retryKey}>{this.props.children}</React.Fragment>;
+  }
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <ErrorBoundary><App /></ErrorBoundary>
+);

@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"f86de148db00881651cf3c35d5e6dc3390a787f78adab67e04d0b1a11e42a925","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"120c7062eb891a8853119ae244f77c7005dfabee4fd104817ff15b8c88896e34"} */
+/* BiliOshi JSX {"code_sha256":"3a66728fd257bc7971f5c68777f782baf42bd7a97186b218af80f3b760498f25","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"c711c730d7cd3fb4a8fcc59c8198350037cc37eaa094549cb6c47f8c1655f3a9"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -439,6 +439,8 @@ function App() {
   const roomPending = useRef(new Set());
   const settingsQueue = useRef(Promise.resolve());
   const settingOverrides = useRef({});
+  const settingOverrideSeq = useRef({});
+  const settingSeqCounter = useRef(0);
   const settingsBatch = useRef({});
   const settingsTimer = useRef(0);
   const settingsTargetAccount = useRef("");
@@ -472,18 +474,21 @@ function App() {
   }, []);
   const receiveSnapshot = useCallback(data => {
     if (!data || !alive.current) return;
-    const overrides = settingOverrides.current || {};
-    const nextView = data.view ? {
-      ...data.view,
+    const rawView = data.view;
+    const targetAccount = settingsTargetAccount.current;
+    const overrides = !targetAccount || data.active_account_id === targetAccount ? settingOverrides.current || {} : {};
+    const viewOverrides = !targetAccount || rawView?.account_id === targetAccount ? settingOverrides.current || {} : {};
+    const nextView = rawView ? {
+      ...rawView,
       settings: {
         ...DEFAULT_SETTINGS,
-        ...data.view.settings,
-        ...overrides
+        ...rawView.settings,
+        ...viewOverrides
       },
       accountInfo: {
         ...EMPTY_SNAPSHOT.accountInfo,
-        ...data.view.accountInfo,
-        safety: data.view.safety || data.view.accountInfo?.safety || {}
+        ...rawView.accountInfo,
+        safety: rawView.safety || rawView.accountInfo?.safety || {}
       }
     } : undefined;
     latest.current = {
@@ -555,7 +560,7 @@ function App() {
         } else if (event.type === "settings_changed") handlers.current.refresh?.();
       }
     };
-    window.__reportClientError = msg => call("report_client_error", [[msg]]).catch(() => {});
+    window.__reportClientError = msg => call("report_client_error", [msg]).catch(() => {});
     bridgeReady().then(async ready => {
       if (!alive.current) return;
       if (!ready) {
@@ -564,7 +569,7 @@ function App() {
       }
       if (Array.isArray(window.__errs) && window.__errs.length) {
         const queued = window.__errs.splice(0, window.__errs.length);
-        call("report_client_error", [queued]).catch(() => {});
+        call("report_client_error", queued).catch(() => {});
       }
       try {
         await call("ready");
@@ -621,23 +626,24 @@ function App() {
     } else if (selectedId !== null && !rooms.some(row => row.room === selectedId)) setSelectedId(null);
   }, [rooms, selectedId]);
   const fetchAvatar = useCallback(uid => {
-    if (!uid || imagesRef.current[uid] || avatarPending.current.has(uid)) return;
-    if (Date.now() < (avatarRetry.current[uid] || 0)) return;
-    avatarPending.current.add(uid);
+    const scopeKey = `${viewId}:${uid}`;
+    if (!uid || imagesRef.current[uid] || avatarPending.current.has(scopeKey)) return;
+    if (Date.now() < (avatarRetry.current[scopeKey] || 0)) return;
+    avatarPending.current.add(scopeKey);
     call("avatar", uid, "", viewId).then(result => {
-      avatarPending.current.delete(uid);
+      avatarPending.current.delete(scopeKey);
       if (result?.ok && result.data_uri && alive.current) {
-        delete avatarRetry.current[uid];
+        delete avatarRetry.current[scopeKey];
         setImages(items => items[uid] === result.data_uri ? items : {
           ...items,
           [uid]: result.data_uri
         });
       } else {
-        avatarRetry.current[uid] = Date.now() + 60000;
+        avatarRetry.current[scopeKey] = Date.now() + 60000;
       }
     }).catch(() => {
-      avatarPending.current.delete(uid);
-      avatarRetry.current[uid] = Date.now() + 60000;
+      avatarPending.current.delete(scopeKey);
+      avatarRetry.current[scopeKey] = Date.now() + 60000;
     });
   }, [viewId]);
   useEffect(() => {
@@ -673,6 +679,7 @@ function App() {
       setAccountAvatar("");
       return;
     }
+    setAccountAvatar(accountAvatarsRef.current[viewId] || "");
     let live = true;
     let retry = 0;
     const load = () => {
@@ -824,19 +831,28 @@ function App() {
       ...settingsBatch.current
     };
     const flushedKeys = Object.keys(payload);
+    const flushedSeqs = {};
+    for (const k of flushedKeys) flushedSeqs[k] = settingOverrideSeq.current[k];
     settingsBatch.current = {};
     if (!flushedKeys.length) return settingsQueue.current;
     const targetAccount = settingsTargetAccount.current || viewId;
     settingsQueue.current = settingsQueue.current.catch(() => {}).then(async () => {
       try {
         await invoke("save_settings", [payload, targetAccount]);
-        for (const k of flushedKeys) delete settingOverrides.current[k];
+        for (const k of flushedKeys) {
+          if (settingOverrideSeq.current[k] === flushedSeqs[k]) {
+            delete settingOverrides.current[k];
+            delete settingOverrideSeq.current[k];
+          }
+        }
         await refresh();
       } finally {
         if (alive.current) {
           setPendingSettings(current => {
             const next = new Set(current);
-            for (const k of flushedKeys) next.delete(k);
+            for (const k of flushedKeys) {
+              if (!settingOverrideSeq.current[k]) next.delete(k);
+            }
             return next;
           });
         }
@@ -849,7 +865,9 @@ function App() {
     const keys = Object.keys(updates);
     if (!keys.length) return;
     for (const key of keys) {
+      settingSeqCounter.current += 1;
       settingOverrides.current[key] = updates[key];
+      settingOverrideSeq.current[key] = settingSeqCounter.current;
       settingsBatch.current[key] = updates[key];
     }
     settingsTargetAccount.current = viewId;
@@ -1213,6 +1231,8 @@ function App() {
       settingsTimer.current = 0;
     }
     settingOverrides.current = {};
+    settingOverrideSeq.current = {};
+    settingsTargetAccount.current = accountId;
     const alreadyRunning = Boolean(target.engine_active || target.running);
     const result = alreadyRunning ? await invoke("switch_account", [accountId, false]) : await invoke("set_view_account", [accountId]);
     if (result?.ok) {
@@ -1703,5 +1723,76 @@ function App() {
     onRemove: remove
   }));
 }
-ReactDOM.createRoot(document.getElementById("root")).render(/*#__PURE__*/React.createElement(App, null));
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = {
+      error: null,
+      retryKey: 0
+    };
+  }
+  static getDerivedStateFromError(error) {
+    return {
+      error
+    };
+  }
+  componentDidCatch(error) {
+    try {
+      const msg = String(error && error.message || error || "render-error").slice(0, 400);
+      call("report_client_error", [`ErrorBoundary: ${msg}`]).catch(() => {});
+    } catch {}
+  }
+  render() {
+    if (this.state.error) {
+      return /*#__PURE__*/React.createElement("div", {
+        style: {
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          padding: 24,
+          background: "var(--paper)",
+          color: "var(--ink)"
+        }
+      }, /*#__PURE__*/React.createElement("div", {
+        style: {
+          maxWidth: 420,
+          textAlign: "center"
+        }
+      }, /*#__PURE__*/React.createElement("h2", {
+        style: {
+          margin: "0 0 8px",
+          fontSize: 16,
+          fontWeight: 600
+        }
+      }, "\u754C\u9762\u9047\u5230\u5F02\u5E38"), /*#__PURE__*/React.createElement("p", {
+        style: {
+          margin: "0 0 18px",
+          fontSize: 13,
+          color: "var(--ink-2)"
+        }
+      }, "\u540E\u53F0\u4EFB\u52A1\u4ECD\u5728\u8FD0\u884C\u3002\u53EF\u4EE5\u5C1D\u8BD5\u91CD\u65B0\u52A0\u8F7D\u754C\u9762\uFF0C\u6216\u6253\u5F00\u65E5\u5FD7\u76EE\u5F55\u67E5\u770B\u8BE6\u60C5\u3002"), /*#__PURE__*/React.createElement("div", {
+        style: {
+          display: "flex",
+          gap: 8,
+          justifyContent: "center"
+        }
+      }, /*#__PURE__*/React.createElement("button", {
+        type: "button",
+        className: "btn primary",
+        onClick: () => this.setState(s => ({
+          error: null,
+          retryKey: s.retryKey + 1
+        }))
+      }, "\u91CD\u8BD5\u754C\u9762"), /*#__PURE__*/React.createElement("button", {
+        type: "button",
+        className: "btn",
+        onClick: () => call("open_logs", [""]).catch(() => {})
+      }, "\u6253\u5F00\u65E5\u5FD7\u76EE\u5F55"))));
+    }
+    return /*#__PURE__*/React.createElement(React.Fragment, {
+      key: this.state.retryKey
+    }, this.props.children);
+  }
+}
+ReactDOM.createRoot(document.getElementById("root")).render(/*#__PURE__*/React.createElement(ErrorBoundary, null, /*#__PURE__*/React.createElement(App, null)));
 })();

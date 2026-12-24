@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"4a48ae048c6af411a7a83ae91b5ae1a1366f132158006bc7e0d2554eb12a800c","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"e37b6e1c03a1ea212b7fcd888a59ae14a673e04b0f1d28fbdf13e0b54d82de5b"} */
+/* BiliOshi JSX {"code_sha256":"d7a7488e7fbe27193fde751838535503799797b85358b216d4834a685835ddcb","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"12f0480481b9014d1876224d386fceffdc3952cc6fb96ed2d1d21321cf2a5e70"} */
 (function () {
 "use strict";
 /* Dialogs keep focus inside the active view and restore it on close. */
@@ -49,9 +49,9 @@ function Modal({
         first.focus();
       }
     };
-    node.addEventListener("keydown", keydown);
+    document.addEventListener("keydown", keydown);
     return () => {
-      node.removeEventListener("keydown", keydown);
+      document.removeEventListener("keydown", keydown);
       previous?.focus?.();
     };
   }, []);
@@ -857,7 +857,7 @@ const SafetyModal = ({
     type: "button",
     className: "btn primary",
     onClick: () => {
-      dialogRef.current?.close();
+      onClose();
       onScan(account?.id || "");
     },
     disabled: busy

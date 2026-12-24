@@ -21,13 +21,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot protect application data directory' }
 $running = @(Get-CimInstance Win32_Process -Filter "Name='BiliOshi.exe'" | Where-Object { $_.ExecutablePath -eq $installedExe })
 if ((Test-Path -LiteralPath $installedExe) -and $running) {
     Start-Process -FilePath $installedExe -ArgumentList '--command exit' -WindowStyle Hidden -Wait
-    for ($attempt=0; $attempt -lt 20; $attempt++) {
+    for ($attempt=0; $attempt -lt 70; $attempt++) {
         $running = @(Get-CimInstance Win32_Process -Filter "Name='BiliOshi.exe'" | Where-Object { $_.ExecutablePath -eq $installedExe })
         if (-not $running) { break }
         Start-Sleep -Milliseconds 500
     }
     if ($running) { throw 'Existing BiliOshi process has not exited; installation stopped' }
 }
+$backupExe = $null
 if (Test-Path -LiteralPath $installedExe) {
     $backupExe = Join-Path $installDir ('BiliOshi.previous-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.exe')
     Copy-Item -LiteralPath $installedExe -Destination $backupExe
@@ -67,8 +68,21 @@ if (Test-Path -LiteralPath $obsoleteExtension) {
     if ($resolvedExtension -ine $expectedExtension) { throw 'Unexpected extension cleanup path' }
     Remove-Item -LiteralPath $resolvedExtension -Recurse -Force
 }
-$diagnostic = Start-Process -FilePath $installedExe -ArgumentList '--diagnostic' -WindowStyle Hidden -Wait -PassThru
-if ($diagnostic.ExitCode -ne 0) { throw 'Installed EXE diagnostic failed' }
+$diagTempDir = Join-Path ([System.IO.Path]::GetTempPath()) ('bilioshi-diag-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $diagTempDir -Force | Out-Null
+try {
+    $env:BILIOSHI_APP_DATA = $diagTempDir
+    $diagnostic = Start-Process -FilePath $installedExe -ArgumentList '--diagnostic' -WindowStyle Hidden -Wait -PassThru
+    if ($diagnostic.ExitCode -ne 0) {
+        if ($backupExe -and (Test-Path -LiteralPath $backupExe)) {
+            Copy-Item -LiteralPath $backupExe -Destination $installedExe -Force
+        }
+        throw 'Installed EXE diagnostic failed (previous executable restored)'
+    }
+} finally {
+    $env:BILIOSHI_APP_DATA = $dataDir
+    Remove-Item -LiteralPath $diagTempDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 $legacyCookie = Join-Path (Split-Path $LegacyRoot -Parent) '.asoul-support-data\.cookies.json'
 $migrationArgs = @('--protect-credentials')
@@ -78,9 +92,11 @@ if (Test-Path -LiteralPath $legacyCookie) {
 $migration = Start-Process -FilePath $installedExe -ArgumentList $migrationArgs -WindowStyle Hidden -Wait -PassThru
 if ($migration.ExitCode -ne 0) { throw 'Protected credential migration failed' }
 $settings = Get-Content -LiteralPath $settingsFile -Raw -Encoding utf8 | ConvertFrom-Json
-$targetPaused = if (-not $hadSettings) { -not [bool]$Activate } elseif ($Activate -and ($settings.paused -eq $true)) { $false } else { $null }
-if ($null -ne $targetPaused -and $settings.paused -ne $targetPaused) {
-    $settings.paused = $targetPaused
+$hasPaused = $null -ne $settings.PSObject.Properties['paused']
+$currentPaused = if ($hasPaused) { [bool]$settings.paused } else { $null }
+$targetPaused = if (-not $hadSettings) { -not [bool]$Activate } elseif ($Activate -and ($currentPaused -eq $true)) { $false } else { $null }
+if ($null -ne $targetPaused -and (-not $hasPaused -or $currentPaused -ne $targetPaused)) {
+    $settings | Add-Member -NotePropertyName paused -NotePropertyValue $targetPaused -Force
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($settingsFile, (($settings | ConvertTo-Json -Depth 10) + [Environment]::NewLine), $utf8NoBom)
 }

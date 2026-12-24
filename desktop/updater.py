@@ -522,6 +522,16 @@ class DesktopUpdater:
             staged = self._staged_path
             expected_sha = self._staged_sha256
             ver = self._ready_version
+            # Reserve the applying state under lock so concurrent manual/auto
+            # calls cannot spawn two --apply-update helpers simultaneously.
+            self._status = "applying"
+
+        def _revert_ready(waiting_reason=""):
+            with self._lock:
+                if self._status == "applying":
+                    self._status = "ready"
+                if waiting_reason:
+                    self._waiting_reason = waiting_reason
 
         if staged is None or not staged.is_file():
             with self._lock:
@@ -540,13 +550,13 @@ class DesktopUpdater:
                 self._notify_change()
                 return {"ok": False, "error": self._error}
         except OSError:
+            _revert_ready()
             return {"ok": False, "error": "无法读取更新包文件，请稍后重试。"}
 
         if not manual:
             blocker = self._safe_idle_blocker()
-            with self._lock:
-                self._waiting_reason = blocker
             if blocker:
+                _revert_ready(waiting_reason=blocker)
                 self._notify_change()
                 return {"ok": False, "deferred": True, "error": blocker}
 
@@ -572,11 +582,11 @@ class DesktopUpdater:
             )
         except OSError as exc:
             supervisor.end_update(self.root, token)
+            _revert_ready()
             logging.exception("Cannot spawn --apply-update helper: %s", exc)
             return {"ok": False, "error": "无法启动更新安装程序，请查看日志。"}
 
         with self._lock:
-            self._status = "applying"
             self._waiting_reason = ""
         logging.info("Applying update version=%s target=%s manual=%s", ver, self._executable, manual)
         self._notify_change()
@@ -674,8 +684,9 @@ def _spawn_installed(target_exe, root, *args):
     )
 
 
-def _wait_for_healthy_launch(root, child, launch_wall, *, timeout=25.0):
+def _wait_for_healthy_launch(root, child, launch_wall, *, target_exe=None, timeout=25.0):
     deadline = time.monotonic() + timeout
+    expected_exe = os.path.normcase(os.path.realpath(target_exe)) if target_exe else None
     while time.monotonic() < deadline:
         desired = read_json(root / "supervisor-desired.json", {})
         if isinstance(desired, dict) and desired.get("running") is False:
@@ -692,7 +703,14 @@ def _wait_for_healthy_launch(root, child, launch_wall, *, timeout=25.0):
         ):
             ident = process_identity(health["pid"])
             if ident is not None:
-                return True
+                exe_matches = expected_exe is None or ident.get("executable") == expected_exe
+                pid_matches = (
+                    child is None
+                    or child.poll() is not None
+                    or health["pid"] == child.pid
+                )
+                if exe_matches and pid_matches:
+                    return True
         if child is not None and child.poll() is not None:
             time.sleep(0.8)
             probe = Mutex(instance_name(root))
@@ -704,8 +722,8 @@ def _wait_for_healthy_launch(root, child, launch_wall, *, timeout=25.0):
             if child.returncode != 0:
                 return False
         time.sleep(0.4)
-    # Process stayed alive without crashing through the startup window.
-    return child is None or child.poll() is None
+    # No healthy heartbeat was confirmed within the startup window.
+    return False
 
 
 def run_apply_update(
@@ -743,13 +761,17 @@ def run_apply_update(
     use_tk = bool(tk or desired_before.get("tk"))
 
     backup_exe = None
+    replaced = False
     tmp_exe = target_exe.parent / f"{target_exe.name}.new-{os.getpid()}"
+    rb_tmp_exe = target_exe.parent / f"{target_exe.name}.rollback-{os.getpid()}"
     child = None
     try:
         if wait_mutexes:
             base = instance_name(root)
-            _wait_for_mutex_release(base + "-supervisor", timeout=20.0)
-            _wait_for_mutex_release(base, timeout=45.0)
+            if not _wait_for_mutex_release(base + "-supervisor", timeout=20.0):
+                raise RuntimeError("旧版守护进程尚未退出，中止替换更新")
+            if not _wait_for_mutex_release(base, timeout=45.0):
+                raise RuntimeError("旧版主进程尚未退出，中止替换更新")
 
         target_exe.parent.mkdir(parents=True, exist_ok=True)
         expected_digest = sha256_file(source_exe)
@@ -763,6 +785,7 @@ def run_apply_update(
             _retry_fs(lambda: shutil.copy2(target_exe, backup_exe), timeout=replace_timeout)
 
         _retry_fs(lambda: os.replace(tmp_exe, target_exe), timeout=replace_timeout)
+        replaced = True
         if backup_exe is not None:
             _prune_backups(target_exe.parent, target_exe.stem, target_exe.suffix, keep=2)
 
@@ -778,7 +801,11 @@ def run_apply_update(
                 launch_args.append("--show")
             launch_wall = time.time()
             child = launcher(target_exe, root, *launch_args)
-            if not health_waiter(root, child, launch_wall):
+            if health_waiter is _wait_for_healthy_launch:
+                healthy = health_waiter(root, child, launch_wall, target_exe=target_exe)
+            else:
+                healthy = health_waiter(root, child, launch_wall)
+            if not healthy:
                 raise RuntimeError("更新后新进程启动自检未通过")
 
         update_updater_state(
@@ -800,7 +827,7 @@ def run_apply_update(
         return 0
     except Exception as exc:
         logging.exception("Applying update failed; attempting rollback: %s", exc)
-        if backup_exe is not None and backup_exe.is_file():
+        if replaced and backup_exe is not None and backup_exe.is_file():
             rb_token = supervisor.begin_update(root, seconds=120)
             try:
                 if child is not None and child.poll() is None:
@@ -811,12 +838,20 @@ def run_apply_update(
                         child.terminate()
                 if wait_mutexes:
                     _wait_for_mutex_release(instance_name(root), timeout=15.0)
-                _retry_fs(lambda: shutil.copy2(backup_exe, target_exe), timeout=replace_timeout)
+                backup_digest = sha256_file(backup_exe)
+                shutil.copy2(backup_exe, rb_tmp_exe)
+                if sha256_file(rb_tmp_exe) != backup_digest:
+                    raise RuntimeError("回滚临时文件校验失败")
+                _retry_fs(lambda: os.replace(rb_tmp_exe, target_exe), timeout=replace_timeout)
                 mark_skipped_version(root, APP_VERSION, "更新后启动失败，已自动回退至上一版本")
                 logging.warning("Rolled back executable from %s", backup_exe)
             except Exception:
                 logging.exception("Rollback failed")
             finally:
+                try:
+                    rb_tmp_exe.unlink(missing_ok=True)
+                except OSError:
+                    pass
                 supervisor.end_update(root, rb_token)
             if should_run:
                 try:
@@ -828,6 +863,7 @@ def run_apply_update(
     finally:
         try:
             tmp_exe.unlink(missing_ok=True)
+            rb_tmp_exe.unlink(missing_ok=True)
         except OSError:
             pass
         if active_token:

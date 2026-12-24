@@ -168,6 +168,7 @@ class Supervisor:
         self.failures = 0
         self.last_poll = -POLL_SECONDS
         self.child = None
+        self.child_started = 0.0
 
     def _backoff(self, now):
         self.failures += 1
@@ -184,8 +185,8 @@ class Supervisor:
                 and all(_number(health.get(key)) for key in (
                     "started", "updated", "last_tick", "last_status_publish",
                 ))
-                and created - 1 <= health["started"] <= health["updated"]
-                and all(0 <= wall - health[key] <= HEALTH_TIMEOUT for key in (
+                and created - 5 <= health["started"] <= health["updated"] + 5
+                and all(-5 <= wall - health[key] <= HEALTH_TIMEOUT for key in (
                     "updated", "last_tick", "last_status_publish",
                 )))
 
@@ -207,11 +208,16 @@ class Supervisor:
         if self.child is not None:
             if self.child.poll() is not None:
                 self.child = None
+                self.child_started = 0.0
         record = _read(self.root / "desktop-process.json")
         identity = None
         if (type(record.get("pid")) is int and type(record.get("created")) is int
                 and record.get("executable") == os.path.normcase(os.path.realpath(sys.executable))):
-            identity = process_identity(record["pid"])
+            try:
+                identity = process_identity(record["pid"])
+            except PermissionError:
+                # Reused PID now owned by a privileged/other-user process.
+                identity = None
         if not identity or identity != record:
             if self.target is not None:
                 logging.warning("Guardian noticed desktop process exited or changed pid=%s", self.target.get("pid"))
@@ -219,6 +225,28 @@ class Supervisor:
                 self.target = None
             self.stale_checks = 0
             self.exit_requested = None
+            if (
+                self.child is not None
+                and self.child_started
+                and now - self.child_started >= STARTUP_GRACE + EXIT_GRACE
+            ):
+                child_pid = getattr(self.child, "pid", None)
+                child_ident = None
+                if type(child_pid) is int:
+                    try:
+                        child_ident = process_identity(child_pid)
+                    except PermissionError:
+                        child_ident = None
+                if child_ident and child_ident.get("executable") == os.path.normcase(os.path.realpath(sys.executable)):
+                    logging.warning("Guardian terminating wedged startup child pid=%s", child_pid)
+                    terminate_verified(child_ident)
+                else:
+                    try:
+                        self.child.terminate()
+                    except OSError:
+                        pass
+                self.child = None
+                self.child_started = 0.0
             if now >= self.next_start:
                 # Recheck intent/lease before every launch; the main mutex also
                 # rejects duplicates if a user launch wins this race.
@@ -231,6 +259,7 @@ class Supervisor:
                 if self.child is None:
                     logging.info("Guardian restarting desktop attempt=%s", self.failures)
                     self.child = _spawn(self.root, "--supervised", *(["--tk"] if desired.get("tk") else []))
+                    self.child_started = now
                     self.next_start = max(self.next_start, now + STARTUP_GRACE)
             return True
         if identity != self.target:

@@ -594,7 +594,11 @@ def build_readonly_snapshot(target, *, anonymous=False, now=None) -> dict:
             except Exception:
                 summary = dict(row)
             account_root = target.store.account_root(aid)
-            members = load_account_members(account_root)
+            try:
+                members = load_account_members(account_root)
+            except (OSError, ValueError):
+                logging.warning("Ignoring unreadable members.json for mobile sync account=%s", aid)
+                members = []
             engine = target.engine_for(aid) if hasattr(target, "engine_for") else None
             accounts.append(
                 _project_one_account(
@@ -613,7 +617,11 @@ def build_readonly_snapshot(target, *, anonymous=False, now=None) -> dict:
         global_paused = bool(getattr(target, "paused", False))
         mode = "single"
         root = Path(target.root)
-        members = load_account_members(root) if (root / ACCOUNT_MARKER).exists() else load_members(root)
+        try:
+            members = load_account_members(root) if (root / ACCOUNT_MARKER).exists() else load_members(root)
+        except (OSError, ValueError):
+            logging.warning("Ignoring unreadable members.json for mobile sync")
+            members = []
         cred_path = root / "credentials.json"
         signed_in = cred_path.exists()
         try:
@@ -750,6 +758,7 @@ class MobileSnapshotSyncer:
         self._on_change = on_change
         self._sender = sender
         self._clock = clock
+        self._mono_clock = time.monotonic if clock is time.time else clock
         self._lock = threading.RLock()
         self._push_lock = threading.Lock()
         self._wake = threading.Event()
@@ -758,10 +767,12 @@ class MobileSnapshotSyncer:
         self._syncing = False
         self._last_sync_at = 0.0
         self._last_attempt_at = 0.0
+        self._last_attempt_mono = 0.0
         self._last_result = ""
         self._last_error = ""
         self._consecutive_failures = 0
         self._next_sync_at = 0.0
+        self._next_sync_mono = 0.0
         self._last_hash = ""
         self._last_pushed_config = None
         self._restore_persisted_state()
@@ -815,6 +826,7 @@ class MobileSnapshotSyncer:
     def wake(self):
         with self._lock:
             self._next_sync_at = 0.0
+            self._next_sync_mono = 0.0
         self._wake.set()
 
     def close(self):
@@ -860,6 +872,7 @@ class MobileSnapshotSyncer:
                 return {"ok": False, "error": "请先保存写入口令", "mobile_sync": self.status()}
 
             now = self._clock()
+            now_mono = self._mono_clock()
             snap = build_readonly_snapshot(self.target, anonymous=cfg["anonymous"], now=now)
             digest = snapshot_fingerprint(snap)
             cfg_key = (endpoint, cfg["anonymous"])
@@ -872,9 +885,11 @@ class MobileSnapshotSyncer:
                 )
                 if not force and unchanged:
                     self._next_sync_at = now + cfg["interval_seconds"]
+                    self._next_sync_mono = now_mono + cfg["interval_seconds"]
                     return {"ok": True, "skipped": True, "mobile_sync": self.status()}
                 self._syncing = True
                 self._last_attempt_at = now
+                self._last_attempt_mono = now_mono
             self._notify()
 
             try:
@@ -884,6 +899,7 @@ class MobileSnapshotSyncer:
                 result = {"ok": False, "error": redact(f"同步异常（{type(exc).__name__}）")}
 
             finished = self._clock()
+            finished_mono = self._mono_clock()
             with self._lock:
                 self._syncing = False
                 if result.get("ok"):
@@ -894,6 +910,7 @@ class MobileSnapshotSyncer:
                     self._last_error = ""
                     self._consecutive_failures = 0
                     self._next_sync_at = finished + cfg["interval_seconds"]
+                    self._next_sync_mono = finished_mono + cfg["interval_seconds"]
                     self._persist_state(digest, finished, cfg_key)
                 else:
                     self._last_result = "error"
@@ -902,6 +919,7 @@ class MobileSnapshotSyncer:
                     idx = min(self._consecutive_failures - 1, len(BACKOFF_SECONDS) - 1)
                     delay = max(cfg["interval_seconds"], BACKOFF_SECONDS[idx])
                     self._next_sync_at = finished + delay
+                    self._next_sync_mono = finished_mono + delay
             self._notify()
 
             if result.get("ok"):
@@ -917,14 +935,19 @@ class MobileSnapshotSyncer:
             if not cfg["enabled"] or not cfg["endpoint"] or not has_mobile_sync_token(self.root):
                 with self._lock:
                     self._next_sync_at = 0.0
+                    self._next_sync_mono = 0.0
                 self._wake.wait(30.0)
                 self._wake.clear()
                 continue
 
-            now = self._clock()
+            now_mono = self._mono_clock()
             with self._lock:
-                wait_for = max(0.0, self._next_sync_at - now) if self._next_sync_at else 0.0
-                since_last = now - self._last_attempt_at if self._last_attempt_at else MIN_PUSH_INTERVAL
+                wait_for = max(0.0, self._next_sync_mono - now_mono) if self._next_sync_mono else 0.0
+                since_last = (
+                    max(0.0, now_mono - self._last_attempt_mono)
+                    if self._last_attempt_mono
+                    else MIN_PUSH_INTERVAL
+                )
                 if since_last < MIN_PUSH_INTERVAL and self._consecutive_failures == 0:
                     wait_for = max(wait_for, MIN_PUSH_INTERVAL - since_last)
             if wait_for > 0:

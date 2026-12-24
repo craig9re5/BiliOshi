@@ -435,9 +435,10 @@ class AccountHost:
 
     def _ensure_engine(self, account_id):
         row = self.store.get(account_id)
-        engine = self.engines.get(account_id)
-        if engine is not None:
-            return engine
+        with self._state_lock:
+            engine = self.engines.get(account_id)
+            if engine is not None:
+                return engine
         account_root = self.store.ensure_root(account_id, row["uid"])
         initialize(account_root, [])
         lock = FileLock(account_root / "locks" / "engine.lock", timeout=0)
@@ -454,8 +455,21 @@ class AccountHost:
             lock.close()
             raise
         with self._state_lock:
-            self.engines[account_id] = engine
-            self.locks[account_id] = lock
+            existing = self.engines.get(account_id)
+            if existing is not None:
+                loser_engine, loser_lock = engine, lock
+                engine = existing
+            else:
+                self.engines[account_id] = engine
+                self.locks[account_id] = lock
+                loser_engine = loser_lock = None
+        if loser_engine is not None:
+            try:
+                loser_engine.close()
+            except Exception:
+                logging.exception("Cannot close duplicate account engine %s", account_id)
+        if loser_lock is not None:
+            loser_lock.close()
         return engine
 
     def _close_engine(self, account_id):
@@ -829,32 +843,33 @@ class AccountHost:
 
     def reload_account(self, account_id):
         """Rebuild an Engine after its credential envelope changed."""
-        existing = self.engine_for(account_id)
-        was_running = (self.active_id == account_id) or (
-            existing is not None and not existing.suspended
-        )
-        self._close_engine(account_id)
-        with self._bg_daily_lock:
-            self._bg_daily_state.pop(account_id, None)
-            self._bg_daily_settings.pop(account_id, None)
-        row = self.store.get(account_id)
-        if not self.store.has_credentials(account_id):
-            if row.get("watch_enabled"):
-                self.store.set_watch_enabled(account_id, False)
-            if self.active_id == account_id:
-                remaining = self.active_engine_ids()
-                if remaining:
-                    self.active_id = remaining[0]
-                    self.store.set_active_view(self.active_id)
-                    self.view_id = self.active_id
-            return
-        if was_running and row["status"] == "ok":
-            engine = self._ensure_engine(account_id)
-            engine.start()
-            if self.global_paused:
-                engine.suspend("global_paused")
-            else:
-                engine.activate()
+        with self._switch_lock:
+            existing = self.engine_for(account_id)
+            was_running = (self.active_id == account_id) or (
+                existing is not None and not existing.suspended
+            )
+            self._close_engine(account_id)
+            with self._bg_daily_lock:
+                self._bg_daily_state.pop(account_id, None)
+                self._bg_daily_settings.pop(account_id, None)
+            row = self.store.get(account_id)
+            if not self.store.has_credentials(account_id):
+                if row.get("watch_enabled"):
+                    self.store.set_watch_enabled(account_id, False)
+                if self.active_id == account_id:
+                    remaining = self.active_engine_ids()
+                    if remaining:
+                        self.active_id = remaining[0]
+                        self.store.set_active_view(self.active_id)
+                        self.view_id = self.active_id
+                return
+            if was_running and row["status"] == "ok":
+                engine = self._ensure_engine(account_id)
+                engine.start()
+                if self.global_paused:
+                    engine.suspend("global_paused")
+                else:
+                    engine.activate()
 
     def remove_account(self, account_id):
         with self._switch_lock:

@@ -2,6 +2,8 @@
 
 import logging
 import os
+from pathlib import Path
+import threading
 import time
 from bilioshi.application import AppContext
 from bilioshi.runtime import update_json
@@ -148,12 +150,16 @@ class RoomStateRecorder:
         from bilioshi.runtime import read_json
         from bilioshi import safety
 
-        saved = read_json(self.path.parent.parent / "credentials.json", {})
-        hold = safety.status(saved.get("SESSDATA"), self.path.parent.parent)
-        if safety.blocks_watch(hold):
-            self.state.update(phase="账号保护暂停", error=hold["reason"], safety=hold)
-            self.save()
-            return
+        try:
+            saved = read_json(self.path.parent.parent / "credentials.json", {})
+            sessdata = saved.get("SESSDATA") if isinstance(saved, dict) else None
+            hold = safety.status(sessdata, self.path.parent.parent)
+            if safety.blocks_watch(hold):
+                self.state.update(phase="账号保护暂停", error=hold["reason"], safety=hold)
+                self.save()
+                return
+        except (OSError, ValueError, RuntimeError):
+            logging.warning("Cannot inspect safety status while finishing worker")
         stopped = (self.state.get("result") or {}).get("stopped_reason")
         if code:
             self.state.update(
@@ -167,15 +173,32 @@ class RoomStateRecorder:
         self.save()
 
 
+_INPROC_ROOM_LOCKS_GUARD = threading.Lock()
+_INPROC_ROOM_LOCKS = {}
+
+
+def _acquire_inproc_room_lock(root, room):
+    key = (str(Path(root).resolve()).lower(), int(room))
+    with _INPROC_ROOM_LOCKS_GUARD:
+        lock = _INPROC_ROOM_LOCKS.setdefault(key, threading.Lock())
+    return lock if lock.acquire(blocking=False) else None
+
+
 def watch(root, room, skip_actions=False, *, watch_only=False, stop_event=None, worker_pid=None):
     config, members = load_config(root)
     # The legacy skip_actions flag remains ignored for command compatibility.
     if watch_only:
         config = {**config, "auto_revive": False, "auto_danmaku_intimacy": False, "auto_like": False}
-    member = next((m for m in members if m["room"] == room))
+    member = next((m for m in members if m["room"] == room), None)
+    if member is None:
+        return 0
     mutex = Mutex(instance_name(root) + f"-room-{room}") if stop_event is None else None
     if mutex is not None and not mutex.acquired:
         mutex.close()
+        return 0
+    inproc_lock = _acquire_inproc_room_lock(root, room) if stop_event is not None else None
+    if stop_event is not None and inproc_lock is None:
+        logging.warning("Skipping duplicate in-process worker while previous worker is still exiting room=%s", room)
         return 0
     recorder = RoomStateRecorder(
         root / "state" / f"{room}.json",
@@ -200,6 +223,12 @@ def watch(root, room, skip_actions=False, *, watch_only=False, stop_event=None, 
         recorder.state.update(phase="运行失败", error=detail[:180])
         return 1
     finally:
-        recorder.finish(code)
-        if mutex is not None:
-            mutex.close()
+        try:
+            recorder.finish(code)
+        except Exception:
+            logging.exception("Failed to persist worker finish state room=%s", room)
+        finally:
+            if inproc_lock is not None:
+                inproc_lock.release()
+            if mutex is not None:
+                mutex.close()

@@ -326,7 +326,12 @@ class Engine:
             handle = spawn_inproc(self.root, args, on_done=self.wake)
             if handle is not None:
                 return handle
-        env = {**os.environ, "BILIOSHI_APP_DATA": str(self.root), "PYTHONIOENCODING": "utf-8"}
+        env = {
+            **os.environ,
+            "BILIOSHI_APP_DATA": str(self.root),
+            "PYTHONIOENCODING": "utf-8",
+            "PYINSTALLER_RESET_ENVIRONMENT": "1",
+        }
         proc = subprocess.Popen(
             command(*args),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -960,8 +965,9 @@ class Engine:
                         else:
                             self._daily_state.clear_settle()
                     self.safety = self.application.safety_status()
-                    self.persist()
-                    self._bump_rev()
+                    if not self.stopping.is_set() and not self.suspended:
+                        self.persist()
+                        self._bump_rev()
                 return res
             finally:
                 with self.lock:
@@ -1263,8 +1269,20 @@ class Engine:
             if self.probe.poll() is None and now - self.probe_started > 180:
                 logging.warning("Probe timed out after 180s pid=%s", self.probe.pid)
                 self.probe.kill()
-                self.probe.wait()
+                try:
+                    self.probe.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    logging.warning("Timed-out probe did not exit within 5s pid=%s; abandoning", self.probe.pid)
                 self.error = "网络检查超时，稍后重试。"
+                if self.probe.poll() is None:
+                    if self.probe_path is not None:
+                        try:
+                            self.probe_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        self.probe_path = None
+                    self.probe = None
+                    return
             if self.probe.poll() is not None:
                 holder = getattr(self.probe, "_probe_holder", None)
                 if isinstance(holder, dict) and isinstance(holder.get("result"), dict):

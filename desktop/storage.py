@@ -145,8 +145,11 @@ def read_status(root, max_age=15):
 
 
 def send_command(root, command):
+    import uuid
+
     if command not in {"pause", "resume", "check", "show", "exit", "login"}:
         raise ValueError("未知命令")
     write_json(
-        root / "commands" / f"{time.time_ns()}.json", {"command": command, "created": time.time()}
+        root / "commands" / f"{time.time_ns()}-{uuid.uuid4().hex[:8]}.json",
+        {"command": command, "created": time.time()},
     )

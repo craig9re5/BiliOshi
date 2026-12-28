@@ -206,7 +206,9 @@ if __name__ == "__main__":
     parser.add_argument("--scope", choices=("unpushed", "all"), default="unpushed",
                         help="unpushed scans local-only commits; all scans full HEAD history")
     parser.add_argument("--tracked-only", action="store_true",
-                        help="scan only Git-tracked files (ignore untracked working dirs)")
+                        help="scan only Git-tracked files (now the CLI default)")
+    parser.add_argument("--include-untracked", action="store_true",
+                        help="also scan untracked working-tree files")
     parser.add_argument("--ci", action="store_true",
                         help="CI mode: equivalent to --scope all --tracked-only")
     parser.add_argument("--private-credentials", type=Path, action="append", default=[],
@@ -217,7 +219,7 @@ if __name__ == "__main__":
         for path in args.private_credentials:
             values.update(private_values_from_file(path))
         scope = "all" if args.ci else args.scope
-        tracked_only = args.ci or args.tracked_only
+        tracked_only = True if args.ci or args.tracked_only else (not args.include_untracked)
         result = scan(not args.no_history, args.root, values, scope=scope, tracked_only=tracked_only)
     except Exception:
         print(json.dumps({"error": "Public scan failed; no secret details are printed"}))

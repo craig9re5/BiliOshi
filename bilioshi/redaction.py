@@ -28,6 +28,7 @@ _WIN_HOME = re.compile(
 _POSIX_HOME = re.compile(r"/(?:home|Users)/[A-Za-z0-9_.\-]+")
 _HEADER_SECRET = re.compile(r"(?im)((?:set-cookie|cookie|authorization)\s*:\s*)[^\r\n]+")
 _MAX_KNOWN_SECRETS = 512
+_MISSING = object()
 _known = {}
 _sorted_known = ()
 _lock = threading.Lock()
@@ -90,7 +91,7 @@ def forget_secrets(value):
                 with _lock:
                     changed = False
                     for variant in variants:
-                        if _known.pop(variant, None) is not None:
+                        if _known.pop(variant, _MISSING) is not _MISSING:
                             changed = True
                     if changed:
                         _rebuild_sorted_known()

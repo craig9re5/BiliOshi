@@ -8,8 +8,13 @@ if not getattr(sys, "frozen", False):
 from bilioshi import members as _implementation
 
 if __name__ == "__main__":
-    from bilioshi.entrypoints import run_cli
+    import argparse
 
-    raise SystemExit(run_cli(_implementation.main))
+    parser = argparse.ArgumentParser(
+        description="bilioshi.members 的兼容导入层，不包含独立命令行入口。查询或管理关注主播请使用 scripts/lookup.py 或桌面端。"
+    )
+    parser.parse_args()
+    print(parser.description, file=sys.stderr)
+    raise SystemExit(2)
 else:
     sys.modules[__name__] = _implementation

@@ -626,7 +626,7 @@ def _collect_root_entries(base_dir, prefix, *, include_state, max_log_bytes, max
         if state_dir.is_dir():
             for path in sorted(state_dir.iterdir()):
                 if path.is_file() and path.suffix.lower() == ".json" and not _is_sensitive_file(path):
-                    if path.name.startswith("accounts"):
+                    if path.name.startswith("accounts") or path.name == "account-bindings.json":
                         continue
                     entries.append(("json", f"{prefix}/state/{path.name}", path))
             tasks_dir = state_dir / "tasks"

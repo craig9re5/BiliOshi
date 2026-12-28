@@ -110,6 +110,9 @@ def _main(args, _gateway):
         if not targets:
             print(f"❌ 未找到成员: {args.members}")
             return 1
+    if not targets:
+        print("ℹ️  当前关注列表为空，请先在桌面端添加主播或配置 members.json")
+        return 0
     statuses, live_members, offline_names, unknown_names = discover(
         targets, sessdata, bili_jct, _gateway
     )

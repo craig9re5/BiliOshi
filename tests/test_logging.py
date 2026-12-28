@@ -270,6 +270,7 @@ class DiagnosticsAndContextTests(unittest.TestCase):
         with zipfile.ZipFile(zip_path) as zf:
             names = zf.namelist()
             self.assertFalse(any("credentials.json" in n or "notifications.sqlite3" in n for n in names))
+            self.assertFalse(any("account-bindings.json" in n for n in names))
             self.assertIn("environment.json", names)
             self.assertIn("summary.md", names)
             self.assertIn("manifest.json", names)

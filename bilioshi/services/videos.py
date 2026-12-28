@@ -64,6 +64,8 @@ def format_output(
     lines = [f"🌟 B 站视频{action_str}结果", ""]
     total_videos = 0
     total_success = 0
+    total_skipped = 0
+    total_failed = 0
     current_member = None
     for r in all_results:
         if r["member"] != current_member:
@@ -73,20 +75,22 @@ def format_output(
         title_short = r["title"][:30] + ("..." if len(r["title"]) > 30 else "")
         dt = datetime.fromtimestamp(r["created"], _gateway.CST).strftime("%m-%d")
         action_icons = []
-        all_ok = True
         for a in r["actions"]:
             act = a["action"]
             if a.get("success"):
                 if a.get("already_done"):
                     action_icons.append({"like": "👍⏭", "coin": "🪙⏭", "fav": "⭐⏭"}[act])
+                    total_skipped += 1
                 else:
                     action_icons.append({"like": "👍✅", "coin": "🪙✅", "fav": "⭐✅"}[act])
                     total_success += 1
             else:
                 action_icons.append({"like": "👍❌", "coin": "🪙❌", "fav": "⭐❌"}[act])
-                all_ok = False
+                total_failed += 1
         status = " ".join(action_icons)
         lines.append(f"    [{dt}] {title_short}  {status}")
     lines.append("")
-    lines.append(f"📊 共处理 {total_videos} 个视频")
+    lines.append(
+        f"📊 共处理 {total_videos} 个视频（成功 {total_success}，跳过 {total_skipped}，失败 {total_failed}）"
+    )
     return "\n".join(lines)

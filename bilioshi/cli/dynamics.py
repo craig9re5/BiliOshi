@@ -40,6 +40,9 @@ def main(argv=None, *, _gateway):
         if not targets:
             print(f"❌ 未找到成员: {args.members}")
             return 1
+    if not targets:
+        print("ℹ️  当前关注列表为空，请先在桌面端添加主播或配置 members.json")
+        return 0
     all_results = []
     for member in targets:
         print(f"  📡 正在获取 {member['name']} 的动态...", file=sys.stderr)

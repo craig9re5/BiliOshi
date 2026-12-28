@@ -8,8 +8,13 @@ if not getattr(sys, "frozen", False):
 from bilioshi import danmaku_pacing as _implementation
 
 if __name__ == "__main__":
-    from bilioshi.entrypoints import run_cli
+    import argparse
 
-    raise SystemExit(run_cli(_implementation.main))
+    parser = argparse.ArgumentParser(
+        description="bilioshi.danmaku_pacing 的兼容导入层，不包含独立命令行入口。弹幕签到请使用 scripts/checkin.py。"
+    )
+    parser.parse_args()
+    print(parser.description, file=sys.stderr)
+    raise SystemExit(2)
 else:
     sys.modules[__name__] = _implementation

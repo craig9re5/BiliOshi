@@ -65,6 +65,9 @@ def main(argv=None, *, _gateway):
             print(f"❌ 未找到指定成员：{args.members}")
             print(f"   可用成员：{', '.join((m['name'] for m in MEMBERS))}")
             return 1
+    if not targets:
+        print("ℹ️  当前关注列表为空，请先在桌面端添加主播或配置 members.json")
+        return 0
     if args.live_only:
         print("  📡 正在检测直播状态...", file=sys.stderr)
         live_status = _gateway.check_live_status(targets, sessdata, bili_jct)

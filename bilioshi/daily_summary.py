@@ -8,6 +8,13 @@ from typing import List
 from .runtime import data_dir
 
 _LOG_FILE = data_dir() / "logs" / "activity.jsonl"
+_INITIAL_LOG_FILE = _LOG_FILE
+
+
+def default_log_file() -> Path:
+    if _LOG_FILE != _INITIAL_LOG_FILE:
+        return Path(_LOG_FILE)
+    return data_dir() / "logs" / "activity.jsonl"
 
 
 def log_sources(path):
@@ -22,7 +29,7 @@ def log_sources(path):
 
 
 def load_recent(hours=24, log_file=None):
-    path = Path(log_file) if log_file else _LOG_FILE
+    path = Path(log_file) if log_file else default_log_file()
     cutoff = time.time() - hours * 3600
     sources = [path] if log_file else log_sources(path)
     records, starts = ([], {})
@@ -128,18 +135,62 @@ def build_summary(records: List[dict], hours=24):
     return "\n".join(lines)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hours", type=float, default=24)
     parser.add_argument("--log-file", type=Path, help="显式读取历史日志，默认使用统一活动日志")
-    args = parser.parse_args()
+    parser.add_argument("--json", action="store_true", help="输出结构化 JSON 结果")
+    args = parser.parse_args(argv)
     if args.hours <= 0:
         parser.error("hours 必须大于 0")
-    path = args.log_file or _LOG_FILE
+    path = args.log_file or default_log_file()
     segments = 0 if args.log_file else max(0, len(log_sources(path)) - 1)
+    records = load_recent(args.hours, path)
+    summary = build_summary(records, args.hours)
+    if args.json:
+        checks = [r for r in records if r.get("type") == "check"]
+        sessions = pair_sessions(records)
+        cutoff = time.time() - args.hours * 3600
+        session_rows = []
+        total_minutes = 0
+        for session in sessions:
+            start, end = session["start"], session["end"]
+            row = start or end
+            name = row.get("member", str(row.get("room", "未知直播间")))
+            if end:
+                minutes = min(max(0, end.get("minutes", 0)), max(0, int((end["ts"] - cutoff) / 60)))
+                total_minutes += minutes
+                delta = end.get("intimacy_delta")
+                session_rows.append({
+                    "member": name,
+                    "ended": True,
+                    "minutes": minutes,
+                    "stopped_reason": end.get("stopped_reason", "结束"),
+                    "intimacy_delta": delta if isinstance(delta, int) and delta >= 0 else None,
+                })
+            else:
+                session_rows.append({
+                    "member": name,
+                    "ended": False,
+                    "started_at": start.get("ts"),
+                })
+        print(json.dumps({
+            "ok": True,
+            "log_file": str(path),
+            "hours": args.hours,
+            "segments": segments,
+            "checks": len(checks),
+            "live_names": sorted({m["name"] for c in checks for m in c.get("live", [])}),
+            "unknown_names": sorted({name for c in checks for name in c.get("unknown", [])}),
+            "sessions": session_rows,
+            "total_minutes": total_minutes,
+            "summary": summary,
+        }, ensure_ascii=False, indent=2))
+        return 0
     print(f"日志来源：{path}" + (f"（另有 {segments} 个归档分段）" if segments else ""))
-    print(build_summary(load_recent(args.hours, path), args.hours))
+    print(summary)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

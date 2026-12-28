@@ -77,9 +77,8 @@ def fetch_user_dynamics(
             url += f"&offset={offset}"
         resp = _get(url, headers)
         require_data(resp, "获取动态")
-        items = resp.get("data", {}).get("items", [])
-        if not items:
-            break
+        data = resp.get("data") or {}
+        items = data.get("items") or []
         for item in items:
             dyn_id = item.get("id_str", "")
             dyn_type = item.get("type", "")
@@ -107,20 +106,25 @@ def fetch_user_dynamics(
                     "text": desc_text[:60],
                 }
             )
-        ordinary = [
-            item
-            for item in items
-            if item.get("modules", {}).get("module_tag", {}).get("text") != "置顶"
-        ]
-        timestamps = [
-            int(item.get("modules", {}).get("module_author", {}).get("pub_ts") or 0)
-            for item in ordinary
-        ]
-        if since is not None and timestamps and all((0 < stamp < since for stamp in timestamps)):
+        if items:
+            ordinary = [
+                item
+                for item in items
+                if item.get("modules", {}).get("module_tag", {}).get("text") != "置顶"
+            ]
+            timestamps = [
+                int(item.get("modules", {}).get("module_author", {}).get("pub_ts") or 0)
+                for item in ordinary
+            ]
+            if since is not None and timestamps and all((0 < stamp < since for stamp in timestamps)):
+                break
+        offset = data.get("offset", "")
+        has_more = bool(data.get("has_more", False))
+        if not has_more:
             break
-        offset = resp.get("data", {}).get("offset", "")
-        has_more = resp.get("data", {}).get("has_more", False)
-        if not has_more or not offset:
+        if not offset:
+            if require_complete:
+                raise RuntimeError("动态分页响应缺少下一页偏移量，未执行本成员点赞操作")
             break
         if offset in seen_offsets:
             raise RuntimeError("动态分页重复，无法确认完整范围")

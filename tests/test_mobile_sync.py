@@ -288,3 +288,34 @@ class MobileSyncTests(unittest.TestCase):
         skipped = restarted_syncer.sync_now(force=False)
         self.assertTrue(skipped.get("skipped"))
         self.assertEqual(len(sent), 1)
+
+    def test_token_rotation_is_atomic_on_validation_and_seal_failures(self):
+        old_token = "synthetic-old-mobile-token-123456"
+        new_token = "synthetic-new-mobile-token-654321"
+        save_mobile_sync_settings(
+            self.root,
+            {"enabled": True, "endpoint": "https://demo.workers.dev", "interval_seconds": 180, "anonymous": False},
+            write_token=old_token,
+        )
+        cred_path = self.root / "state" / "mobile-sync.credentials.json"
+        original_cred = cred_path.read_text(encoding="utf-8")
+
+        with patch("desktop.mobile_sync.discard") as discard_mock:
+            with self.assertRaises(ValueError):
+                save_mobile_sync_settings(
+                    self.root,
+                    {"enabled": True, "endpoint": "", "interval_seconds": 180, "anonymous": False},
+                    write_token=new_token,
+                )
+            discard_mock.assert_not_called()
+            self.assertEqual(cred_path.read_text(encoding="utf-8"), original_cred)
+
+            with patch("desktop.mobile_sync.seal", side_effect=RuntimeError("keyring down")):
+                with self.assertRaises(RuntimeError):
+                    save_mobile_sync_settings(
+                        self.root,
+                        {"enabled": True, "endpoint": "https://demo.workers.dev", "interval_seconds": 180, "anonymous": False},
+                        write_token=new_token,
+                    )
+            discard_mock.assert_not_called()
+            self.assertEqual(cred_path.read_text(encoding="utf-8"), original_cred)

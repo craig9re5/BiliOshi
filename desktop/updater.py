@@ -221,16 +221,25 @@ class DesktopUpdater:
         self._restore_saved_state()
 
     def _restore_saved_state(self):
-        prune_staged_updates(self.root, current_version=self._current_version)
         state = load_updater_state(self.root)
         checked = state.get("last_checked_at", 0)
         if isinstance(checked, (int, float)):
             self._last_checked_at = float(checked)
         staged_ver = state.get("staged_version", "")
         staged_sha = state.get("staged_sha256", "")
-        staged_file = self.root / "updates" / f"BiliOshi-{staged_ver}.exe" if staged_ver else None
         skipped = state.get("skipped_versions")
         skipped_map = skipped if isinstance(skipped, dict) else {}
+        keep_versions = (
+            {staged_ver}
+            if staged_ver and staged_ver not in skipped_map and state.get("staged_verified") is True
+            else ()
+        )
+        prune_staged_updates(
+            self.root,
+            keep_versions=keep_versions,
+            current_version=self._current_version,
+        )
+        staged_file = self.root / "updates" / f"BiliOshi-{staged_ver}.exe" if staged_ver else None
         if (
             staged_ver
             and staged_ver not in skipped_map
@@ -726,6 +735,28 @@ def _wait_for_healthy_launch(root, child, launch_wall, *, target_exe=None, timeo
     return False
 
 
+def _relaunch_after_update_failure(root, target_exe, *, should_run, use_tk, wait_mutexes, launcher):
+    if not (should_run and target_exe.is_file()):
+        return
+    try:
+        desktop_running = False
+        if wait_mutexes:
+            probe = Mutex(instance_name(root))
+            desktop_running = not probe.acquired
+            probe.close()
+        supervisor.request_run(root)
+        if not desktop_running:
+            launcher(target_exe, root, "--supervised", *(["--tk"] if use_tk else []))
+        elif wait_mutexes:
+            sup_probe = Mutex(instance_name(root) + "-supervisor")
+            sup_free = sup_probe.acquired
+            sup_probe.close()
+            if sup_free:
+                launcher(target_exe, root, "--supervisor", "--start")
+    except Exception:
+        logging.exception("Relaunch after update failure failed")
+
+
 def run_apply_update(
     root,
     target_exe,
@@ -827,38 +858,47 @@ def run_apply_update(
         return 0
     except Exception as exc:
         logging.exception("Applying update failed; attempting rollback: %s", exc)
-        if replaced and backup_exe is not None and backup_exe.is_file():
-            rb_token = supervisor.begin_update(root, seconds=120)
-            try:
-                if child is not None and child.poll() is None:
-                    ident = process_identity(child.pid)
-                    if ident:
-                        terminate_verified(ident)
-                    else:
-                        child.terminate()
-                if wait_mutexes:
-                    _wait_for_mutex_release(instance_name(root), timeout=15.0)
-                backup_digest = sha256_file(backup_exe)
-                shutil.copy2(backup_exe, rb_tmp_exe)
-                if sha256_file(rb_tmp_exe) != backup_digest:
-                    raise RuntimeError("回滚临时文件校验失败")
-                _retry_fs(lambda: os.replace(rb_tmp_exe, target_exe), timeout=replace_timeout)
-                mark_skipped_version(root, APP_VERSION, "更新后启动失败，已自动回退至上一版本")
-                logging.warning("Rolled back executable from %s", backup_exe)
-            except Exception:
-                logging.exception("Rollback failed")
-            finally:
+        if replaced:
+            if backup_exe is not None and backup_exe.is_file():
+                rb_token = supervisor.begin_update(root, seconds=120)
                 try:
-                    rb_tmp_exe.unlink(missing_ok=True)
-                except OSError:
-                    pass
-                supervisor.end_update(root, rb_token)
-            if should_run:
-                try:
-                    supervisor.request_run(root)
-                    launcher(target_exe, root, "--supervised", *(["--tk"] if use_tk else []))
+                    if child is not None and child.poll() is None:
+                        ident = process_identity(child.pid)
+                        if ident:
+                            terminate_verified(ident)
+                        else:
+                            child.terminate()
+                    if wait_mutexes:
+                        _wait_for_mutex_release(instance_name(root), timeout=15.0)
+                    backup_digest = sha256_file(backup_exe)
+                    shutil.copy2(backup_exe, rb_tmp_exe)
+                    if sha256_file(rb_tmp_exe) != backup_digest:
+                        raise RuntimeError("回滚临时文件校验失败")
+                    _retry_fs(lambda: os.replace(rb_tmp_exe, target_exe), timeout=replace_timeout)
+                    logging.warning("Rolled back executable from %s", backup_exe)
                 except Exception:
-                    logging.exception("Relaunch after rollback failed")
+                    logging.exception("Rollback failed")
+                finally:
+                    try:
+                        rb_tmp_exe.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    supervisor.end_update(root, rb_token)
+            try:
+                mark_skipped_version(root, APP_VERSION, "更新后启动失败，已自动回退至上一版本")
+            except Exception:
+                logging.exception("Failed to mark skipped version=%s", APP_VERSION)
+        if active_token:
+            supervisor.end_update(root, active_token)
+            active_token = ""
+        _relaunch_after_update_failure(
+            root,
+            target_exe,
+            should_run=should_run,
+            use_tk=use_tk,
+            wait_mutexes=wait_mutexes,
+            launcher=launcher,
+        )
         return 1
     finally:
         try:

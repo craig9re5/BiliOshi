@@ -9,7 +9,7 @@ import unittest
 import urllib.error
 from unittest.mock import Mock, patch
 
-from bilioshi.runtime import read_json
+from bilioshi.runtime import read_json, write_json
 from bilioshi.updater import (
     build_signed_manifest,
     ed25519_public_key,
@@ -17,6 +17,7 @@ from bilioshi.updater import (
     ed25519_verify,
     fetch_manifest,
     load_updater_state,
+    updater_state_path,
     validate_manifest,
 )
 from desktop import supervisor
@@ -304,6 +305,81 @@ class UpdaterContractTests(unittest.TestCase):
             with patch.object(Path, "read_text", flaky_read):
                 self.assertEqual(read_json(target, {}), {"ok": True})
             self.assertEqual(calls["n"], 2)
+
+    def test_staged_update_survives_restart_and_pre_replace_failure_relaunches(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            updates = root / "updates"
+            updates.mkdir()
+            staged = updates / "BiliOshi-2099.1.1.0.exe"
+            staged.write_bytes(b"STAGED-BINARY")
+            sha = hashlib.sha256(b"STAGED-BINARY").hexdigest()
+            write_json(
+                updater_state_path(root),
+                {
+                    "staged_version": "2099.1.1.0",
+                    "staged_sha256": sha,
+                    "staged_verified": True,
+                },
+            )
+            updater = DesktopUpdater(
+                root,
+                current_version="2026.10.18.3",
+                public_key=ed25519_public_key(b"\x11" * 32).hex(),
+                manifest_url="https://example.test/latest.json",
+                frozen=True,
+                executable=root / "BiliOshi.exe",
+                auto_start_background=False,
+            )
+            self.assertTrue(staged.is_file())
+            self.assertEqual(updater.snapshot()["status"], "ready")
+            self.assertEqual(updater.snapshot()["ready_version"], "2099.1.1.0")
+
+            # Pre-replace failure (copy2 fails) must still clear lease and relaunch old exe.
+            supervisor.request_run(root)
+            install_dir = root / "app"
+            install_dir.mkdir()
+            target_exe = install_dir / "BiliOshi.exe"
+            target_exe.write_bytes(b"OLD-EXE-BYTES")
+            launched = []
+            token = supervisor.begin_update(root, seconds=120)
+            with patch("desktop.updater.shutil.copy2", side_effect=PermissionError("locked")):
+                code = run_apply_update(
+                    root,
+                    target_exe,
+                    token,
+                    staged_exe=staged,
+                    wait_mutexes=False,
+                    launcher=lambda exe, _root, *args: launched.append((Path(exe), args)) or Mock(),
+                )
+            self.assertEqual(code, 1)
+            self.assertEqual(read_json(root / "supervisor-update.json", {}), {})
+            self.assertEqual(launched, [(target_exe.resolve(), ("--supervised",))])
+
+            # Rollback failure after replace must still mark bad version skipped.
+            write_json(updater_state_path(root), {})
+            token2 = supervisor.begin_update(root, seconds=120)
+            real_copy2 = __import__("shutil").copy2
+
+            def fail_rollback_copy(src, dst, *args, **kwargs):
+                if ".rollback-" in str(dst):
+                    raise PermissionError("rollback locked")
+                return real_copy2(src, dst, *args, **kwargs)
+
+            with patch("desktop.updater.shutil.copy2", side_effect=fail_rollback_copy):
+                code2 = run_apply_update(
+                    root,
+                    target_exe,
+                    token2,
+                    staged_exe=staged,
+                    wait_mutexes=False,
+                    health_waiter=lambda *_: False,
+                    launcher=lambda exe, _root, *args: Mock(pid=0, poll=lambda: 1, terminate=lambda: None),
+                )
+            self.assertEqual(code2, 1)
+            self.assertTrue(load_updater_state(root).get("skipped_versions"))
 
 
 if __name__ == "__main__":

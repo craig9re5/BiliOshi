@@ -16,6 +16,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from bilioshi.accounts import ACCOUNT_MARKER
 from bilioshi.growth import load_history
+from bilioshi.http import build_opener
 from bilioshi.members import load_account_members, load_members
 from bilioshi.redaction import _SECRET_KEYS, forget_secrets, redact, redact_paths, register_secrets
 from bilioshi.runtime import APP_VERSION, file_stat_signature, read_json, task_day, write_json
@@ -235,44 +236,18 @@ def load_mobile_sync_public_settings(root) -> dict:
 def save_mobile_sync_settings(root, config, *, write_token=None, clear_token=False) -> dict:
     """Validate, seal token if provided, and atomically save mobile sync settings."""
     validated = validate_settings(config)
+    cleaned = (
+        validate_token(write_token)
+        if not clear_token and write_token is not None and str(write_token).strip()
+        else ""
+    )
     cred_path = mobile_sync_credentials_path(root)
-    try:
-        old_envelope = _read_credential_envelope(root)
-    except (OSError, ValueError):
-        old_envelope = {}
+    settings_path = mobile_sync_settings_path(root)
 
     if clear_token:
-        if is_envelope(old_envelope):
-            try:
-                old_token = unseal(old_envelope).get("mobile_sync_token", "")
-                if old_token:
-                    forget_secrets({"mobile_sync_token": old_token})
-            except Exception:
-                pass
-            try:
-                discard(old_envelope)
-            except Exception:
-                logging.warning("Failed to discard previous mobile sync keyring entry")
-        write_json(cred_path, {})
         validated["enabled"] = False
         token_present = False
-    elif write_token is not None and str(write_token).strip():
-        cleaned = validate_token(write_token)
-        if is_envelope(old_envelope):
-            try:
-                old_token = unseal(old_envelope).get("mobile_sync_token", "")
-                if old_token and old_token != cleaned:
-                    forget_secrets({"mobile_sync_token": old_token})
-            except Exception:
-                pass
-            if old_envelope.get("backend") == "os-keyring":
-                try:
-                    discard(old_envelope)
-                except Exception:
-                    logging.warning("Failed to discard previous mobile sync keyring entry")
-        sealed = seal({"mobile_sync_token": cleaned})
-        register_secrets({"mobile_sync_token": cleaned})
-        write_json(cred_path, sealed)
+    elif cleaned:
         token_present = True
     else:
         token_present = has_mobile_sync_token(root)
@@ -283,9 +258,56 @@ def save_mobile_sync_settings(root, config, *, write_token=None, clear_token=Fal
         if not token_present:
             raise ValueError("启用手机只读同步前，请先填写写入口令")
 
-    write_json(mobile_sync_settings_path(root), validated)
+    try:
+        old_envelope = _read_credential_envelope(root)
+    except (OSError, ValueError):
+        old_envelope = {}
+    old_token = ""
+    if is_envelope(old_envelope):
+        try:
+            old_token = unseal(old_envelope).get("mobile_sync_token", "")
+        except Exception:
+            old_token = ""
+
+    if cleaned:
+        sealed = seal({"mobile_sync_token": cleaned})
+        register_secrets({"mobile_sync_token": cleaned})
+        try:
+            write_json(cred_path, sealed)
+        except Exception:
+            try:
+                discard(sealed)
+            except Exception:
+                pass
+            raise
+        try:
+            write_json(settings_path, validated)
+        except Exception:
+            try:
+                write_json(cred_path, old_envelope if is_envelope(old_envelope) else {})
+            except Exception:
+                pass
+            try:
+                discard(sealed)
+            except Exception:
+                pass
+            raise
+    elif clear_token:
+        write_json(settings_path, validated)
+        write_json(cred_path, {})
+    else:
+        write_json(settings_path, validated)
+
+    if old_token and (clear_token or (cleaned and old_token != cleaned)):
+        forget_secrets({"mobile_sync_token": old_token})
+    if (clear_token or cleaned) and is_envelope(old_envelope):
+        try:
+            discard(old_envelope)
+        except Exception:
+            logging.warning("Failed to discard previous mobile sync keyring entry")
+
     with _SYNC_CACHE_LOCK:
-        _SYNC_SETTINGS_CACHE.pop(str(mobile_sync_settings_path(root)), None)
+        _SYNC_SETTINGS_CACHE.pop(str(settings_path), None)
         _SYNC_TOKEN_PRESENT_CACHE.pop(str(cred_path), None)
     return {**validated, "has_token": token_present}
 
@@ -717,7 +739,7 @@ def push_snapshot(endpoint: str, token: str, snapshot: dict, *, opener=None, tim
         },
         method="PUT",
     )
-    client = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    client = opener or build_opener(_NoRedirect(), allow_system_proxy=True)
     try:
         with client.open(request, timeout=timeout) as response:
             status = getattr(response, "status", response.getcode())

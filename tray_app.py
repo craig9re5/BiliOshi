@@ -9,12 +9,11 @@ import sys
 
 from desktop.storage import data_dir, initialize, send_command
 from bilioshi.members import MEMBERS
-from bilioshi.runtime import APP_VERSION, disable_proxies
+from bilioshi.runtime import APP_VERSION
 from bilioshi import logging_setup
 
 
 def main():
-    disable_proxies()
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker", type=int)
     parser.add_argument("--supervisor", action="store_true", help="独立守护桌面进程")
@@ -171,7 +170,7 @@ def main():
         from desktop.webui.window import available as web_available
         web_assets = Path(__file__).resolve().parent / "desktop" / "webui" / "assets"
         frontend_ready = all((web_assets / name).is_file() for name in (
-            "index.html", "style.css", "vendor/react.js", "vendor/react-dom.js",
+            "index.html", "style.css", "vendor/react.js", "vendor/react-dom.js", "js/error_hook.js",
             "js/app.js", "js/bridge.js", "js/daily.js", "js/overview.js", "js/settings.js", "js/dialogs.js",
             "js/accounts.js", "js/growth.js", "js/theme.js",
         ))

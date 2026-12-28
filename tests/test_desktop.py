@@ -84,19 +84,31 @@ class ConfigTests(unittest.TestCase):
         # 5. Anchor without fans medal
         self.assertEqual(format_task_mini_badge([], is_lighted=0, has_medal=False), "无勋章")
 
-    @unittest.skipUnless(os.name == "nt", "Windows registry")
     def test_autostart_toggle(self):
-        from desktop.windows import is_autostart_enabled, set_autostart
+        import base64
+        from unittest.mock import patch
+        from desktop.windows import set_autostart
 
-        app_test_name = "BiliOshi_TestUnit"
-        try:
-            self.assertFalse(is_autostart_enabled(app_test_name))
-            set_autostart(True, app_test_name)
-            self.assertTrue(is_autostart_enabled(app_test_name))
-            set_autostart(False, app_test_name)
-            self.assertFalse(is_autostart_enabled(app_test_name))
-        finally:
-            set_autostart(False, app_test_name)
+        scripts = []
+
+        def fake_run(cmd, **kwargs):
+            encoded = cmd[cmd.index("-EncodedCommand") + 1]
+            scripts.append(base64.b64decode(encoded).decode("utf-16le"))
+            return Mock(returncode=0)
+
+        fake_winreg = Mock(HKEY_CURRENT_USER=1, KEY_SET_VALUE=2)
+        key_ctx = Mock(__enter__=Mock(return_value=Mock()), __exit__=Mock(return_value=False))
+        fake_winreg.CreateKeyEx.return_value = key_ctx
+        with patch("desktop.windows.os.name", "nt"), \
+             patch("subprocess.run", side_effect=fake_run), \
+             patch.dict(sys.modules, {"winreg": fake_winreg}):
+            self.assertTrue(set_autostart(True, "BiliOshi_TestUnit"))
+            self.assertTrue(set_autostart(False, "BiliOshi_TestUnit"))
+        self.assertIn("Register-ScheduledTask", scripts[0])
+        self.assertIn("BiliOshi_TestUnit-Desktop", scripts[0])
+        self.assertIn("Disable-ScheduledTask", scripts[1])
+        self.assertIn("BiliOshi_TestUnit-Desktop", scripts[1])
+        self.assertEqual(fake_winreg.DeleteValue.call_count, 2)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows process ownership")

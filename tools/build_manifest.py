@@ -79,7 +79,7 @@ def main():
     ).stdout.strip()
     dirty = bool(
         subprocess.run(
-            command + ["status", "--porcelain"],
+            command + ["status", "--porcelain", "--untracked-files=no"],
             capture_output=True,
             text=True,
             cwd=ROOT,

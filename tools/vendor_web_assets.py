@@ -54,6 +54,10 @@ def verify_body(name, body):
     return actual
 
 
+def expected_sources_text():
+    return "".join(f"{asset['sha256']}  {name}  {asset['url']}\n" for name, asset in ASSETS.items())
+
+
 def verify_assets(target=TARGET):
     """Return verified hashes without accessing the network or modifying files."""
     hashes = {}
@@ -67,6 +71,15 @@ def verify_assets(target=TARGET):
         hashes[name] = verify_body(name, path.read_bytes())
     if not (target / NOTICE).is_file():
         raise RuntimeError(f"Missing third-party notices: {target / NOTICE}")
+    sources_file = target / "SOURCES.txt"
+    if not sources_file.is_file():
+        raise RuntimeError(f"Missing vendor manifest: {sources_file}")
+    actual_sources = sources_file.read_text(encoding="utf-8").replace("\r\n", "\n")
+    expected_sources = expected_sources_text()
+    if actual_sources != expected_sources:
+        raise RuntimeError(
+            "SOURCES.txt does not match pinned SHA-256 digests in vendor_web_assets.py"
+        )
     return hashes
 
 

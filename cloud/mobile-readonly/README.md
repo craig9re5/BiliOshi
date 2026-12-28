@@ -17,11 +17,13 @@
 1. **Bindings → Add binding → KV Namespace**：
    - Variable name 必须填 `BILIOSHI_KV`
    - KV namespace 选择第 1 步创建的 `bilioshi-readonly`
-2. **Variables and Secrets → Add**（建议都选 **Secret** 类型，长度至少 16 位随机字符）：
+2. **Variables and Secrets → Add**（建议都选 **Secret** 类型，**必须使用高熵随机字符串，Worker 启动校验至少 16 位**）：
    - `WRITE_TOKEN`：仅填到电脑端 BiliOshi，用于上传快照
    - `READ_TOKEN`：仅在手机浏览器首次打开网页时输入，用于只读查看
 
 > 读写口令分开后，即使手机端 `READ_TOKEN` 泄露，也无法篡改数据、看不到 B 站 Cookie，更无法控制电脑；在 Cloudflare 后台修改即可立即作废旧会话。
+>
+> Worker 内置的失败限流保存在单 isolate 内存中，只能防御单点慢速爆破；如需跨边缘节点严格限流，建议在 Cloudflare 控制台为 `/api/login` 和 `/api/snapshot` 配置 Rate Limiting 规则。
 
 ### 4. 在电脑端 BiliOshi 开启同步
 1. 打开 BiliOshi 桌面端 **设置 → 应用设置 → 手机只读同步**。

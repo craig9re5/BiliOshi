@@ -15,13 +15,16 @@ const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const LOGIN_FAIL_LIMIT = 10;
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const LOGIN_TRACK_MAX = 500;
+const MIN_TOKEN_LENGTH = 16;
 const loginFailures = new Map();
+const writeFailures = new Map();
+let cachedHtmlCsp = "";
 
-function checkLoginRateLimit(ip, nowMs) {
-  const entry = loginFailures.get(ip);
+function checkRateLimit(bucket, ip, nowMs) {
+  const entry = bucket.get(ip);
   if (!entry) return { limited: false, retryAfter: 0 };
   if (nowMs >= entry.resetAt) {
-    loginFailures.delete(ip);
+    bucket.delete(ip);
     return { limited: false, retryAfter: 0 };
   }
   if (entry.count >= LOGIN_FAIL_LIMIT) {
@@ -30,23 +33,23 @@ function checkLoginRateLimit(ip, nowMs) {
   return { limited: false, retryAfter: 0 };
 }
 
-function recordLoginFailure(ip, nowMs) {
-  let entry = loginFailures.get(ip);
+function recordFailure(bucket, ip, nowMs) {
+  let entry = bucket.get(ip);
   if (!entry || nowMs >= entry.resetAt) {
-    if (loginFailures.size >= LOGIN_TRACK_MAX) {
-      for (const [k, v] of loginFailures) {
-        if (nowMs >= v.resetAt) loginFailures.delete(k);
-        if (loginFailures.size < LOGIN_TRACK_MAX) break;
+    if (bucket.size >= LOGIN_TRACK_MAX) {
+      for (const [k, v] of bucket) {
+        if (nowMs >= v.resetAt) bucket.delete(k);
+        if (bucket.size < LOGIN_TRACK_MAX) break;
       }
-      if (loginFailures.size >= LOGIN_TRACK_MAX) {
-        const oldestKey = loginFailures.keys().next().value;
-        if (oldestKey !== undefined) loginFailures.delete(oldestKey);
+      if (bucket.size >= LOGIN_TRACK_MAX) {
+        const oldestKey = bucket.keys().next().value;
+        if (oldestKey !== undefined) bucket.delete(oldestKey);
       }
     }
     entry = { count: 0, resetAt: nowMs + LOGIN_WINDOW_MS };
   }
   entry.count += 1;
-  loginFailures.set(ip, entry);
+  bucket.set(ip, entry);
 }
 
 const BASE_HEADERS = {
@@ -56,9 +59,22 @@ const BASE_HEADERS = {
   "Cache-Control": "no-store",
 };
 
-const HTML_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-  "connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'";
+function toBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+async function getHtmlCsp() {
+  if (cachedHtmlCsp) return cachedHtmlCsp;
+  const match = PAGE_HTML.match(/<script>([\s\S]*?)<\/script>/);
+  const scriptBody = match ? match[1] : "";
+  const hash = await sha256Bytes(scriptBody);
+  cachedHtmlCsp =
+    `default-src 'none'; script-src 'sha256-${toBase64(hash)}'; style-src 'unsafe-inline'; ` +
+    "connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'";
+  return cachedHtmlCsp;
+}
 
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -164,6 +180,33 @@ async function readLimitedText(request, maxBytes) {
   const lenHeader = request.headers.get("Content-Length");
   if (lenHeader && Number(lenHeader) > maxBytes) {
     return { error: "Payload too large", status: 413 };
+  }
+  const body = request.body;
+  if (body && typeof body.getReader === "function") {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    let text = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          try {
+            await reader.cancel();
+          } catch {}
+          return { error: "Payload too large", status: 413 };
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+      return { text };
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {}
+    }
   }
   const buf = await request.arrayBuffer();
   if (buf.byteLength > maxBytes) {
@@ -886,6 +929,9 @@ export default {
     if (!env.BILIOSHI_KV || !env.WRITE_TOKEN || !env.READ_TOKEN) {
       return jsonResponse({ ok: false, error: "Worker 尚未完成 KV 或口令环境变量绑定" }, 500);
     }
+    if (String(env.WRITE_TOKEN).length < MIN_TOKEN_LENGTH || String(env.READ_TOKEN).length < MIN_TOKEN_LENGTH) {
+      return jsonResponse({ ok: false, error: "WRITE_TOKEN 和 READ_TOKEN 长度必须至少为 16 位" }, 500);
+    }
     const url = new URL(request.url);
     const isHttps = url.protocol === "https:";
     const path = url.pathname;
@@ -895,10 +941,22 @@ export default {
     }
 
     if (request.method === "PUT" && path === "/api/snapshot") {
+      const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+      const nowMs = Date.now();
+      const writeLimit = checkRateLimit(writeFailures, clientIp, nowMs);
+      if (writeLimit.limited) {
+        return jsonResponse(
+          { ok: false, error: "Too Many Requests" },
+          429,
+          { "Retry-After": String(writeLimit.retryAfter) },
+        );
+      }
       const token = bearerToken(request);
       if (!(await timingSafeEqual(token, env.WRITE_TOKEN))) {
+        recordFailure(writeFailures, clientIp, nowMs);
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
       }
+      writeFailures.delete(clientIp);
       const body = await readLimitedText(request, MAX_BODY_BYTES);
       if (body.error) {
         return jsonResponse({ ok: false, error: body.error }, body.status);
@@ -919,7 +977,7 @@ export default {
     if (request.method === "POST" && path === "/api/login") {
       const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
       const nowMs = Date.now();
-      const limit = checkLoginRateLimit(clientIp, nowMs);
+      const limit = checkRateLimit(loginFailures, clientIp, nowMs);
       if (limit.limited) {
         return jsonResponse(
           { ok: false, error: "Too Many Requests" },
@@ -939,7 +997,7 @@ export default {
       }
       const ok = await timingSafeEqual(String(parsed.token || ""), env.READ_TOKEN);
       if (!ok) {
-        recordLoginFailure(clientIp, nowMs);
+        recordFailure(loginFailures, clientIp, nowMs);
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
       }
       loginFailures.delete(clientIp);
@@ -993,7 +1051,7 @@ export default {
         status: 200,
         headers: {
           "Content-Type": "text/html; charset=utf-8",
-          "Content-Security-Policy": HTML_CSP,
+          "Content-Security-Policy": await getHtmlCsp(),
           ...BASE_HEADERS,
         },
       });

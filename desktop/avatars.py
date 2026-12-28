@@ -11,6 +11,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from bilioshi.http import build_opener
+
 MAX_BYTES = 2 * 1024 * 1024
 CACHE_SECONDS = 24 * 60 * 60
 IMAGE_HOSTS = {f"i{i}.hdslb.com" for i in range(4)}
@@ -50,7 +52,7 @@ def _get_opener():
         return urllib.request.build_opener(urllib.request.ProxyHandler({}), AvatarRedirect())
     with _OPENER_LOCK:
         if _OPENER is None:
-            _OPENER = _DEFAULT_BUILD_OPENER(urllib.request.ProxyHandler({}), AvatarRedirect())
+            _OPENER = build_opener(AvatarRedirect(), allow_system_proxy=False)
         return _OPENER
 
 

@@ -245,6 +245,7 @@ flowchart TB
 ```
 
 - **拒绝明文回退**：退出登录或移除账号时，系统会销毁加密凭证，但将任务额度与异常冷却记录保留在本地（`.retained`），防止通过反复重登绕过安全预算。
+- **会话级代理策略**：B 站相关请求（API、扫码、头像）默认直连以减少异常出口风险（可通过环境变量 `BILIOSHI_BILIBILI_PROXY=system` 改为跟随系统代理）；GitHub Releases 自动更新、Cloudflare Worker 只读同步与 PushPlus 通知默认跟随系统/环境代理（可通过 `BILIOSHI_EXTERNAL_PROXY=direct` 强制直连）。程序不修改进程级代理环境变量或全局 `urllib` 状态。
 - **安全反馈规范**：公开提交 Issue 时请使用「设置 → 导出诊断包」（或 `--export-diagnostic`），切勿上传 `credentials.json`、浏览器 Cookie、HAR 抓包或未脱敏的原始日志。
 
 ## 常见问题

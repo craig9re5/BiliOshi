@@ -189,7 +189,10 @@ class DailyExpServiceTests(unittest.TestCase):
         self.assertEqual(normalize_user_agent("QR UA"), "QR UA")
 
         fake_resp = Mock()
-        fake_resp.read.return_value = gzip.compress(json.dumps({"code": 0, "data": {"ok": 1}}).encode("utf-8"))
+        fake_resp.read.side_effect = [
+            gzip.compress(json.dumps({"code": 0, "data": {"ok": 1}}).encode("utf-8")),
+            b"",
+        ]
         fake_resp.headers = {"Content-Encoding": "gzip"}
         fake_resp.__enter__ = Mock(return_value=fake_resp)
         fake_resp.__exit__ = Mock(return_value=False)

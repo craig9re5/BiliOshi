@@ -83,7 +83,7 @@ class X25KnTests(unittest.TestCase):
 class LiveLikeTests(unittest.TestCase):
     @patch("urllib.request.OpenerDirector.open")
     def test_live_like_post_has_no_form_body(self, urlopen):
-        urlopen.return_value.__enter__.return_value.read.return_value = b'{"code":0}'
+        urlopen.return_value.__enter__.return_value.read.side_effect = [b'{"code":0}', b""]
         response = heartbeat._post_empty_json(
             "https://example.test/likeReportV3", {"Cookie": "test"}
         )

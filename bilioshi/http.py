@@ -18,6 +18,7 @@ from email.utils import parsedate_to_datetime
 from .login_fields import parse_cookie_header
 from .redaction import redact, register_secrets
 from . import safety
+from .proxy import build_opener
 from .task_window import (
     MIN_READ_WINDOW,
     MIN_WRITE_WINDOW,
@@ -115,8 +116,30 @@ class _ConnectionPool:
 _POOL = _ConnectionPool()
 
 
+def _normalize_headers(headers):
+    """Deduplicate headers case-insensitively; canonicalize cookie casing."""
+    if not headers:
+        return {}
+    canonical = {}
+    values = {}
+    for key, val in headers.items():
+        key_str = str(key)
+        low = key_str.lower()
+        if low == "cookie":
+            name = "Cookie"
+        elif low == "content-type":
+            name = "Content-Type"
+        elif low == "content-encoding":
+            name = "Content-Encoding"
+        else:
+            name = canonical.get(low, key_str)
+        canonical[low] = name
+        values[low] = val
+    return {canonical[low]: val for low, val in values.items()}
+
+
 def _session_pool_bucket(headers) -> str:
-    cookie_header = headers.get("Cookie") or headers.get("cookie") or ""
+    cookie_header = _normalize_headers(headers).get("Cookie") or ""
     if not cookie_header:
         return "anon"
     try:
@@ -248,17 +271,22 @@ def _safe_url(url):
     return f"{parsed.scheme}://{parsed.netloc}{parsed.path}" if parsed.netloc else str(url).split("?", 1)[0]
 
 
-_AUTH_OPENER = urllib.request.build_opener(
-    urllib.request.ProxyHandler({}),
+_AUTH_OPENER = build_opener(
     SameOriginRedirect(),
     _PooledHTTPHandler(),
     _PooledHTTPSHandler(context=_DEFAULT_SSL_CONTEXT),
+    allow_system_proxy=False,
 )
-_PLAIN_OPENER = urllib.request.build_opener(
-    urllib.request.ProxyHandler({}),
+_PLAIN_OPENER = build_opener(
     _PooledHTTPHandler(),
     _PooledHTTPSHandler(context=_DEFAULT_SSL_CONTEXT),
+    allow_system_proxy=False,
 )
+
+
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+MAX_DECOMPRESSED_BYTES = 16 * 1024 * 1024
+_READ_CHUNK_BYTES = 65_536
 
 
 def _decode_response_bytes(raw: bytes, headers=None, *, max_bytes: int = 0) -> bytes:
@@ -267,8 +295,7 @@ def _decode_response_bytes(raw: bytes, headers=None, *, max_bytes: int = 0) -> b
         try:
             if max_bytes > 0:
                 decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
-                out = decomp.decompress(raw, max_bytes)
-                return out
+                return decomp.decompress(raw, max_bytes)
             return gzip.decompress(raw)
         except (OSError, EOFError, zlib.error):
             return raw
@@ -287,19 +314,121 @@ def _decode_response_bytes(raw: bytes, headers=None, *, max_bytes: int = 0) -> b
     return raw
 
 
-def _once(url, headers=None, *, data=None, method=None, timeout=10):
-    request = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+def _clamp_response_timeout(response, deadline):
+    if deadline is None:
+        return
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("HTTP response exceeded deadline")
+    fp = getattr(response, "fp", None)
+    raw = getattr(fp, "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is not None and hasattr(sock, "settimeout"):
+        try:
+            sock.settimeout(max(0.05, left))
+        except OSError:
+            pass
+
+
+def _make_decompressor(encoding: str, raw_deflate: bool = False):
+    if "gzip" in encoding:
+        return zlib.decompressobj(16 + zlib.MAX_WBITS)
+    if "deflate" in encoding:
+        return zlib.decompressobj(-zlib.MAX_WBITS if raw_deflate else zlib.MAX_WBITS)
+    return None
+
+
+def _read_response_bytes(
+    response,
+    *,
+    max_raw: int = MAX_RESPONSE_BYTES,
+    max_decoded: int = MAX_DECOMPRESSED_BYTES,
+    deadline=None,
+) -> bytes:
+    headers = getattr(response, "headers", None)
+    encoding = str(headers.get("Content-Encoding", "") if headers else "").lower()
+    is_compressed = "gzip" in encoding or "deflate" in encoding
+    raw_chunks = [] if is_compressed else None
+    out_chunks = []
+    raw_total = 0
+    out_total = 0
+    decomp = _make_decompressor(encoding) if is_compressed else None
+    decomp_failed = False
+
+    def _feed_decompressor(chunk):
+        nonlocal out_total, decomp, decomp_failed
+        if decomp is None or decomp_failed:
+            out_total += len(chunk)
+            if out_total > max_decoded:
+                raise ValueError("服务端响应体积超过上限")
+            out_chunks.append(chunk)
+            return
+        remaining = max_decoded - out_total + 1
+        try:
+            piece = decomp.decompress(chunk, remaining)
+        except zlib.error:
+            if "deflate" in encoding and len(raw_chunks) == 1:
+                try:
+                    alt = _make_decompressor(encoding, raw_deflate=True)
+                    piece = alt.decompress(chunk, max_decoded + 1)
+                    decomp = alt
+                except zlib.error:
+                    decomp_failed = True
+                    out_chunks[:] = list(raw_chunks)
+                    out_total = raw_total
+                    return
+            else:
+                decomp_failed = True
+                out_chunks[:] = list(raw_chunks)
+                out_total = raw_total
+                return
+        out_total += len(piece)
+        if out_total > max_decoded or decomp.unconsumed_tail:
+            raise ValueError("服务端解压响应超过上限")
+        out_chunks.append(piece)
+
+    while True:
+        _clamp_response_timeout(response, deadline)
+        chunk = response.read(_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        raw_total += len(chunk)
+        if raw_total > max_raw:
+            raise ValueError("服务端响应体积超过上限")
+        if is_compressed:
+            raw_chunks.append(chunk)
+            _feed_decompressor(chunk)
+        else:
+            out_total += len(chunk)
+            if out_total > max_decoded:
+                raise ValueError("服务端响应体积超过上限")
+            out_chunks.append(chunk)
+
+    if decomp is not None and not decomp_failed:
+        try:
+            tail = decomp.flush()
+        except zlib.error:
+            return b"".join(raw_chunks)
+        out_total += len(tail)
+        if out_total > max_decoded:
+            raise ValueError("服务端解压响应超过上限")
+        out_chunks.append(tail)
+    return b"".join(out_chunks)
+
+
+def _once(url, headers=None, *, data=None, method=None, timeout=10, opener=None):
+    norm_headers = _normalize_headers(headers)
+    request = urllib.request.Request(url, data=data, headers=norm_headers, method=method)
+    deadline = time.monotonic() + max(0.5, float(timeout))
     try:
-        if headers and headers.get("Cookie"):
+        if opener is not None:
+            open_request = opener.open if hasattr(opener, "open") else opener
+        elif norm_headers.get("Cookie"):
             open_request = _AUTH_OPENER.open
-        elif "open" in _PLAIN_OPENER.__dict__:
-            open_request = _PLAIN_OPENER.open
-        elif getattr(urllib.request.urlopen, "__module__", None) != "urllib.request":
-            open_request = urllib.request.urlopen
         else:
             open_request = _PLAIN_OPENER.open
         with open_request(request, timeout=timeout) as response:
-            raw_bytes = _decode_response_bytes(response.read(), getattr(response, "headers", None))
+            raw_bytes = _read_response_bytes(response, deadline=deadline)
             value = json.loads(raw_bytes.decode("utf-8"))
         if not isinstance(value, dict):
             raise ValueError("expected JSON object")
@@ -370,8 +499,8 @@ def _once(url, headers=None, *, data=None, method=None, timeout=10):
         return {"code": -1, "message": "服务端响应格式无效", "error_kind": "data"}
 
 
-def get_json(url, headers, timeout=10):
-    return request_json(url, headers, timeout=timeout)
+def get_json(url, headers, timeout=10, *, opener=None):
+    return request_json(url, headers, timeout=timeout, opener=opener)
 
 
 def request_json(
@@ -383,11 +512,13 @@ def request_json(
     timeout=10,
     auth_probe=False,
     safety_probe=False,
+    opener=None,
 ):
     """Retry reads only; never replay a write after an ambiguous outcome."""
     check_window()
-    headers = headers or {}
-    parts = parse_cookie_header(headers.get("Cookie", "")) if headers.get("Cookie") else {}
+    headers = _normalize_headers(headers)
+    cookie_header = headers.get("Cookie", "")
+    parts = parse_cookie_header(cookie_header) if cookie_header else {}
     register_secrets(parts)
     sessdata = parts.get("SESSDATA")
     parsed = urllib.parse.urlsplit(url)
@@ -419,7 +550,7 @@ def request_json(
         ):
             return safety.blocked_response(hold)
         if mutation and not safety.identity(sessdata).startswith("uid-"):
-            verified = request_json(NAV_URL, headers, timeout=timeout, auth_probe=True)
+            verified = request_json(NAV_URL, headers, timeout=timeout, auth_probe=True, opener=opener)
             if not safety.identity(sessdata).startswith("uid-"):
                 return (
                     verified
@@ -448,7 +579,7 @@ def request_json(
     for attempt in range(len(delays) + 1):
         if attempt:
             attempt_timeout = request_timeout(timeout, minimum=min_window)
-        response = _once(url, headers, data=data, method=method, timeout=attempt_timeout)
+        response = _once(url, headers, data=data, method=method, timeout=attempt_timeout, opener=opener)
         if response.get("error_kind") != "network" or attempt == len(delays):
             break
         require_window(delays[attempt] + min(timeout, min_window))
@@ -471,17 +602,18 @@ def request_json(
     return response
 
 
-def post_form(url, data, headers, timeout=10):
+def post_form(url, data, headers, timeout=10, *, opener=None):
     return request_json(
         url,
-        {**headers, "Content-Type": "application/x-www-form-urlencoded"},
+        {**_normalize_headers(headers), "Content-Type": "application/x-www-form-urlencoded"},
         data=urllib.parse.urlencode(data).encode("utf-8"),
         timeout=timeout,
+        opener=opener,
     )
 
 
-def post_empty(url, headers, timeout=10):
-    return request_json(url, headers, method="POST", timeout=timeout)
+def post_empty(url, headers, timeout=10, *, opener=None):
+    return request_json(url, headers, method="POST", timeout=timeout, opener=opener)
 
 
 def require_data(response, operation):

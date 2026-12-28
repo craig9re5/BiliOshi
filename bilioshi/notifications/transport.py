@@ -5,6 +5,7 @@ import socket
 import urllib.error
 import urllib.request
 from .. import notifications
+from ..http import build_opener
 
 URL = "https://www.pushplus.plus/send"
 
@@ -23,7 +24,7 @@ def send(token, message, *, opener=None):
     request = urllib.request.Request(URL, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                                     headers={"Content-Type": "application/json", "User-Agent": "BiliOshi-Daily"},
                                     method="POST")
-    client = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    client = opener or build_opener(NoRedirect(), allow_system_proxy=True)
     try:
         with client.open(request, timeout=12) as response:
             raw = response.read(65537)

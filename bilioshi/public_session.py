@@ -5,6 +5,8 @@ import logging
 import threading
 import urllib.request
 
+from .proxy import build_opener
+
 
 class PublicSession:
 
@@ -14,8 +16,9 @@ class PublicSession:
 
     def cookies(self, user_agent):
         if not self.ready:
-            opener = urllib.request.build_opener(
-                urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(self.jar)
+            opener = build_opener(
+                urllib.request.HTTPCookieProcessor(self.jar),
+                allow_system_proxy=False,
             )
             request = urllib.request.Request(
                 "https://www.bilibili.com", headers={"User-Agent": user_agent}

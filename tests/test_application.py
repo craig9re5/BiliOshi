@@ -170,9 +170,12 @@ class ApiContracts(unittest.TestCase):
         self.assertEqual(result, 1)
         fetch.assert_not_called()
 
-    @patch("urllib.request.urlopen", side_effect=urllib.error.URLError("SESSDATA=private"))
-    def test_transport_error_is_explicit_and_does_not_echo_credentials(self, _open):
-        result = get_json("https://example.test", {})
+    def test_transport_error_is_explicit_and_does_not_echo_credentials(self):
+        def fail_opener(*_args, **_kwargs):
+            raise urllib.error.URLError("SESSDATA=private")
+
+        with patch("bilioshi.http.wait"):
+            result = get_json("https://example.test", {}, opener=fail_opener)
         self.assertEqual(result["error_kind"], "network")
         self.assertNotIn("private", json.dumps(result))
 
@@ -222,6 +225,14 @@ class ApiContracts(unittest.TestCase):
         get.return_value = {
             "code": 0,
             "data": {"items": [{"id_str": "1", "modules": {}}], "offset": "next", "has_more": True},
+        }
+        with self.assertRaisesRegex(RuntimeError, "上限"):
+            dynamics.fetch_user_dynamics(1, "fake", "fake", max_pages=1, require_complete=True)
+
+        # Empty intermediate page with has_more=True must not silently truncate.
+        get.return_value = {
+            "code": 0,
+            "data": {"items": [], "offset": "next", "has_more": True},
         }
         with self.assertRaisesRegex(RuntimeError, "上限"):
             dynamics.fetch_user_dynamics(1, "fake", "fake", max_pages=1, require_complete=True)

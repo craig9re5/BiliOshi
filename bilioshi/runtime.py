@@ -14,15 +14,17 @@ from .context import CURRENT
 from .secret_store import is_envelope, seal, unseal, discard
 from .redaction import redact, register_secrets, forget_secrets
 
-EVENT_CONTEXT = ContextVar("activity_context", default={})
+EVENT_CONTEXT = ContextVar("activity_context", default=None)
 APP_VERSION = "2026.10.18.3"
 
 
 def disable_proxies():
-    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
-        os.environ.pop(name, None)
-    urllib.request.getproxies = lambda: {}
-    urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
+    """Deprecated no-op kept for compatibility.
+
+    Proxy policy is now configured per opener in bilioshi.http.build_opener()
+    without mutating os.environ or urllib.request process globals.
+    """
+    return None
 
 
 def file_stat_signature(path):
@@ -362,7 +364,7 @@ def _prune_activity_once(directory):
 
 
 def append_event(path, event):
-    record = redact({**EVENT_CONTEXT.get(), **event, "ts": int(time.time())})
+    record = redact({**(EVENT_CONTEXT.get() or {}), **event, "ts": int(time.time())})
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     _prune_activity_once(path.parent)

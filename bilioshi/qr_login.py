@@ -8,7 +8,7 @@ import urllib.request
 from urllib.parse import urlencode, urlsplit, parse_qs
 
 from .login_fields import parse_login_import, login_context, LOGIN_COOKIE_NAMES
-from .http import SameOriginRedirect
+from .http import SameOriginRedirect, build_opener
 from .session_headers import DEFAULT_UA
 
 PASSPORT = "https://passport.bilibili.com"
@@ -31,7 +31,7 @@ def _fetch_web_cookies(user_agent=QR_USER_AGENT):
     )
     cookies = {}
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener = build_opener(allow_system_proxy=False)
         with opener.open(request, timeout=5) as response:
             for header in response.headers.get_all("Set-Cookie", []):
                 parsed = SimpleCookie()
@@ -61,9 +61,9 @@ def passport_request(url, cookies=None, user_agent=QR_USER_AGENT):
     )
     try:
         open_request = (
-            urllib.request.build_opener(urllib.request.ProxyHandler({}), SameOriginRedirect()).open
+            build_opener(SameOriginRedirect(), allow_system_proxy=False).open
             if cookies
-            else urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+            else build_opener(allow_system_proxy=False).open
         )
         with open_request(request, timeout=15) as response:
             body = json.loads(response.read().decode("utf-8"))

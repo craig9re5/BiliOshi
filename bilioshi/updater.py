@@ -15,6 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .http import build_opener
 from .runtime import APP_VERSION, file_stat_signature, read_json, update_json, write_json
 
 _DEFAULT_READ_JSON = read_json
@@ -392,7 +393,7 @@ def fetch_manifest(
         headers["If-None-Match"] = etag
 
     req = urllib.request.Request(target_url, headers=headers, method="GET")
-    open_fn = opener or urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+    open_fn = opener or build_opener(allow_system_proxy=True).open
     now = time.time()
     try:
         with open_fn(req, timeout=timeout) as resp:
@@ -481,7 +482,7 @@ def download_release_exe(
         method="GET",
     )
     part_path = updates_dir / f"BiliOshi-{verified['version']}.exe.{os.getpid()}.part"
-    open_fn = opener or urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+    open_fn = opener or build_opener(allow_system_proxy=True).open
     hasher = hashlib.sha256()
     total = 0
     try:

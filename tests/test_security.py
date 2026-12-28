@@ -966,20 +966,26 @@ class SafetyAutoRecoveryTests(unittest.TestCase):
             proxy_handlers = [h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)]
             self.assertEqual(proxy_handlers, [])
 
-        original_getproxies, original_opener = urllib.request.getproxies, urllib.request._opener
-        try:
-            with patch.dict(os.environ, {"HTTPS_PROXY": "http://127.0.0.1:7890"}):
-                disable_proxies()
-                self.assertNotIn("HTTPS_PROXY", os.environ)
-                self.assertEqual(urllib.request.getproxies(), {})
-                handlers = [
-                    h for h in urllib.request.build_opener().handlers
-                    if isinstance(h, urllib.request.ProxyHandler)
-                ]
-                self.assertEqual(handlers, [])
-        finally:
-            urllib.request.getproxies = original_getproxies
-            urllib.request._opener = original_opener
+        # Session-level proxy policy never mutates os.environ or urllib globals.
+        with patch.dict(os.environ, {"HTTPS_PROXY": "http://127.0.0.1:7890"}):
+            disable_proxies()
+            self.assertEqual(os.environ.get("HTTPS_PROXY"), "http://127.0.0.1:7890")
+            ext_default = http.build_opener(allow_system_proxy=True)
+            self.assertTrue(
+                any(isinstance(h, urllib.request.ProxyHandler) for h in ext_default.handlers)
+            )
+            bili_direct = http.build_opener(allow_system_proxy=False)
+            self.assertFalse(
+                any(isinstance(h, urllib.request.ProxyHandler) for h in bili_direct.handlers)
+            )
+        with patch.dict(
+            os.environ,
+            {"HTTPS_PROXY": "http://127.0.0.1:7890", "BILIOSHI_EXTERNAL_PROXY": "direct"},
+        ):
+            ext_direct = http.build_opener(allow_system_proxy=True)
+            self.assertFalse(
+                any(isinstance(h, urllib.request.ProxyHandler) for h in ext_direct.handlers)
+            )
 
         waited = []
         with tempfile.TemporaryDirectory() as folder:
@@ -1327,3 +1333,37 @@ class SafetyAutoRecoveryTests(unittest.TestCase):
                 names = zf.namelist()
             self.assertNotIn("host/state/device-session.json", names)
             self.assertNotIn("host/state/custom-env.json", names)
+
+    def test_lowercase_cookie_enforces_boundary_limits_and_forget_secrets(self):
+        import gzip
+        import io as _io
+        from bilioshi.redaction import forget_secrets, register_secrets
+
+        sess = "synthetic-lowercase-cookie-token-123"
+        res = http.request_json("http://non-bilibili.invalid/steal", {"cookie": f"SESSDATA={sess}"})
+        self.assertEqual(res["error_kind"], "safety")
+
+        class _FakeResp(_io.BytesIO):
+            def __init__(self, body, headers=None):
+                super().__init__(body)
+                self.headers = headers or {}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                self.close()
+
+        # Oversized raw body rejected as data error.
+        big_opener = lambda req, timeout=10: _FakeResp(b"x" * (http.MAX_RESPONSE_BYTES + 1))
+        self.assertEqual(http.get_json("https://api.bilibili.com/test", {}, opener=big_opener)["error_kind"], "data")
+
+        # Gzip bomb rejected before exhausting memory.
+        bomb = gzip.compress(b"A" * (http.MAX_DECOMPRESSED_BYTES + 1024))
+        bomb_opener = lambda req, timeout=10: _FakeResp(bomb, {"Content-Encoding": "gzip"})
+        self.assertEqual(http.get_json("https://api.bilibili.com/test", {}, opener=bomb_opener)["error_kind"], "data")
+
+        # forget_secrets must rebuild _sorted_known even though _known values are None.
+        ephemeral = "ephemeral-secret-token-987654"
+        register_secrets({"access_token": ephemeral})
+        self.assertNotIn(ephemeral, redact(f"prefix {ephemeral} suffix"))
+        forget_secrets({"access_token": ephemeral})
+        self.assertIn(ephemeral, redact(f"prefix {ephemeral} suffix"))

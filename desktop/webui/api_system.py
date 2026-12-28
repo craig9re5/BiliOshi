@@ -1,0 +1,333 @@
+"""Settings, diagnostics, updater, mobile sync, and window endpoints mixin for Api."""
+
+import logging
+import os
+import sys
+
+from bilioshi.accounts import ALL_ACCOUNTS
+from bilioshi.diagnostics_bundle import collect_diagnostic_preview, export_diagnostic_bundle
+from bilioshi.operating_mode import PROFILES, profile_for
+from bilioshi.redaction import redact, redact_paths
+from bilioshi.runtime import APP_VERSION, update_json
+from bilioshi.updater import save_updater_settings
+from desktop.storage import load_config
+from desktop.webui.api_helpers import _SETTING_FLAGS
+
+
+class _ApiSystemMixin:
+    def save_settings(self, changes, account_id=None):
+        if not isinstance(changes, dict) or set(changes) - {*_SETTING_FLAGS, "coin_target", "run_mode", "check_minutes"}:
+            return {"ok": False, "error": "设置格式无效，请重新打开设置。"}
+        for key in _SETTING_FLAGS:
+            if key in changes and type(changes[key]) is not bool:
+                return {"ok": False, "error": "设置开关必须为 true 或 false。"}
+        target_id = account_id or self._view_account_id() or self._active_account_id()
+        if target_id == ALL_ACCOUNTS:
+            target_id = self._active_account_id()
+        try:
+            target_root = self._account_root(target_id) if target_id else self._root
+            if target_id and self._store is not None:
+                self._store.get(target_id)
+        except Exception:
+            logging.exception("Target account lookup failed for settings account_id=%s", target_id)
+            return {"ok": False, "error": "账号不存在或已被移除。"}
+        payload = dict(changes)
+        app_autostart = payload.pop("autostart", None)
+        app_auto_update = payload.pop("auto_update", None)
+        if self._store is None and app_autostart is not None:
+            # Legacy single-root settings historically stored this flag too.
+            payload["autostart"] = app_autostart
+        if "coin_target" in payload:
+            val = payload["coin_target"]
+            if isinstance(val, str) and val.isascii() and val.isdigit():
+                val = int(val)
+            if type(val) is not int or not 0 <= val <= 5:
+                return {"ok": False, "error": "每日投币数需为 0 到 5 之间的整数。"}
+            payload["coin_target"] = val
+        if "run_mode" in payload and (
+            not isinstance(payload["run_mode"], str) or payload["run_mode"] not in PROFILES
+        ):
+            return {"ok": False, "error": "运行模式必须为稳健或激进。"}
+        if "check_minutes" in payload:
+            value = payload["check_minutes"]
+            if isinstance(value, str) and value.isascii() and value.isdigit():
+                value = int(value)
+            if type(value) is not int or not 1 <= value <= 1440:
+                return {"ok": False, "error": "检查间隔需为 1 到 1440 之间的整数分钟。"}
+            payload["check_minutes"] = value
+        if "run_mode" in payload:
+            payload["check_minutes"] = profile_for(payload["run_mode"]).check_minutes
+
+        def save():
+            if self._store is not None and not (target_root / "settings.json").exists():
+                from desktop.storage import initialize
+
+                initialize(target_root, [])
+
+            def change(_):
+                # Normalize legacy danmaku/live_likes before removing their keys.
+                config, _members = load_config(target_root)
+                if self._store is not None:
+                    config.pop("autostart", None)
+                return {**config, **payload}
+
+            try:
+                if payload or (target_root / "settings.json").exists():
+                    update_json(target_root / "settings.json", change, {})
+                if app_auto_update is not None:
+                    if self._updater is not None:
+                        self._updater.set_auto_update(app_auto_update)
+                    else:
+                        save_updater_settings(self._host_root, auto_update=app_auto_update)
+                    with self._cache_lock:
+                        self._settings_signature = object()
+                        self._settings_caches.clear()
+                elif payload:
+                    with self._cache_lock:
+                        self._settings_caches.pop(str(target_root), None)
+            except (OSError, ValueError, RuntimeError):
+                logging.exception("Saving web settings failed")
+                return {"ok": False, "error": "设置未能保存，请检查本机文件权限和配置。"}
+            warning = ""
+            if app_autostart is not None:
+                try:
+                    from desktop.windows import set_autostart
+
+                    if not set_autostart(app_autostart):
+                        warning = "设置已保存并应用，但 Windows 自启动未能修改。"
+                except Exception:
+                    logging.exception("Autostart change failed")
+                    warning = "设置已保存并应用，但 Windows 自启动未能修改。"
+                with self._cache_lock:
+                    self._autostart_cache = None
+                    self._autostart_checked_at = 0.0
+                    self._settings_signature = object()
+                    self._settings_caches.clear()
+            active_id = self._active_account_id()
+            if target_id == active_id:
+                try:
+                    self._ui.apply_settings()
+                except Exception:
+                    logging.exception("Applying saved web settings failed")
+                    return {"ok": False, "saved": True, "error": "设置已保存，但应用失败，请重试保存或查看日志。"}
+            else:
+                if self._host is not None and target_id:
+                    bg_engine = self._host.engine_for(target_id)
+                    if bg_engine is not None and not bg_engine.suspended:
+                        try:
+                            bg_engine.reload_settings()
+                        except Exception:
+                            logging.exception("Applying background account settings failed account_id=%s", target_id)
+                self._ui.push_now()
+            result = {"ok": True}
+            if warning:
+                result["warning"] = warning
+            return result
+
+        return self._run("settings", save, allow_without_engine=True)
+
+    def open_logs(self, account_id=None):
+        try:
+            if not account_id or account_id == ALL_ACCOUNTS:
+                root = self._host_root if self._host is not None else self._root
+            else:
+                root = self._account_root(account_id)
+        except Exception:
+            logging.exception("Open logs lookup failed account_id=%s", account_id)
+            return {"ok": False, "error": "账号不存在或已被移除。"}
+        try:
+            logs_dir = root / "logs"
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(logs_dir))
+        except (OSError, AttributeError):
+            logging.exception("Opening log directory failed")
+            return {"ok": False, "error": "无法打开日志目录。"}
+        return {"ok": True}
+
+    def open_exports(self):
+        host_root = self._host_root if self._host is not None else self._root
+        exports_dir = host_root / "exports"
+        try:
+            exports_dir.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(exports_dir))
+        except (OSError, AttributeError):
+            logging.exception("Opening diagnostic exports directory failed")
+            return {"ok": False, "error": "无法打开诊断包导出目录。"}
+        return {"ok": True}
+
+    def report_client_error(self, errors=None):
+        """Log scrubbed WebView2 frontend errors into desktop/errors logs."""
+        items = [errors] if isinstance(errors, str) else list(errors) if isinstance(errors, (list, tuple)) else []
+        logged = 0
+        for raw in items[:20]:
+            text = redact_paths(redact(str(raw))).strip()
+            if not text:
+                continue
+            sys.modules["desktop.webui.api"].logging.warning("WebUI frontend error: %s", text[:500])
+            logged += 1
+        return {"ok": True, "count": logged}
+
+    def _diagnostic_roots(self):
+        host_root = self._host_root if self._host is not None else self._root
+        if self._store is None:
+            return host_root, None
+        roots = {}
+        try:
+            for row in self._store.accounts():
+                roots[row["id"]] = self._store.account_root(row["id"])
+        except Exception:
+            logging.exception("Collecting account roots for diagnostics failed")
+        return host_root, roots
+
+    def diagnostic_preview(self, account_id=None, anonymize=True):
+        if type(anonymize) is not bool:
+            return {"ok": False, "error": "脱敏参数必须为布尔值。"}
+        target_id = account_id if account_id not in ("", ALL_ACCOUNTS) else None
+
+        def preview():
+            host_root, account_roots = self._diagnostic_roots()
+            return collect_diagnostic_preview(
+                host_root,
+                account_id=target_id,
+                account_roots=account_roots,
+                anonymize=anonymize,
+                ui_mode="webview2",
+            )
+
+        return self._run(
+            "diagnostic_preview",
+            preview,
+            mutating=False,
+            allow_without_engine=True,
+            sanitize_exceptions=False,
+        )
+
+    def export_diagnostic(self, options=None):
+        if options is None:
+            options = {}
+        if not isinstance(options, dict):
+            return {"ok": False, "error": "诊断包参数格式无效。"}
+        anonymize = options.get("anonymize", True)
+        include_state = options.get("include_state", True)
+        if type(anonymize) is not bool or type(include_state) is not bool:
+            return {"ok": False, "error": "诊断包选项必须为布尔值。"}
+        account_id = options.get("account_id")
+        target_id = account_id if account_id not in ("", ALL_ACCOUNTS) else None
+
+        def export():
+            host_root, account_roots = self._diagnostic_roots()
+            result = export_diagnostic_bundle(
+                host_root,
+                account_id=target_id,
+                account_roots=account_roots,
+                anonymize=anonymize,
+                include_state=include_state,
+                ui_mode="webview2",
+            )
+            logging.info(
+                "Exported diagnostic bundle file=%s anonymized=%s include_state=%s included=%s",
+                result.get("filename"),
+                anonymize,
+                include_state,
+                len(result.get("included_files", [])),
+            )
+            return result
+
+        return self._run(
+            "export_diagnostic",
+            export,
+            mutating=False,
+            allow_without_engine=True,
+            sanitize_exceptions=False,
+        )
+
+    def window(self, action):
+        try:
+            if action == "state":
+                return self._ui.window_state()
+            methods = {"minimize": self._ui.minimize, "maximize": self._ui.toggle_maximize,
+                       "close": self._ui.close_window, "show": self._ui.show,
+                       "exit": self._ui.quit, "quit": self._ui.quit}
+            method = methods.get(action)
+            if method is None:
+                return {"ok": False, "error": "未知窗口操作。"}
+            result = method()
+            return {"ok": result is not False}
+        except Exception:
+            logging.exception("Window action failed")
+            return {"ok": False, "error": "窗口操作失败，请重试。"}
+
+    def quit(self):
+        return self.window("quit")
+
+    def version(self):
+        return {"version": APP_VERSION}
+
+    def check_update(self):
+        def check():
+            updater = self._updater
+            if updater is None:
+                from desktop.updater import DesktopUpdater
+
+                updater = DesktopUpdater(self._host_root, auto_start_background=False)
+            return updater.check_now()
+
+        return self._run("check_update", check, allow_without_engine=True)
+
+    def apply_update(self):
+        def apply():
+            if self._updater is None:
+                return {"ok": False, "error": "当前环境不支持自动更新安装。"}
+            return self._updater.apply_now(manual=True)
+
+        return self._run("apply_update", apply, allow_without_engine=True)
+
+    def save_mobile_sync(self, payload):
+        def save():
+            from desktop.mobile_sync import save_mobile_sync_settings
+
+            if not isinstance(payload, dict):
+                return {"ok": False, "error": "手机只读同步配置格式无效。"}
+            write_token = payload.get("write_token")
+            clear_token = bool(payload.get("clear_token", False))
+            config = {
+                "enabled": payload.get("enabled", False),
+                "endpoint": payload.get("endpoint", ""),
+                "interval_seconds": payload.get("interval_seconds", 180),
+                "anonymous": payload.get("anonymous", False),
+            }
+            try:
+                saved = save_mobile_sync_settings(
+                    self._host_root,
+                    config,
+                    write_token=write_token,
+                    clear_token=clear_token,
+                )
+            except (ValueError, RuntimeError) as exc:
+                return {"ok": False, "error": str(exc)}
+            if self._mobile_sync is not None:
+                self._mobile_sync.wake()
+            self._ui.push_now()
+            return {
+                "ok": True,
+                "message": "手机只读同步设置已保存",
+                "mobile_sync": self._mobile_sync_snapshot(),
+                "saved": saved,
+            }
+
+        return self._run("save_mobile_sync", save, allow_without_engine=True)
+
+    def sync_mobile_now(self):
+        def sync():
+            syncer = self._mobile_sync
+            if syncer is None:
+                from desktop.mobile_sync import MobileSnapshotSyncer
+
+                target = self._host if self._host is not None else self._engine
+                syncer = MobileSnapshotSyncer(self._host_root, target, on_change=self._ui.push_now)
+            result = syncer.sync_now(force=True)
+            self._ui.push_now()
+            return result
+
+        return self._run("sync_mobile_now", sync, allow_without_engine=True)
+

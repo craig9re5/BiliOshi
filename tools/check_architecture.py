@@ -6,6 +6,12 @@ from pathlib import Path
 import json
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_FUNCTION_LINES = 160
+# Ratchet allowlist for pre-existing long functions; they may shrink but never grow.
+_LEGACY_FUNCTION_LINE_CAPS = {
+    ("bilioshi.services.daily_exp", "run_daily_tasks"): 185,
+    ("bilioshi.services.watch", "_watch_until_offline"): 184,
+}
 
 
 def modules():
@@ -45,13 +51,19 @@ def inspect():
                     ):
                         errors.append(f"{module}:{node.lineno}: mutable legacy module dependency")
             if isinstance(node, ast.FunctionDef):
+                line_count = node.end_lineno - node.lineno + 1
                 sizes.append(
                     {
                         "module": module,
                         "function": node.name,
-                        "lines": node.end_lineno - node.lineno + 1,
+                        "lines": line_count,
                     }
                 )
+                cap = _LEGACY_FUNCTION_LINE_CAPS.get((module, node.name), MAX_FUNCTION_LINES)
+                if line_count > cap:
+                    errors.append(
+                        f"{module}:{node.lineno}: function {node.name} has {line_count} lines (limit {cap})"
+                    )
         if module.startswith("bilioshi"):
             forbidden = [
                 name

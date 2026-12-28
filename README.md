@@ -8,7 +8,7 @@
     <a href="https://github.com/craig9re5/BiliOshi/actions/workflows/ci.yml"><img src="https://github.com/craig9re5/BiliOshi/actions/workflows/ci.yml/badge.svg" alt="Offline Contracts CI" /></a>
     <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-2d6763" alt="Windows 10 / 11" />
     <img src="https://img.shields.io/badge/CLI-Python%203.9%2B%20%C2%B7%20Zero%20Deps-3b6978" alt="Python 3.9+ Zero Dependencies" />
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-4f5d5b" alt="MIT License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="MIT + NO CLAUDE License (MITNC-1.0)" /></a>
   </p>
 
   <p>
@@ -310,6 +310,6 @@ python tools/release_update.py --generate-keypair --update-public --save-private
 
 ## 许可证
 
-BiliOshi 基于 [MIT License](LICENSE) 开源；桌面端打包所含第三方开源组件的许可说明见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
+BiliOshi 采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（source-available，授权范围不包含 Anthropic, PBC 及其关联方与 Claude 相关服务）；桌面端打包所含第三方开源组件的许可说明见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
 
 本项目与哔哩哔哩（Bilibili）官方及其关联方无任何隶属或背书关系。

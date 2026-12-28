@@ -960,10 +960,26 @@ class SafetyAutoRecoveryTests(unittest.TestCase):
 
     def test_pacing_jitter_and_proxy_bypass_openers(self):
         from bilioshi.danmaku_pacing import send_paced
+        from bilioshi.runtime import disable_proxies
 
         for opener in (http._AUTH_OPENER, http._PLAIN_OPENER):
             proxy_handlers = [h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)]
             self.assertEqual(proxy_handlers, [])
+
+        original_getproxies, original_opener = urllib.request.getproxies, urllib.request._opener
+        try:
+            with patch.dict(os.environ, {"HTTPS_PROXY": "http://127.0.0.1:7890"}):
+                disable_proxies()
+                self.assertNotIn("HTTPS_PROXY", os.environ)
+                self.assertEqual(urllib.request.getproxies(), {})
+                handlers = [
+                    h for h in urllib.request.build_opener().handlers
+                    if isinstance(h, urllib.request.ProxyHandler)
+                ]
+                self.assertEqual(handlers, [])
+        finally:
+            urllib.request.getproxies = original_getproxies
+            urllib.request._opener = original_opener
 
         waited = []
         with tempfile.TemporaryDirectory() as folder:

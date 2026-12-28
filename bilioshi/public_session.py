@@ -14,7 +14,9 @@ class PublicSession:
 
     def cookies(self, user_agent):
         if not self.ready:
-            opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(self.jar)
+            )
             request = urllib.request.Request(
                 "https://www.bilibili.com", headers={"User-Agent": user_agent}
             )

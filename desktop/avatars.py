@@ -47,10 +47,10 @@ class AvatarRedirect(urllib.request.HTTPRedirectHandler):
 def _get_opener():
     global _OPENER
     if urllib.request.build_opener is not _DEFAULT_BUILD_OPENER:
-        return urllib.request.build_opener(AvatarRedirect())
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), AvatarRedirect())
     with _OPENER_LOCK:
         if _OPENER is None:
-            _OPENER = _DEFAULT_BUILD_OPENER(AvatarRedirect())
+            _OPENER = _DEFAULT_BUILD_OPENER(urllib.request.ProxyHandler({}), AvatarRedirect())
         return _OPENER
 
 

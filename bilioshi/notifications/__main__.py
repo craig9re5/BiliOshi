@@ -3,12 +3,13 @@
 import argparse
 import getpass
 import json
-from ..runtime import data_dir
+from ..runtime import data_dir, disable_proxies
 from . import settings
 from .service import DailyNotifications
 
 
 def main():
+    disable_proxies()
     parser = argparse.ArgumentParser(description="BiliOshi 每日手机总结")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--status", action="store_true")

@@ -717,7 +717,7 @@ def push_snapshot(endpoint: str, token: str, snapshot: dict, *, opener=None, tim
         },
         method="PUT",
     )
-    client = opener or urllib.request.build_opener(_NoRedirect())
+    client = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
         with client.open(request, timeout=timeout) as response:
             status = getattr(response, "status", response.getcode())

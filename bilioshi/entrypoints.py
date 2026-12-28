@@ -6,6 +6,9 @@ from .redaction import redact
 
 
 def run_cli(main):
+    from .runtime import disable_proxies
+
+    disable_proxies()
     try:
         return main() or 0
     except (ApiError, OSError, ValueError, RuntimeError) as exc:

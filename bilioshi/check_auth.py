@@ -148,6 +148,9 @@ def check_login(sessdata: str, bili_jct: str) -> Tuple[bool, str]:
 
 
 def main() -> int:
+    from .runtime import disable_proxies
+
+    disable_proxies()
     parser = argparse.ArgumentParser(description="检查 B 站 Cookie 登录态")
     parser.add_argument("--sessdata")
     parser.add_argument("--bili-jct")

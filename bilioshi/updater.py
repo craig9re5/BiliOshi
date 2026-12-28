@@ -392,7 +392,7 @@ def fetch_manifest(
         headers["If-None-Match"] = etag
 
     req = urllib.request.Request(target_url, headers=headers, method="GET")
-    open_fn = opener or urllib.request.urlopen
+    open_fn = opener or urllib.request.build_opener(urllib.request.ProxyHandler({})).open
     now = time.time()
     try:
         with open_fn(req, timeout=timeout) as resp:
@@ -481,7 +481,7 @@ def download_release_exe(
         method="GET",
     )
     part_path = updates_dir / f"BiliOshi-{verified['version']}.exe.{os.getpid()}.part"
-    open_fn = opener or urllib.request.urlopen
+    open_fn = opener or urllib.request.build_opener(urllib.request.ProxyHandler({})).open
     hasher = hashlib.sha256()
     total = 0
     try:

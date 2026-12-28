@@ -9,11 +9,12 @@ import sys
 
 from desktop.storage import data_dir, initialize, send_command
 from bilioshi.members import MEMBERS
-from bilioshi.runtime import APP_VERSION
+from bilioshi.runtime import APP_VERSION, disable_proxies
 from bilioshi import logging_setup
 
 
 def main():
+    disable_proxies()
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker", type=int)
     parser.add_argument("--supervisor", action="store_true", help="独立守护桌面进程")

@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import time
+import urllib.request
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,6 +16,13 @@ from .redaction import redact, register_secrets, forget_secrets
 
 EVENT_CONTEXT = ContextVar("activity_context", default={})
 APP_VERSION = "2026.10.18.3"
+
+
+def disable_proxies():
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        os.environ.pop(name, None)
+    urllib.request.getproxies = lambda: {}
+    urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
 
 
 def file_stat_signature(path):

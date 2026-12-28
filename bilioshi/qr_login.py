@@ -61,9 +61,9 @@ def passport_request(url, cookies=None, user_agent=QR_USER_AGENT):
     )
     try:
         open_request = (
-            urllib.request.build_opener(SameOriginRedirect()).open
+            urllib.request.build_opener(urllib.request.ProxyHandler({}), SameOriginRedirect()).open
             if cookies
-            else urllib.request.urlopen
+            else urllib.request.build_opener(urllib.request.ProxyHandler({})).open
         )
         with open_request(request, timeout=15) as response:
             body = json.loads(response.read().decode("utf-8"))

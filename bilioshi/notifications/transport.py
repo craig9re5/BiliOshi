@@ -23,7 +23,7 @@ def send(token, message, *, opener=None):
     request = urllib.request.Request(URL, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                                     headers={"Content-Type": "application/json", "User-Agent": "BiliOshi-Daily"},
                                     method="POST")
-    client = opener or urllib.request.build_opener(NoRedirect())
+    client = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
         with client.open(request, timeout=12) as response:
             raw = response.read(65537)

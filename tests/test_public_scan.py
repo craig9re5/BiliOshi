@@ -64,8 +64,27 @@ class PublicScanTests(unittest.TestCase):
     def test_tool_attribution_trailer_is_not_a_personal_email(self):
         (self.root / "app.py").write_text("pass")
         self.git("add", "app.py")
-        self.git("commit", "-m", "Synthetic change\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>")
+        self.git(
+            "commit",
+            "-m",
+            "Synthetic change\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\nCo-authored-by: Antigravity <noreply@google.com>",
+        )
         self.assertEqual(scan(root=self.root)["findings"], [])
+
+    def test_ci_scope_scans_pushed_history_and_ignores_untracked(self):
+        (self.root / "credentials.json").write_text("{}")
+        self.commit()
+        (self.root / "credentials.json").unlink()
+        (self.root / "app.py").write_text("pass")
+        self.commit()
+        # Simulate CI where origin/main points at HEAD.
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        (self.root / "untracked.log").write_text("ignored in tracked-only mode")
+        self.assertEqual(scan(root=self.root, scope="unpushed", tracked_only=True)["history_objects"], 0)
+        ci_result = scan(root=self.root, scope="all", tracked_only=True)
+        self.assertGreater(ci_result["history_objects"], 0)
+        self.assertTrue(any("credentials.json" in item["file"] for item in ci_result["findings"]))
+        self.assertFalse(any("untracked.log" in item["file"] for item in ci_result["findings"]))
 
     def test_private_file_collects_encoded_values_without_writing(self):
         path = self.root / "local.json"

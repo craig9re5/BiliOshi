@@ -109,11 +109,28 @@ def private_values_from_file(path):
     return values
 
 
-def history_blobs(root):
+_NOREPLY_EMAIL = re.compile(
+    r"^(?:[^@\s]+@users\.noreply\.github\.com|noreply@[^@\s]+|[^@\s]+@[^@\s]*noreply\.[^@\s]+)$",
+    re.I,
+)
+# Immutable legacy commits already published on origin/main before noreply enforcement.
+_LEGACY_PUBLISHED_EMAIL_COMMITS = frozenset({
+    "c3dde9a2f46b781678a79875406c6e427e203e86",
+    "40e8e98efa8c456978b2ad0243631c19c20c6430",
+    "8a1e66e5a33fe2c861b7a13dbcc93de01f4c7a3b",
+})
+
+
+def _rev_args(scope):
+    if scope == "all":
+        return ("HEAD",)
+    return ("--branches", "--not", "--remotes")
+
+
+def history_blobs(root, scope="unpushed"):
     """Batch object reads avoid starting a Git process for every historical blob."""
     objects = {}
-    # Local branches only: origin/* is upstream history we neither own nor publish.
-    for row in git("rev-list", "--objects", "--branches", "--not", "--remotes", root=root).splitlines():
+    for row in git("rev-list", "--objects", *_rev_args(scope), root=root).splitlines():
         parts = row.split(" ", 1)
         if len(parts) == 2:
             objects.setdefault(parts[0], parts[1])
@@ -137,10 +154,13 @@ def history_blobs(root):
             yield oid, relative, data
 
 
-def scan(history=True, root=ROOT, private_values=()):
+def scan(history=True, root=ROOT, private_values=(), *, scope="unpushed", tracked_only=False):
     root = Path(root).resolve()
     findings = []
-    paths = git("ls-files", "--cached", "--others", "--exclude-standard", "-z", root=root).split("\0")
+    ls_args = ("ls-files", "--cached", "-z") if tracked_only else (
+        "ls-files", "--cached", "--others", "--exclude-standard", "-z"
+    )
+    paths = git(*ls_args, root=root).split("\0")
     for relative in filter(None, paths):
         path = root / relative
         check_path(relative, relative, findings)
@@ -148,18 +168,23 @@ def scan(history=True, root=ROOT, private_values=()):
             scan_blob(path.read_bytes(), relative, findings, private_values)
     blob_count = 0
     if history:
-        for oid, relative, data in history_blobs(root):
+        revs = _rev_args(scope)
+        for oid, relative, data in history_blobs(root, scope=scope):
             blob_count += 1
             label = f"history:{oid[:10]}:{relative}"
             check_path(relative, label, findings)
             scan_blob(data, label, findings, private_values)
-        metadata = git("log", "--branches", "--not", "--remotes", "--format=%H%n%an <%ae>%n%cn <%ce>%n%B", root=root)
+        metadata = git("log", *revs, "--format=%H%n%an%n%cn%n%B", root=root)
         scan_blob(metadata.encode(), "history:commit-metadata", findings, private_values)
-        # Tool attribution is a fixed project trailer, not a contributor address.
-        addresses = re.sub(r"(?m)^Co-Authored-By: Claude Code <noreply@anthropic\.com>\r?$", "", metadata)
-        if re.search(r"<[\w.+-]+@(?!users\.noreply\.github\.com)[\w.-]+>", addresses):
-            findings.append({"file": "history:commit-metadata", "kind": "personal author email"})
-        for relative in set(git("log", "--branches", "--not", "--remotes", "--format=", "--name-only", "-z", root=root).split("\0")):
+        email_lines = git("log", *revs, "--format=%H%x00%ae%x00%ce", root=root).splitlines()
+        for row in email_lines:
+            parts = row.split("\0")
+            if len(parts) != 3 or parts[0] in _LEGACY_PUBLISHED_EMAIL_COMMITS:
+                continue
+            if any(email.strip() and not _NOREPLY_EMAIL.match(email.strip()) for email in parts[1:]):
+                findings.append({"file": "history:commit-metadata", "kind": "personal author email"})
+                break
+        for relative in set(git("log", *revs, "--format=", "--name-only", "-z", root=root).split("\0")):
             relative = relative.strip("\n")
             if relative:
                 check_path(relative, f"history:path:{relative}", findings)
@@ -178,6 +203,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-history", action="store_true")
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--scope", choices=("unpushed", "all"), default="unpushed",
+                        help="unpushed scans local-only commits; all scans full HEAD history")
+    parser.add_argument("--tracked-only", action="store_true",
+                        help="scan only Git-tracked files (ignore untracked working dirs)")
+    parser.add_argument("--ci", action="store_true",
+                        help="CI mode: equivalent to --scope all --tracked-only")
     parser.add_argument("--private-credentials", type=Path, action="append", default=[],
                         help="Optional local credential file for exact-value checks; values are never printed")
     args = parser.parse_args()
@@ -185,7 +216,9 @@ if __name__ == "__main__":
         values = set()
         for path in args.private_credentials:
             values.update(private_values_from_file(path))
-        result = scan(not args.no_history, args.root, values)
+        scope = "all" if args.ci else args.scope
+        tracked_only = args.ci or args.tracked_only
+        result = scan(not args.no_history, args.root, values, scope=scope, tracked_only=tracked_only)
     except Exception:
         print(json.dumps({"error": "Public scan failed; no secret details are printed"}))
         raise SystemExit(2)

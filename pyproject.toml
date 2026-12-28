@@ -14,7 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 secure-store = ["keyring>=25,<26"]
-desktop = ["pystray==0.19.5", "Pillow==12.2.0", "qrcode==8.2", "pywebview==6.2.1; sys_platform == 'win32'", "pythonnet==3.2.1; sys_platform == 'win32'"]
+desktop = ["pystray==0.19.5", "Pillow==13.0.0; python_version >= '3.11'", "qrcode==8.2", "pywebview==6.2.1; sys_platform == 'win32'", "pythonnet==3.2.1; sys_platform == 'win32'"]
 
 [project.scripts]
 bilioshi-heartbeat = "bilioshi.entrypoints:heartbeat"
@@ -34,3 +34,14 @@ include = ["bilioshi*"]
 [tool.black]
 line-length = 100
 target-version = ["py39"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82", "B039"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/*" = ["E9", "F63", "F7", "F82"]
+"tests/*" = ["F82"]

@@ -119,7 +119,7 @@ function toRoom(row, snap) {
   const fallback = "状态尚未确认，更新后可操作";
   return {
     ...row, live, healthy, state, tone, tasks,
-    gain: !row.tasks_stale && Number.isFinite(row.intimacy_gain) ? row.intimacy_gain : null,
+    gain: !inactive && Number.isFinite(row.intimacy_gain) ? row.intimacy_gain : null,
     minutes: row.started ? Math.max(0, Math.floor((Date.now() / 1000 - row.started) / 60)) : 0,
     initial: Array.from(String(row.name || "?").trim())[0],
     color: colorFor(row.room),

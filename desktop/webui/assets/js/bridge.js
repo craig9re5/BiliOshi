@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"4cc66978dbaab3fefe5cb478c796eb5b0df166d0e98af1c1f0b8249189be48b8","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"f06a674e39d058e6d1889a4b94298ebec042b3a3f1dc4220144228bfc7ff5dec"} */
+/* BiliOshi JSX {"code_sha256":"01e5106d96fb432ebe6da3dacdd4989b9bd3f1d394f81612f43b37b81197b048","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"041036539de5395e61b3da552447549f6f34227940fb32e2b587c38df7f65627"} */
 (function () {
 "use strict";
 /* Transport and presentation adapters. Business decisions stay in Python. */
@@ -159,7 +159,7 @@ function toRoom(row, snap) {
     state,
     tone,
     tasks,
-    gain: !row.tasks_stale && Number.isFinite(row.intimacy_gain) ? row.intimacy_gain : null,
+    gain: !inactive && Number.isFinite(row.intimacy_gain) ? row.intimacy_gain : null,
     minutes: row.started ? Math.max(0, Math.floor((Date.now() / 1000 - row.started) / 60)) : 0,
     initial: Array.from(String(row.name || "?").trim())[0],
     color: colorFor(row.room),

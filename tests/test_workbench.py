@@ -25,7 +25,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(gain_label({"intimacy_gain": None}), "今日亲密度：待更新")
         self.assertEqual(gain_label({"intimacy_gain": 0}), "今日亲密度 +0")
 
-    def test_gain_requires_current_confirmed_snapshot(self):
+    def test_medal_gain_is_dated_independently_of_offline_task_cache(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             initialize(root, [{"uid": 1, "room": 2, "name": "test"}])
@@ -41,8 +41,17 @@ class WorkbenchTests(unittest.TestCase):
             self.assertEqual(row["intimacy_gain"], 9)
             self.assertIn("hdslb.com", row["avatar_url"])
             engine.tasks["2"]["day"] = "2000-01-01"
-            self.assertIsNone(engine.snapshot()["rows"][0]["intimacy_gain"])
-            engine.tasks["2"]["day"] = task_day()
+            row = engine.snapshot()["rows"][0]
+            self.assertTrue(row["tasks_stale"])
+            self.assertEqual(row["intimacy_gain"], 9)
+            engine.config["check_minutes"] = 5
+            engine.tasks["2"].update(day=task_day(), updated=now - 900)
+            self.assertTrue(engine.snapshot()["rows"][0]["tasks_stale"])
+            engine.statuses["2"]["live_status"] = 0
+            self.assertFalse(engine.snapshot()["rows"][0]["tasks_stale"])
+            engine.tasks["2"]["updated"] = now - 1801
+            self.assertTrue(engine.snapshot()["rows"][0]["tasks_stale"])
+            engine.tasks["2"]["updated"] = now
             engine.medals_at = now - 86400
             self.assertIsNone(engine.snapshot()["rows"][0]["intimacy_gain"])
             engine.medals_at = now

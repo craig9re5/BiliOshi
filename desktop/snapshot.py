@@ -6,6 +6,7 @@ from bilioshi.runtime import APP_VERSION, task_day
 from bilioshi.safety import blocks_watch, describe_hold, format_task_errors
 from bilioshi.services.watch_progress import (
     CHECK_INTERVAL,
+    OFFLINE_TASK_TTL,
     has_no_fans_medal,
     parse_watch_task,
     room_daily_complete,
@@ -308,11 +309,12 @@ def project_row(engine, member, state, now):
     status_stale = not observed or now - observed > ttl
     query_error = engine.status_errors.get(room_str, "")
     live_status = live_info.get("live_status") if not status_stale and (not query_error) else None
+    task_ttl = max(ttl, OFFLINE_TASK_TTL) if live_status in (0, 2) else ttl
     tasks_stale = (
         status_stale
         or bool(query_error)
         or task_entry.get("day") != task_day()
-        or (now - task_entry.get("updated", 0) > ttl)
+        or (now - number(task_entry.get("updated")) > task_ttl)
         or bool(engine.task_errors.get(room_str))
     )
     live_time_val = live_info.get("live_time")
@@ -415,7 +417,7 @@ def project_row(engine, member, state, now):
         phase = "账号保护暂停"
         task_error = safety.get("reason", "需要处理账号异常")
     medals_at = number(getattr(engine, "medals_at", 0))
-    gain = None if tasks_stale else _row_intimacy_gain(medal, medals_at, now, ttl)
+    gain = _row_intimacy_gain(medal, medals_at, now, ttl)
     return {
         **member,
         "phase": phase,
@@ -525,6 +527,7 @@ def watch_observation(
                 and isinstance(watch.get("tasks"), list)):
             task_entry = {
                 **task_entry,
+                "day": watch["day"],
                 **{
                     key: watch[key]
                     for key in (

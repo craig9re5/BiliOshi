@@ -9,6 +9,7 @@ from ..operating_mode import current_profile
 from ..redaction import redact
 
 CHECK_INTERVAL = 10 * 60
+OFFLINE_TASK_TTL = 30 * 60
 MIN_STALL_SECONDS = 30 * 60
 MAX_REWARD_RECONNECTS = 2
 # Allow delayed room credit while other rooms on the account still progress.

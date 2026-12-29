@@ -2,6 +2,7 @@ from .tray_layout import configure_table_style, build_room_menu
 from .workbench import Workbench
 from .presentation import phase_label
 from .interaction import action_reason, recovery_route
+from .watch_notices import watch_notice
 from desktop.dispatch import Dispatcher
 import os
 import logging
@@ -675,22 +676,13 @@ class TrayUI:
         if getattr(self, "watch_notice_day", None) != day:
             self.watch_notice_day = day
             self.watch_notices = set()
-        for row in snap["rows"]:
-            connection = row.get("connection_warning")
-            warning = connection or row.get("watch_warning")
-            if not warning:
-                continue
-            watch = row.get("watch_progress", {})
-            key = (row["room"], row.get("session_id") or row.get("started"),
-                   ("connection", row.get("last_heartbeat")) if connection else
-                   (watch.get("status"), watch.get("warning_since")))
-            if key in self.watch_notices:
-                continue
+        notice = watch_notice(snap, self.watch_notices, snap.get("account_id", ""))
+        if notice:
             try:
-                self.tray.notify(f"【{row['name']}】{warning}", title="ビリ推し · 连接提醒" if connection else "ビリ推し · 看播收益提醒")
+                self.tray.notify(notice["body"], title=notice["title"])
+                self.watch_notices.update(notice["keys"])
             except Exception:
                 logging.exception("Watch reward notification failed")
-            self.watch_notices.add(key)
 
     def _notify_safety_events(self, snap):
         safety = snap.get("safety") or {}

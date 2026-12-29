@@ -591,7 +591,7 @@ class DesktopRewardWarningTests(unittest.TestCase):
         self.engine.tasks["1"].update(tasks=club(10)["task_info"])
         self.assertFalse(self.engine.snapshot()["rows"][0]["watch_warning"])
 
-    def test_reconnect_pending_notice_and_post_reconnect_failure_notice_reach_gui(self):
+    def test_reconnect_wait_shows_inline_and_only_prolonged_failure_interrupts(self):
         ui = SimpleNamespace(tray=Mock())
         for stamp, message, recovery_status in (
             (self.now, "已自动重建该房间心跳，正在等待服务端结算", "reconnected"),
@@ -604,7 +604,32 @@ class DesktopRewardWarningTests(unittest.TestCase):
             self.assertEqual(row["watch_progress"]["recovery"]["status"], recovery_status)
             for _ in range(2):
                 TrayUI._notify_watch_warnings(ui, {"rows": [row]})
-        self.assertEqual(ui.tray.notify.call_count, 2)
+        self.assertEqual([call.args[0] for call in ui.tray.notify.call_args_list], [f"【test】{message}"])
+
+    def test_background_rooms_group_by_account_and_only_repeated_failures_escalate(self):
+        from desktop.webui.tray_bridge import _TrayBridgeMixin
+
+        row = self.engine.snapshot()["rows"][0]
+        other = {"rows": [row, {**row, "room": 2, "name": "另一个房间"}]}
+        ui = _TrayBridgeMixin()
+        ui._watch_notice_day, ui._watch_notices = None, set()
+        ui._notify = Mock(return_value=True)
+        ui._host = Mock()
+        background = ui._host.engine_for.return_value
+        background.suspended = False
+        background.snapshot.return_value = other
+        retry = {"attempt": 2, "since": self.now}
+        snap = {"active_account_id": "a", "accounts": [
+            {"id": "a", "name": "主账号", "running": True}, {"id": "b", "name": "小号", "running": True},
+        ], "rows": [{"room": 1, "name": "test", "worker_retry": retry}]}
+        for attempt in (2, 3, 4):
+            retry["attempt"] = attempt
+            ui._notify_watch_warnings(snap)
+            if attempt == 2:
+                self.assertEqual([call.args[0] for call in ui._notify.call_args_list],
+                                 ["小号 · test、另一个房间等 2 个房间需要核对，请查看直播总览。"])
+        self.assertEqual(len(ui._notify.call_args_list), 2)
+        self.assertIn("主账号", ui._notify.call_args.args[0])
 
     def test_old_session_cross_day_and_paused_rows_do_not_warn(self):
         self.recorder({**self.event, "day": "2000-01-01"})

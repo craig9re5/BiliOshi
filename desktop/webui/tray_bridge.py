@@ -4,6 +4,8 @@ import logging
 import threading
 import time
 
+from desktop.watch_notices import watch_notice
+
 
 class _TrayBridgeMixin:
     def _start_tray(self):
@@ -139,22 +141,32 @@ class _TrayBridgeMixin:
         if self._watch_notice_day != day:
             self._watch_notice_day = day
             self._watch_notices.clear()
-        # Match TrayUI: a neutral watch_note (rotation) is never a warning.
-        account_id = snap.get("active_account_id") or ""
-        for row in snap.get("rows", []):
-            connection = row.get("connection_warning")
-            warning = connection or row.get("watch_warning")
-            if not warning:
-                continue
-            watch = row.get("watch_progress", {})
-            key = (account_id, row["room"], row.get("session_id") or row.get("started"),
-                   ("connection", row.get("last_heartbeat")) if connection else
-                   (watch.get("status"), watch.get("warning_since")))
-            if key in self._watch_notices:
-                continue
-            if self._notify(f"【{row['name']}】{warning}",
-                            "ビリ推し · 连接提醒" if connection else "ビリ推し · 看播收益提醒"):
-                self._watch_notices.add(key)
+        if snap.get("global_paused"):
+            return
+        primary = snap.get("active_account_id") or snap.get("account_id") or ""
+        accounts = snap.get("accounts") or []
+        names = {a["id"]: a.get("name", "") for a in accounts if a.get("id")}
+        sources = [(primary, snap)]
+        if self._host is not None:
+            for account in accounts:
+                aid = account.get("id")
+                if not aid or aid == primary or not account.get("running"):
+                    continue
+                # Never wake a stopped account or use a historical snapshot as an alert.
+                engine = self._host.engine_for(aid)
+                if engine is not None and not engine.suspended:
+                    try:
+                        other = engine.snapshot(blocking=False)
+                    except (OSError, ValueError, RuntimeError):
+                        logging.exception("Cannot read background watch warnings")
+                        continue
+                    if other:
+                        sources.append((aid, other))
+        for aid, source in sources:
+            label = names.get(aid, "") if len(names) > 1 else ""
+            notice = watch_notice(source, self._watch_notices, aid, label)
+            if notice and self._notify(notice["body"], notice["title"]):
+                self._watch_notices.update(notice["keys"])
 
     def _notify_one_safety_state(self, account_id, acct_name, safety):
         prev = self._notified_safety_holds.get(account_id)

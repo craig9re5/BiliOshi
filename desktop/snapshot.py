@@ -242,7 +242,7 @@ def _row_connection_state(
     )
     connection_warning = ""
     if heartbeat_stale and not engine.paused and not safety_blocked:
-        connection_warning = "长时间没有成功心跳，看播收益可能中断。可点击下方“重连此直播间”恢复连接。"
+        connection_warning = "长时间未收到成功心跳，看播可能中断。请检查网络，必要时重新连接。"
         if state.get("task_started"):
             connection_warning += " 当前任务仍在执行，重连会停止该任务并只恢复看播。"
     elif recovery.get("state") == "failed" and not engine.paused and not safety_blocked:
@@ -282,6 +282,7 @@ def _worker_retry(engine, room, now):
     remaining = retry["until"] - time.monotonic()
     return {
         "attempt": retry["attempt"], "reason": retry.get("reason", ""),
+        "since": retry.get("since"),
         "retry_at": round(now + remaining) if remaining > 0 else 0,
     }
 

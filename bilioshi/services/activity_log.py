@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 from ..runtime import activity_archives
+from .watch_diagnosis import retry_needs_attention, watch_needs_attention
 
 CHINA_TZ = timezone(timedelta(hours=8))
 
@@ -41,7 +42,8 @@ def _watch_event(kind, record):
         reason = {"progress_timeout": "看播心跳超时", "worker_exited": "看播进程异常退出",
                   "start_failed": "看播连接启动失败"}.get(record.get("reason"), "看播连接中断")
         attempt, delay = int(record.get("attempt") or 1), int(record.get("delay") or 0)
-        return f"{reason}，已安排第 {attempt} 次重试（等候 {delay} 秒）", "waiting", attempt >= 3
+        attention = retry_needs_attention(attempt)
+        return f"{reason}，已安排第 {attempt} 次重试（等候 {delay} 秒）", "failed" if attention else "waiting", attention
     if kind == "worker_recovered":
         return "看播连接已恢复，新连接已收到至少 5 次心跳", "confirmed", False
     if kind == "watch_interrupted":
@@ -61,9 +63,7 @@ def _watch_event(kind, record):
             return "看播已自动重连，等待任务进度更新", "waiting", False
         return "自动重连未成功，请检查网络并核对看播进度", "failed", True
     if kind == "watch_progress_warning":
-        recovery = record.get("recovery") or {}
-        waiting = (record.get("status") == "stalled" and recovery.get("status") not in ("failed", "pending_rewards")
-                   and not (recovery.get("max_attempts") and recovery.get("attempts") == recovery["max_attempts"]))
+        waiting = not watch_needs_attention(record)
         label = str(record.get("warning") or "看播进度需要核对")
         return label, "waiting" if waiting else "failed", not waiting
     if kind == "watch_progress_recovered":

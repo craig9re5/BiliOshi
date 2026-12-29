@@ -89,7 +89,8 @@ function toRoom(row, snap) {
   else if (row.reconnecting) state = "正在重连";
   else if (row.heartbeat_stale || row.connection_warning) { state = "连接异常"; tone = "warn"; }
   else if (row.status_error) { state = "查询失败"; tone = "warn"; }
-  else if (row.watch_warning) { state = "收益待确认"; tone = "warn"; }
+  else if (row.watch_warning && row.watch_diagnosis?.tone !== "waiting") { state = "收益待确认"; tone = "warn"; }
+  else if (row.watch_warning && !row.task_error && !hasRoomBlock) state = "收益待确认";
   else if (row.active && row.phase === "执行任务中") { state = "执行任务中"; tone = "live"; }
   else if (row.active && row.phase === "正在重试") { state = "连接重试中"; tone = "warn"; }
   else if (healthy) {
@@ -98,7 +99,7 @@ function toRoom(row, snap) {
     else { state = "挂机中"; tone = "live"; }
   }
   else if (row.active) state = "正在连接";
-  else if (row.phase === "等待重试") { state = "等待重试"; tone = "warn"; }
+  else if (row.phase === "等待重试") { state = "等待重试"; tone = row.watch_diagnosis?.tone === "waiting" ? "muted" : "warn"; }
   else if (live && row.phase === "直播中 · 已关挂机") {
     state = "已关挂机";
     tone = "muted";

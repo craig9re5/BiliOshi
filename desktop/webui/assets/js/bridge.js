@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"190b59dfbec41307fb2bd0a6f3c781834e35bed25ee8a8b5f62851c0b7a66da0","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"a62e370b449af33383e497d0848dba64c104b8255048532bde8b5fca78ed4e51"} */
+/* BiliOshi JSX {"code_sha256":"4cc66978dbaab3fefe5cb478c796eb5b0df166d0e98af1c1f0b8249189be48b8","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"f06a674e39d058e6d1889a4b94298ebec042b3a3f1dc4220144228bfc7ff5dec"} */
 (function () {
 "use strict";
 /* Transport and presentation adapters. Business decisions stay in Python. */
@@ -110,10 +110,10 @@ function toRoom(row, snap) {
   } else if (row.status_error) {
     state = "查询失败";
     tone = "warn";
-  } else if (row.watch_warning) {
+  } else if (row.watch_warning && row.watch_diagnosis?.tone !== "waiting") {
     state = "收益待确认";
     tone = "warn";
-  } else if (row.active && row.phase === "执行任务中") {
+  } else if (row.watch_warning && !row.task_error && !hasRoomBlock) state = "收益待确认";else if (row.active && row.phase === "执行任务中") {
     state = "执行任务中";
     tone = "live";
   } else if (row.active && row.phase === "正在重试") {
@@ -132,7 +132,7 @@ function toRoom(row, snap) {
     }
   } else if (row.active) state = "正在连接";else if (row.phase === "等待重试") {
     state = "等待重试";
-    tone = "warn";
+    tone = row.watch_diagnosis?.tone === "waiting" ? "muted" : "warn";
   } else if (live && row.phase === "直播中 · 已关挂机") {
     state = "已关挂机";
     tone = "muted";

@@ -147,7 +147,7 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
   const knownExperience = !room.tasks_stale && room.next_intimacy > 0;
   const progress = knownExperience ? Math.min(100, Math.max(0, room.intimacy / room.next_intimacy * 100)) : 0;
   const note = room.watch_note || "";
-  const showStateRow = room.live || room.active || room.reconnecting || room.tone === "warn" || room.inactive;
+  const showStateRow = room.live || room.active || room.reconnecting || room.worker_retry?.attempt || room.tone === "warn" || room.inactive;
   const planLabel = plan?.mode_label || (autoWatch ? "自动观看" : "仅开播提醒");
   const showReason = reason && (room.live || room.tone === "warn");
   const medalLit = !room.tasks_stale && room.is_lighted === 1;
@@ -187,9 +187,9 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
             <span className="state-sub" title={absoluteTime(room.last_heartbeat)}>
               {room.inactive ? "此账号未运行直播监控 · 显示最近快照"
                 : room.wake_grace ? "唤醒后正在确认连接"
-                : room.worker_retry && !room.active ? (room.worker_retry.retry_at
+                : room.worker_retry?.attempt && !room.active ? (room.worker_retry.retry_at
                   ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查")
-                : room.interactionPaused && room.healthy ? "看播继续 · 公开互动已暂停"
+                : room.interactionPaused && room.healthy ? "看播正常继续 · 公开互动已暂停"
                 : room.healthy ? `已连接 ${durationLabel(room.minutes)}`
                 : room.daily_complete && !room.active ? "今日计划已完成，已结束看播"
                 : !autoWatch ? "已关闭此账号直播自动挂机"
@@ -255,17 +255,19 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
           </div>
         )}
         {(room.connection_warning || room.watch_warning || room.task_error) && (() => {
+          const pendingReward = !room.connection_warning && room.watch_warning && room.watch_diagnosis?.tone === "waiting";
+          const waiting = pendingReward && !room.task_error;
           const dismissHandler = room.connection_warning || room.protectedAccount
             ? null
-            : room.watch_warning
+            : room.watch_warning && (!pendingReward || !room.task_error)
               ? onDismissWatchWarning
               : room.task_error
                 ? onDismissTaskError
                 : null;
           return (
-            <div className={`notice${dismissHandler ? " notice-action" : ""}`} role="status">
-              <Icon name="alert" size={14} />
-              <span className="notice-body">{room.connection_warning || room.watch_warning || room.task_error}</span>
+            <div className={`notice${dismissHandler ? " notice-action" : ""}${waiting ? " neutral" : ""}`} role="status">
+              <Icon name={waiting ? "info" : "alert"} size={14} />
+              <span className="notice-body">{pendingReward ? room.task_error || room.watch_diagnosis.title : room.connection_warning || room.watch_warning || room.task_error}</span>
               {dismissHandler && (
                 <button type="button" className="btn sm" disabled={pending || !canDirectControl}
                   onClick={() => dismissHandler(room.room)}>

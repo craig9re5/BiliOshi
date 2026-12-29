@@ -1,7 +1,31 @@
 """Explain a room's last observations without scheduling any account operations."""
 
 from ..safety import blocks_watch
-from .watch_progress import parse_watch_task
+from .watch_progress import CHECK_INTERVAL, parse_watch_task
+
+
+def retry_needs_attention(attempt):
+    return isinstance(attempt, int) and attempt >= 3
+
+
+def watch_needs_attention(watch):
+    """Keep bounded recovery quiet until it fails or a full recheck passes."""
+    status = watch.get("effective_status", watch.get("status"))
+    if status != "stalled":
+        return True
+    recovery = watch.get("recovery") if isinstance(watch.get("recovery"), dict) else {}
+    state = recovery.get("status")
+    if state == "reconnected":
+        return False
+    if state in ("failed", "pending_rewards"):
+        return True
+    maximum, attempts = recovery.get("max_attempts"), recovery.get("attempts", 0)
+    if type(maximum) is not int or type(attempts) is not int or attempts >= maximum:
+        return True
+    checked, since = watch.get("checked_at"), watch.get("warning_since")
+    if not isinstance(checked, (int, float)) or not isinstance(since, (int, float)):
+        return True
+    return checked - since >= CHECK_INTERVAL
 
 
 def _connection(row, *, inactive, paused, protected):
@@ -57,6 +81,8 @@ def _assessment(row, progress, status, recovery, *, inactive, paused, protected)
     if row.get("reconnecting"):
         return "connecting", "waiting", "正在重新建立连接", "收到新心跳后会继续核对进度，无需重复操作。"
     if row.get("worker_retry") and not row.get("active"):
+        if retry_needs_attention(row["worker_retry"].get("attempt")):
+            return "retry", "attention", "看播连接反复中断", "请检查网络并查看运行记录。程序稍后会重新检查直播状态。"
         return "retry", "waiting", "连接中断，已安排重试", "程序将先检查直播状态。仍在开播且允许看播时会自动连接。"
     if row.get("heartbeat_stale") or row.get("connection_warning"):
         return "connection", "attention", "连接需要检查", "先检查网络。如果连接一直没有恢复，可在房间详情中重新连接。"
@@ -81,9 +107,12 @@ def _assessment(row, progress, status, recovery, *, inactive, paused, protected)
             return "pending_rewards", "attention", "重连后看播进度仍未增长", "已继续观察至少 30 分钟。请在 B 站核对任务，避免反复重连。"
         if recovery == "reconnected":
             return "reconnected", "waiting", "已重连，等待任务进度更新", "连接已重新建立，仍需等待平台返回新的进度。"
+        if not watch_needs_attention(row["watch_progress"]):
+            return "checking", "waiting", "正在核对停滞原因", "程序会重新核对任务和开播状态，暂时无需手动重连。"
         return "stalled", "attention", "看播进度持续未增长", "有成功心跳，尚未确认任务增长。请在 B 站核对进度。"
     if status in ("expired", "unavailable"):
-        return status, "waiting", "看播进度有待核实", "最近的任务核验已过期或未成功。可等待自动更新，或使用「立即检查」。"
+        tone = "attention" if row.get("watch_warning") else "waiting"
+        return status, tone, "看播进度有待核实", "最近的任务核验已过期或未成功。可等待自动更新，或使用「立即检查」。"
     if not row.get("heartbeat_healthy"):
         return "connecting", "waiting", "等待首次成功心跳", "建立连接后会继续核对看播进度。"
     if not progress:

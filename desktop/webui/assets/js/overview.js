@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"823749a25b5e75d543c866a0f10aa1e058fa95183400d1149bdc5cc58ff7b37d","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"985df152c0aea0af5a1befe531b951cdef709812b1b58646920c4c8ac9bccf5d"} */
+/* BiliOshi JSX {"code_sha256":"923c4999e374e266d5e373046f1033b26ed5b936436f9403ae4a4f031c785d24","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"a0f494f8cf33411415c30609cc53197ccf1d6bc39d62b6b65ea1a84efa7d1adb"} */
 (function () {
 "use strict";
 /* Overview and room detail. Labels describe verified state from the engine. */
@@ -200,7 +200,7 @@ const DetailPanel = ({
   const knownExperience = !room.tasks_stale && room.next_intimacy > 0;
   const progress = knownExperience ? Math.min(100, Math.max(0, room.intimacy / room.next_intimacy * 100)) : 0;
   const note = room.watch_note || "";
-  const showStateRow = room.live || room.active || room.reconnecting || room.tone === "warn" || room.inactive;
+  const showStateRow = room.live || room.active || room.reconnecting || room.worker_retry?.attempt || room.tone === "warn" || room.inactive;
   const planLabel = plan?.mode_label || (autoWatch ? "自动观看" : "仅开播提醒");
   const showReason = reason && (room.live || room.tone === "warn");
   const medalLit = !room.tasks_stale && room.is_lighted === 1;
@@ -284,7 +284,7 @@ const DetailPanel = ({
   }, room.state, /*#__PURE__*/React.createElement("span", {
     className: "state-sub",
     title: absoluteTime(room.last_heartbeat)
-  }, room.inactive ? "此账号未运行直播监控 · 显示最近快照" : room.wake_grace ? "唤醒后正在确认连接" : room.worker_retry && !room.active ? room.worker_retry.retry_at ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查" : room.interactionPaused && room.healthy ? "看播继续 · 公开互动已暂停" : room.healthy ? `已连接 ${durationLabel(room.minutes)}` : room.daily_complete && !room.active ? "今日计划已完成，已结束看播" : !autoWatch ? "已关闭此账号直播自动挂机" : room.live ? "开播后自动建立连接" : "等待恢复正常", room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}心跳` : "")), /*#__PURE__*/React.createElement("button", {
+  }, room.inactive ? "此账号未运行直播监控 · 显示最近快照" : room.wake_grace ? "唤醒后正在确认连接" : room.worker_retry?.attempt && !room.active ? room.worker_retry.retry_at ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查" : room.interactionPaused && room.healthy ? "看播正常继续 · 公开互动已暂停" : room.healthy ? `已连接 ${durationLabel(room.minutes)}` : room.daily_complete && !room.active ? "今日计划已完成，已结束看播" : !autoWatch ? "已关闭此账号直播自动挂机" : room.live ? "开播后自动建立连接" : "等待恢复正常", room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}心跳` : "")), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "link-btn state-action",
     onClick: () => onAction("reconnect", room.room),
@@ -364,16 +364,18 @@ const DetailPanel = ({
     onClick: () => onOpenSafety(),
     disabled: pending
   }, "\u67E5\u770B\u539F\u56E0\u4E0E\u6062\u590D")), (room.connection_warning || room.watch_warning || room.task_error) && (() => {
-    const dismissHandler = room.connection_warning || room.protectedAccount ? null : room.watch_warning ? onDismissWatchWarning : room.task_error ? onDismissTaskError : null;
+    const pendingReward = !room.connection_warning && room.watch_warning && room.watch_diagnosis?.tone === "waiting";
+    const waiting = pendingReward && !room.task_error;
+    const dismissHandler = room.connection_warning || room.protectedAccount ? null : room.watch_warning && (!pendingReward || !room.task_error) ? onDismissWatchWarning : room.task_error ? onDismissTaskError : null;
     return /*#__PURE__*/React.createElement("div", {
-      className: `notice${dismissHandler ? " notice-action" : ""}`,
+      className: `notice${dismissHandler ? " notice-action" : ""}${waiting ? " neutral" : ""}`,
       role: "status"
     }, /*#__PURE__*/React.createElement(Icon, {
-      name: "alert",
+      name: waiting ? "info" : "alert",
       size: 14
     }), /*#__PURE__*/React.createElement("span", {
       className: "notice-body"
-    }, room.connection_warning || room.watch_warning || room.task_error), dismissHandler && /*#__PURE__*/React.createElement("button", {
+    }, pendingReward ? room.task_error || room.watch_diagnosis.title : room.connection_warning || room.watch_warning || room.task_error), dismissHandler && /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn sm",
       disabled: pending || !canDirectControl,

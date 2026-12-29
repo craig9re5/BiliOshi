@@ -867,13 +867,15 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
 
     def _schedule_worker_recovery(self, room, reason, now, *, minimum=0):
         """Back off per room. A fresh live probe still gates every restart."""
-        attempt = self.worker_retries.get(room, {}).get("attempt", 0) + 1
+        previous = self.worker_retries.get(room, {})
+        attempt = previous.get("attempt", 0) + 1
         profile = profile_for(self.config.get("run_mode", "stable"))
         delay = max(minimum, recovery_delay(attempt) * profile.recovery_base_seconds // 60)
         logging.warning("Room worker recovery room=%s reason=%s attempt=%s retry_seconds=%s",
                         room, reason, attempt, delay)
         self.worker_retries[room] = {
             "attempt": attempt, "until": time.monotonic() + delay, "reason": reason,
+            "since": previous.get("since", now),
         }
         self.next_check = min(self.next_check, now + delay)
         self._record_worker_event({

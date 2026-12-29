@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"eae9fbad0683a390ed6f9a970392933fc2f51d09549d913a65023054e784889b","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"7aaf0455587b6d4cfffee7bd55f5c922fb1e36937e74d5ff9f75009e266e59a7"} */
+/* BiliOshi JSX {"code_sha256":"190b59dfbec41307fb2bd0a6f3c781834e35bed25ee8a8b5f62851c0b7a66da0","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"a62e370b449af33383e497d0848dba64c104b8255048532bde8b5fca78ed4e51"} */
 (function () {
 "use strict";
 /* Transport and presentation adapters. Business decisions stay in Python. */
@@ -65,9 +65,10 @@ function colorFor(room) {
 }
 function toRoom(row, snap) {
   const paused = Boolean(snap.paused);
-  const hold = snap.safety || {};
-  const protectedAccount = Boolean(hold.blocked && hold.scope !== "interaction");
-  const interactionHold = Boolean(hold.blocked && hold.scope === "interaction");
+  const interactionPaused = Boolean(snap.safety?.blocked && snap.safety?.scope === "interaction");
+  const protectedAccount = Boolean(snap.safety?.blocked && !interactionPaused);
+  // A viewed account that is not running shows its last known state; it must
+  // never look like a live connection.
   const inactive = Boolean(row.inactive || snap.inactive);
   const live = !inactive && row.live_status === 1;
   const healthy = Boolean(row.heartbeat_healthy && !paused && !protectedAccount && !inactive);
@@ -97,6 +98,9 @@ function toRoom(row, snap) {
   if (inactive) state = "未监控";else if (snap.global_paused) state = "全部暂停";else if (paused) state = "已暂停";else if (protectedAccount) {
     state = "保护暂停";
     tone = "warn";
+  } else if (interactionPaused) {
+    state = "互动暂停";
+    tone = "warn";
   } else if (row.state_error) {
     state = "状态异常";
     tone = "warn";
@@ -109,7 +113,7 @@ function toRoom(row, snap) {
   } else if (row.watch_warning) {
     state = "收益待确认";
     tone = "warn";
-  } else if (live && row.active && row.phase === "执行任务中") {
+  } else if (row.active && row.phase === "执行任务中") {
     state = "执行任务中";
     tone = "live";
   } else if (row.active && row.phase === "正在重试") {
@@ -122,21 +126,15 @@ function toRoom(row, snap) {
     } else if (hasRoomBlock) {
       state = "互动受限";
       tone = "warn";
-    } else if (interactionHold) {
-      state = "互动暂停";
-      tone = "warn";
     } else {
-      state = "看播中";
+      state = "挂机中";
       tone = "live";
     }
-  } else if (live && interactionHold) {
-    state = "互动暂停";
-    tone = "warn";
   } else if (row.active) state = "正在连接";else if (row.phase === "等待重试") {
     state = "等待重试";
     tone = "warn";
   } else if (live && row.phase === "直播中 · 已关挂机") {
-    state = "已关监控";
+    state = "已关挂机";
     tone = "muted";
   } else if (live) {
     if (row.task_error) {
@@ -145,12 +143,12 @@ function toRoom(row, snap) {
     } else if (row.daily_complete) {
       state = "今日已完成";
       tone = "";
-    } else state = "直播中";
+    } else state = "等待连接";
   } else if (row.task_error || hasRoomBlock) {
     state = row.task_error ? "任务异常" : "互动受限";
     tone = "warn";
   } else if (row.phase === "已关直播监控" || row.phase === "已关直播挂机") {
-    state = "未监控";
+    state = "已关挂机";
     tone = "muted";
   } else if (row.status_stale && row.status_updated) state = "状态已过期";else if (row.live_status == null) state = "等待检查";
   const fallback = "状态尚未确认，更新后可操作";
@@ -161,8 +159,6 @@ function toRoom(row, snap) {
     state,
     tone,
     tasks,
-    watchMode: row.watch_mode || "account",
-    interactionPaused: interactionHold,
     gain: !row.tasks_stale && Number.isFinite(row.intimacy_gain) ? row.intimacy_gain : null,
     minutes: row.started ? Math.max(0, Math.floor((Date.now() / 1000 - row.started) / 60)) : 0,
     initial: Array.from(String(row.name || "?").trim())[0],
@@ -176,7 +172,9 @@ function toRoom(row, snap) {
     operation: row.operation || {},
     paused,
     protectedAccount,
-    inactive
+    interactionPaused,
+    inactive,
+    watchMode: row.watch_mode || "account"
   };
 }
 function roomSortTier(room) {

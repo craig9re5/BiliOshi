@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"7337d510c8364518b3200bf82b8f3e81dc8207fcbbc3632f7adca4fb76532646","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"68e0b3669f2f364d7a062afb57fda7956fcc43b8e4ca47ab2313ddb8ba08dfbe"} */
+/* BiliOshi JSX {"code_sha256":"6b0ee479261c5aebc8cc13c2fd8949d68e9332fbb64e9e84eac8f5ace7ccd70a","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"de41675701019ac396982920962272219a42a698e1fc984bef548347332c6e59"} */
 (function () {
 "use strict";
 /* Dialogs keep focus inside the active view and restore it on close. */
@@ -19,11 +19,15 @@ function Modal({
   actions,
   onClose,
   wide,
-  className = ""
+  className = "",
+  actionsClassName = "",
+  busy = false
 }) {
   const element = useRef(null);
   const close = useRef(onClose);
+  const busyRef = useRef(busy);
   close.current = onClose;
+  busyRef.current = busy;
   useEffect(() => {
     const previous = document.activeElement;
     const node = element.current;
@@ -32,7 +36,7 @@ function Modal({
     const keydown = event => {
       if (event.key === "Escape") {
         event.preventDefault();
-        close.current();
+        if (!busyRef.current) close.current?.();
       }
       if (event.key !== "Tab") return;
       const controls = items();
@@ -53,21 +57,23 @@ function Modal({
     document.addEventListener("keydown", keydown);
     return () => {
       document.removeEventListener("keydown", keydown);
-      if (previous && previous.isConnected) previous.focus();else document.querySelector('.navitem[aria-current="page"]')?.focus?.();
+      previous?.focus?.();
     };
   }, []);
   return /*#__PURE__*/React.createElement("div", {
     className: "scrim",
-    onMouseDown: event => event.target === event.currentTarget && onClose()
+    onMouseDown: event => {
+      if (event.target === event.currentTarget && !busyRef.current) onClose?.();
+    }
   }, /*#__PURE__*/React.createElement("section", {
-    className: `modal ${wide ? "wide" : ""}${className ? ` ${className}` : ""}`,
+    className: `modal ${wide ? "wide" : ""} ${className}`.trim(),
     role: "dialog",
     "aria-modal": "true",
     "aria-label": title,
     ref: element,
     tabIndex: -1
   }, /*#__PURE__*/React.createElement("h3", null, title), desc && /*#__PURE__*/React.createElement("p", null, desc), children, actions && /*#__PURE__*/React.createElement("div", {
-    className: "modal-actions"
+    className: `modal-actions${actionsClassName ? ` ${actionsClassName}` : ""}`
   }, actions)));
 }
 const QrModal = ({
@@ -124,7 +130,7 @@ const AddMemberModal = ({
   onAdd,
   onClose,
   onSyncMedals,
-  accountLabel
+  targetAccountName = ""
 }) => {
   const [pickedUid, setPickedUid] = useState(null);
   const candidates = Array.isArray(result?.candidates) ? result.candidates : [];
@@ -181,9 +187,9 @@ const AddMemberModal = ({
     type: "submit",
     className: "btn",
     disabled: loading || adding || !query.trim()
-  }, loading ? "查找中…" : "查找")), accountLabel && /*#__PURE__*/React.createElement("div", {
-    className: "field-note studio-add-target-note"
-  }, "\u76EE\u6807\u8D26\u53F7\uFF1A", accountLabel, " \xB7 \u6DFB\u52A0\u540E\u6309\u8BE5\u8D26\u53F7\u7684\u8FD0\u884C\u8BA1\u5212\u6267\u884C"), result?.ok && result.member && /*#__PURE__*/React.createElement("div", {
+  }, loading ? "查找中…" : "查找")), targetAccountName && /*#__PURE__*/React.createElement("div", {
+    className: "workflow-modal-context"
+  }, "\u5C06\u6DFB\u52A0\u5230\u8D26\u53F7\uFF1A", /*#__PURE__*/React.createElement("b", null, targetAccountName), "\uFF08\u4EC5\u4FEE\u6539\u8BE5\u8D26\u53F7\u7684\u5173\u6CE8\u5217\u8868\uFF09"), result?.ok && result.member && /*#__PURE__*/React.createElement("div", {
     className: "member-preview"
   }, /*#__PURE__*/React.createElement("span", {
     className: "account-avatar"
@@ -241,6 +247,7 @@ const AddMemberModal = ({
   }, "\u4ECE\u5DF2\u6709\u7C89\u4E1D\u724C\u6279\u91CF\u540C\u6B65 \u2192")));
 };
 const MedalsModal = ({
+  accountName,
   data,
   selected,
   onToggle,
@@ -275,8 +282,9 @@ const MedalsModal = ({
   };
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u540C\u6B65\u7C89\u4E1D\u724C",
-    desc: "\u9009\u62E9\u8981\u5173\u6CE8\u7684\u4E3B\u64AD\uFF08\u5DF2\u5173\u6CE8\u7684\u81EA\u52A8\u8DF3\u8FC7\uFF09",
+    desc: `将导入「${accountName}」的关注列表，已关注的会自动跳过。`,
     wide: true,
+    busy: importing,
     onClose: onClose,
     actions: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
       type: "button",
@@ -364,6 +372,8 @@ const ConfirmModal = ({
   title: title,
   desc: desc,
   onClose: onClose,
+  busy: busy,
+  className: "confirm-modal",
   actions: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn",
@@ -377,6 +387,7 @@ const ConfirmModal = ({
   }, busy ? "正在处理…" : confirmLabel))
 }, body);
 const RoomMenu = ({
+  canDirectControl,
   menu,
   room,
   onClose,
@@ -498,8 +509,8 @@ const RoomMenu = ({
     key: "wear",
     icon: "medal",
     label: "佩戴粉丝牌",
-    disabled: Boolean(room.actions.wear) || pending,
-    title: room.actions.wear,
+    disabled: !canDirectControl || Boolean(room.actions.wear) || pending,
+    title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.wear,
     run: () => onAction("wear", room.room)
   }] : [{
     key: "open",
@@ -512,15 +523,15 @@ const RoomMenu = ({
     key: "reconnect",
     icon: "reconnect",
     label: "重新连接",
-    disabled: Boolean(room.actions.reconnect) || pending,
-    title: room.actions.reconnect,
+    disabled: !canDirectControl || Boolean(room.actions.reconnect) || pending,
+    title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.reconnect,
     run: () => onAction("reconnect", room.room)
   }, {
     key: "wear",
     icon: "medal",
     label: "佩戴粉丝牌",
-    disabled: Boolean(room.actions.wear) || pending,
-    title: room.actions.wear,
+    disabled: !canDirectControl || Boolean(room.actions.wear) || pending,
+    title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.wear,
     run: () => onAction("wear", room.room)
   }];
   return /*#__PURE__*/React.createElement("div", {

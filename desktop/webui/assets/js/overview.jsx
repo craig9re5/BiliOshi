@@ -64,305 +64,413 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
   }
 }
 
-const Avatar = ({ room, image, active = false }) => (
-  <span className={`avatar studio-portrait ${active ? "air" : ""}`} style={{ background: room.color }} aria-hidden="true">
+const Avatar = ({ room, image }) => (
+  <span className="avatar" style={{ background: room.color }} aria-hidden="true">
     {image ? <img src={image} alt="" /> : room.initial}
   </span>
 );
 
 const TASK_ICONS = {
-  watch: "eye",
-  light: "medal",
   danmaku: "chat",
   like: "heart",
+  watch: "monitor",
+  light: "medal",
 };
 
-const ROOM_SCOPE_OPTIONS = [
-  { value: "account", label: "按账号计划" },
-  { value: "notify", label: "只提醒" },
-  { value: "watch", label: "只看播" },
-];
-
-const RoomRow = React.memo(({ room, selected, focusable, onSelect, onContextMenu, image, managing, checked, onToggleCheck }) => {
-  let subline = room.medal_name ? `${room.medal_name}${room.medal_level ? ` Lv.${room.medal_level}` : ""}` : `房间 ${room.room}`;
-  if (room.live && !room.inactive && room.title) subline = room.title;
-  else if (room.healthy) subline = `已连接 ${durationLabel(room.minutes)}${room.medal_name ? ` · ${room.medal_name}` : ""}`;
-  const showDot = room.live && !room.inactive && !["保护暂停", "互动暂停"].includes(room.state);
+const RoomRow = React.memo(({ room, selected, onSelect, onContextMenu, image, managing, checked, onToggleCheck, focusable }) => {
+  const metaParts = [];
+  if (room.healthy) metaParts.push(`已连接 ${durationLabel(room.minutes)}`);
+  else if (room.live && room.live_duration) metaParts.push(room.live_duration);
+  if (room.gain !== null && (room.gain > 0 || room.healthy)) {
+    metaParts.push(`今日 +${numberLabel(room.gain)}`);
+  } else if (!room.live && room.medal_name) {
+    metaParts.push(`${room.medal_name} Lv.${room.medal_level}`);
+  }
   return (
-    <button type="button" className={`room ${managing ? "managing" : ""} ${checked || (!managing && selected) ? "selected" : ""} ${checked ? "batch-checked" : ""}`}
-      role="option" aria-selected={managing ? checked : selected} tabIndex={focusable ? 0 : -1}
+    <button type="button" className={`room ${managing ? "managing" : ""} ${checked ? "batch-checked" : ""}`} role="option"
+      aria-selected={managing ? checked : selected}
+      tabIndex={focusable ? 0 : -1}
       data-room={room.room} onClick={() => (managing ? onToggleCheck(room.room) : onSelect(room.room))}
+      onKeyDown={(event) => {
+        if (managing && (event.key === " " || event.key === "Spacebar")) {
+          event.preventDefault();
+          onToggleCheck(room.room);
+        }
+      }}
       onContextMenu={(event) => !managing && onContextMenu(event, room.room)}>
       {managing && <span className={`room-check ${checked ? "checked" : ""}`} aria-hidden="true">
         {checked && <Icon name="check" size={11} />}
       </span>}
-      <Avatar room={room} image={image} active={room.live && room.healthy} />
+      <Avatar room={room} image={image} />
       <span className="room-main">
-        <span className="room-name"><span>{room.name}</span></span>
-        <span className="room-meta room-subline" title={subline}>{subline}</span>
-      </span>
-      <span className="room-side">
-        <span className={`studio-room-state ${room.tone === "warn" ? "warn" : room.healthy ? "live" : "muted"}`}>
-          {room.tone === "warn" ? <Icon name="alert" size={13} /> : showDot ? <i className="state-dot" aria-hidden="true" /> : null}
-          {room.state}
+        <span className="room-name">
+          {room.live && <i className="live-dot" title="直播中" />}
+          <span>{room.name}</span>
+          {room.watchMode && room.watchMode !== "account" && (
+            <span className="room-scope-tag">{room.watchMode === "notify" ? "只提醒" : "只看播"}</span>
+          )}
         </span>
+        {room.live && room.title && <span className="room-title" title={room.title}>{room.title}</span>}
+        {metaParts.length > 0 && (
+          <span className="room-meta">
+            {metaParts.map((part, idx) => (
+              <React.Fragment key={idx}>
+                {idx > 0 && <span className="sep">·</span>}
+                <span>{part}</span>
+              </React.Fragment>
+            ))}
+          </span>
+        )}
       </span>
+      {room.state !== "未开播" && <span className="room-side">
+        <span className={`pill ${room.tone}`}>{room.state}</span>
+      </span>}
     </button>
   );
 });
 
-const DetailPanel = ({
-  room, image, busy, accountName = "", accountScopeText = "", onAction, onOpen, onMore, moreOpen,
-  onClearRoomBlock, onDismissTaskError, onDismissWatchWarning, onOpenSafety, onCheckOnly,
-  onSetRoomScope, onOpenActivity, onBack, dimmed, selectedBatchCount = 0,
-}) => {
-  const classes = `detail studio-detail${dimmed ? " detail-dim" : ""}`;
+const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onAction, onOpen, onMore, moreOpen, onClearRoomBlock, onDismissTaskError, onDismissWatchWarning, dimmed, plan, canDirectControl = true, accountName = "", onOpenPlan, onOpenActivity, onSetRoomScope, onCheckOnly, onOpenSafety, scopeBusy = false }) => {
+  const classes = `detail card${dimmed ? " detail-dim" : ""}`;
   if (!room) return (
-    <aside className={classes} aria-label="直播间详情">
-      <div className="empty studio-detail-empty">
-        <Icon name={dimmed ? "list" : "eye"} size={28} />
-        <strong>{dimmed ? `已选择 ${selectedBatchCount} 位主播` : "从左侧选择一位主播"}</strong>
-        <span>{dimmed ? "批量操作只作用于确认时选中的目标，右侧面板不会执行房间任务。" : "选择后查看该主播的任务与操作。筛选结果之外的房间不会在此处被误操作。"}</span>
+    <aside className={classes} aria-label="直播间详情" aria-hidden={dimmed || undefined}>
+      <div className="empty">
+        <Icon name="monitor" size={24} />
+        <strong>选择一个直播间</strong>
+        <span>查看连接状态与今日任务</span>
       </div>
     </aside>
   );
-  const taskMap = Object.fromEntries((room.tasks || []).map((task) => [task.key, task]));
-  const operation = room.operation || {};
-  const pending = Boolean(busy || operation.pending);
-  const knownExperience = !room.tasks_stale && room.next_intimacy > 0 && Number.isFinite(room.intimacy);
+  const taskCount = room.tasks.filter((task) => task.done).length;
+  const reason = room.actions.redo || "";
+  const operation = room.operation;
+  const pending = busy || operation.pending;
+  const knownExperience = !room.tasks_stale && room.next_intimacy > 0;
   const progress = knownExperience ? Math.min(100, Math.max(0, room.intimacy / room.next_intimacy * 100)) : 0;
-  const safetyHold = Boolean(room.protectedAccount || room.interactionPaused);
-  const roomWatchOnly = room.watchMode === "notify" || room.watchMode === "watch";
-  const modeText = { account: "按账号计划", notify: "只提醒（不自动看播、不发互动）", watch: "只看播（不发送弹幕或点赞）" }[room.watchMode] || "按账号计划";
+  const note = room.watch_note || "";
+  const showStateRow = room.live || room.active || room.reconnecting || room.tone === "warn" || room.inactive;
+  const planLabel = plan?.mode_label || (autoWatch ? "自动观看" : "仅开播提醒");
+  const showReason = reason && (room.live || room.tone === "warn");
+  const medalLit = !room.tasks_stale && room.is_lighted === 1;
+  const medalUnlit = !room.tasks_stale && room.is_lighted === 0;
+  return (
+    <aside className={classes} aria-label="直播间详情" inert={dimmed ? "" : undefined} aria-hidden={dimmed || undefined}
+      data-screen-label={`详情 · ${room.name}`}>
+      <div className="detail-scroll" key={room.room}>
+        <div className="detail-heading">
+          <Avatar room={room} image={image} />
+          <div className="detail-identity">
+            <div className="detail-name">{room.name}</div>
+            <div className="detail-title" title={room.title}>{room.live ? room.title || "直播中" : room.state}</div>
+            <div className="detail-submeta">
+              <span className="tnum">房间 <span id={`room-code-${room.room}`}>{room.room}</span></span>
+              <span className="copy-inline">
+                <button type="button" className="copy-room-btn" command="--copy" commandfor={`room-code-${room.room}`}
+                  aria-label="复制直播间号" title="复制直播间号">
+                  <span className="copy-ico copy-ico-default" aria-hidden="true"><Icon name="copy" size={11} /></span>
+                  <span className="copy-ico copy-ico-done" aria-hidden="true"><Icon name="check" size={11} /></span>
+                </button>
+                <span className="copy-tip" role="status" />
+              </span>
+              {room.live && room.area_name && <><span className="sep">·</span><span>{room.area_name}</span></>}
+              {room.live && room.live_duration && <><span className="sep">·</span><span>{room.live_duration}</span></>}
+            </div>
+          </div>
+          <button type="button" className={`btn ghost icon-button${moreOpen ? " active" : ""}`} title="更多操作"
+            aria-label="更多操作" aria-haspopup="menu" aria-expanded={Boolean(moreOpen)}
+            onPointerDown={(event) => { if (moreOpen) event.stopPropagation(); }}
+            onMouseDown={(event) => { if (moreOpen) event.stopPropagation(); }}
+            onClick={onMore}><Icon name="more" size={17} /></button>
+        </div>
+        {showStateRow && <div className="state-row">
+          <span className={`state-label ${room.tone === "warn" ? "warn" : ""}`}>
+            {room.state}
+            <span className="state-sub" title={absoluteTime(room.last_heartbeat)}>
+              {room.interactionPaused ? "看播正常继续 · 公开互动已暂停"
+                : room.inactive ? "此账号未运行直播监控 · 显示最近快照"
+                : room.healthy ? `已连接 ${durationLabel(room.minutes)}`
+                : room.daily_complete && !room.active ? "已自动结束看播，让出结算名额"
+                : !autoWatch ? "已关闭此账号直播自动挂机"
+                : room.live ? "开播后自动建立连接" : "等待恢复正常"}
+              {room.last_heartbeat && room.active ? ` · ${relativeTime(room.last_heartbeat)}同步` : ""}
+            </span>
+          </span>
+          {/* A status line reads better with a quiet link than a button that
+              competes with the page actions at the bottom. */}
+          <button type="button" className="link-btn state-action" onClick={() => onAction("reconnect", room.room)}
+            disabled={pending || !canDirectControl || Boolean(room.actions.reconnect)}
+            title={!canDirectControl ? "重新连接仅作用于主挂机账号；可在账号计划或设置中管理此账号" : (room.actions.reconnect || "重新建立看播连接")}>
+            <Icon name="reconnect" size={11} className={room.reconnecting ? "spin" : ""} />
+            {room.reconnecting ? "重连中…" : "重新连接"}
+          </button>
+        </div>}
+        <div className="detail-plan">
+          <span className="detail-plan-label">账号计划</span>
+          <span className={`pill ${!room.inactive && !plan?.paused ? "live" : "muted"}`}>{planLabel}{room.inactive ? " · 未运行" : ""}</span>
+          <span className="spacer" />
+          {onOpenPlan && <button type="button" className="link-btn" onClick={() => onOpenPlan()}>管理任务 ›</button>}
+          {onOpenActivity && <button type="button" className="link-btn detail-activity-link" onClick={() => onOpenActivity({ room: room.room })}>运行记录 ›</button>}
+        </div>
+        <div className="gain-card">
+          <div className="gain-head"><span className="gain-label">今日亲密度</span>
+            {room.medal_name && (
+              <span className={`gain-medal ${medalLit ? "lit" : medalUnlit ? "unlit" : ""}`}>
+                {room.medal_name} Lv.{room.medal_level}{medalUnlit ? " · 未点亮" : ""}
+              </span>
+            )}
+          </div>
+          <div className="gain-value">{room.gain === null ? "—" : `+${numberLabel(room.gain)}`}</div>
+          <div className="gain-foot">
+            <span>{room.gain === null ? (room.no_medal ? "无此主播粉丝牌" : "等待更新") : "今日已获得"}</span>
+            {room.day_limit > 0 && <span className="tnum">每日上限 {numberLabel(room.day_limit)}</span>}
+          </div>
+          {knownExperience && <>
+            <div className="bar level-bar" role="progressbar" aria-label="粉丝牌升级进度"
+              aria-valuenow={room.intimacy} aria-valuemin={0} aria-valuemax={room.next_intimacy}>
+              <i style={{ width: `${progress}%` }} />
+            </div>
+            <div className="gain-foot"><span>等级经验（{Math.round(progress)}%）</span>
+              <span className="tnum">{numberLabel(room.intimacy)} / {numberLabel(room.next_intimacy)}</span>
+            </div>
+          </>}
+        </div>
+        <div className="detail-scope">
+          <div className="detail-scope-head">
+            <span>房间范围</span>
+            <small>{room.watchMode === "account" ? "跟随账号计划" : `已收窄为${room.watchMode === "notify" ? "只提醒" : "只看播"}`} · 不会放大账号计划</small>
+          </div>
+          <window.ScopeSegment value={room.watchMode || "account"} ariaLabel={`${room.name} 房间范围`}
+            onChange={(mode) => onSetRoomScope?.(room.room, mode)} disabled={pending || scopeBusy || !onSetRoomScope} />
+        </div>
+        {(room.protectedAccount || room.interactionPaused) && (
+          <div className="notice notice-action warn" role="status">
+            <Icon name="shield" size={14} />
+            <div className="notice-body">
+              <strong>{room.protectedAccount ? "保护暂停中" : "互动暂停（看播正常继续）"}</strong>
+              <span>{safetyHold?.reason || (room.interactionPaused ? "公开互动已暂停以保护账号，观看与亲密度结算不受影响。" : "账号自动化操作已暂停。")}</span>
+            </div>
+            {onOpenSafety && <button type="button" className="btn sm" onClick={() => onOpenSafety()} disabled={pending}>查看原因与恢复</button>}
+          </div>
+        )}
+        {(room.connection_warning || room.watch_warning || room.task_error) && (() => {
+          const dismissHandler = room.connection_warning || room.protectedAccount
+            ? null
+            : room.watch_warning
+              ? onDismissWatchWarning
+              : room.task_error
+                ? onDismissTaskError
+                : null;
+          return (
+            <div className={`notice${dismissHandler ? " notice-action" : ""}`} role="status">
+              <Icon name="alert" size={14} />
+              <span className="notice-body">{room.connection_warning || room.watch_warning || room.task_error}</span>
+              {dismissHandler && (
+                <button type="button" className="btn sm" disabled={pending || !canDirectControl}
+                  onClick={() => dismissHandler(room.room)}>
+                  知道了
+                </button>
+              )}
+            </div>
+          );
+        })()}
+        {note && <div className="notice neutral"><Icon name="info" size={14} /><span>{note}</span></div>}
+        {Array.isArray(room.room_blocks) && room.room_blocks.map((block) => (
+          <div className="notice notice-action" key={`${block.kind || "cap"}-${block.since || 0}`} role="status">
+            <Icon name="alert" size={14} />
+            <div className="notice-body">
+              <strong>{block.kind_label || "单房间互动受限"}</strong>
+              <span>{block.reason || "该直播间互动权限受限，不影响挂机看播。"}</span>
+            </div>
+            {onClearRoomBlock && (
+              <button type="button" className="btn sm" disabled={pending || !canDirectControl} title={!canDirectControl ? "仅主挂机账号可直接解除房间限制" : ""}
+                onClick={() => onClearRoomBlock(room.room, block.kind || null)}>
+                解除限制
+              </button>
+            )}
+          </div>
+        ))}
+        {room.reconnect_message && <div className="inline-status" role="status">{room.reconnect_message}</div>}
+        <section className="block">
+          <div className="block-head"><span className="block-title">今日任务</span>
+            <span className="block-head-right">
+              {onCheckOnly && <button type="button" className="link-btn" disabled={pending}
+                title="只读核对进度，不执行任何互动任务"
+                onClick={() => onCheckOnly(room.room)}>仅核对进度</button>}
+              <span className="block-note tnum">
+                {room.no_medal ? "未持有粉丝牌" : room.tasks_stale ? "等待更新" : `${taskCount} / ${room.tasks.length} 已完成`}
+              </span>
+            </span>
+          </div>
+          {room.no_medal ? (
+            <p className="action-hint">当前账号尚未拥有该主播的粉丝牌，暂不统计每日亲密度任务。</p>
+          ) : (
+            <div className="task-table">
+              {room.tasks.map((task) => {
+                const canRedoSingle = !task.done && (task.key === "danmaku" || task.key === "like");
+                return (
+                  <div className="task" key={task.key}>
+                    <span className="task-left">
+                      <Icon name={TASK_ICONS[task.key] || "circle"} size={13} />
+                      <span className="task-name">{task.name}</span>
+                    </span>
+                    <span className="task-right">
+                      <span className={`task-val ${task.done ? "done" : !task.text ? "pending" : ""}`}>
+                        {task.done && <Icon name="check" size={11} />}{task.text || "待更新"}
+                      </span>
+                      {canRedoSingle && (
+                        <button type="button" className="task-redo-btn"
+                          disabled={pending || room.watchMode !== "account"}
+                          onClick={() => onAction("redo", room.room, task.key)}
+                          title={room.watchMode !== "account" ? "房间范围已限制公开互动" : `预览并补做${task.name}任务（确认后才会执行）`}>
+                          补做
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+      <div className="detail-action-area">
+        {operation.message && <p className="action-hint" role="status">{operation.message}</p>}
+        <div className="detail-foot">
+          <button type="button" className="btn" onClick={() => onOpen(room.room)} disabled={Boolean(room.actions.open)}>
+            <Icon name="external" size={13} />打开直播间
+          </button>
+          <button type="button" className="btn primary" onClick={() => onAction("redo", room.room, "all")}
+            disabled={pending} title="先只读预览本次将执行的动作，确认后才会写入">
+            <Icon name={pending ? "refresh" : "check"} size={13} className={pending ? "spin" : ""} />
+            {pending ? "正在打开预览…" : "预览补做…"}
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+};
 
-  const taskRows = [
-    { key: "watch", label: "观看直播", task: taskMap.watch, checked: Boolean(taskMap.watch?.done && !room.tasks_stale) },
-    { key: "light", label: "点亮粉丝牌", task: room.no_medal ? { text: "无粉丝牌" } : taskMap.light, checked: !room.no_medal && Boolean(taskMap.light?.done && !room.tasks_stale) },
-    { key: "danmaku", label: "发送弹幕", task: room.interactionPaused && !taskMap.danmaku?.done ? { text: "待核对" } : taskMap.danmaku, checked: Boolean(taskMap.danmaku?.done && !room.tasks_stale && !room.interactionPaused) },
-    { key: "like", label: "直播点赞", task: taskMap.like, checked: Boolean(taskMap.like?.done && !room.tasks_stale), manual: !taskMap.like?.done && !room.tasks_stale },
-  ];
-  const completedCount = taskRows.filter((item) => item.checked).length;
-
-  let primaryButton;
-  if (safetyHold || room.protectedAccount) {
-    primaryButton = <button type="button" className="btn primary" onClick={onOpenSafety}><Icon name="shield" size={14} />查看原因与恢复</button>;
-  } else if (roomWatchOnly && room.watchMode === "watch" && room.live) {
-    primaryButton = <button type="button" className="btn primary" disabled={pending} onClick={() => onAction("reconnect", room.room)}><Icon name="play" size={14} />继续看播</button>;
-  } else {
-    primaryButton = (
-      <button type="button" className="btn primary" disabled={pending} onClick={() => onAction("redo", room.room, "all")}
-        title="先预览本次要补做的公开互动，确认后才执行">
-        <Icon name={pending ? "refresh" : "check"} size={14} className={pending ? "spin" : ""} />
-        {pending ? "正在处理…" : "预览补做…"}
+const OverviewActions = ({
+  paused, globalPaused, signedIn = true, blocked = false,
+  multiAccount = false, viewedRunning = true,
+  onTogglePause, onStartWatch, onStopWatch, onOpenLogin, onOpenSafety,
+  onCheck, checking, controlBusy, closing, canDirectControl = true
+}) => {
+  if (globalPaused) {
+    return (
+      <button type="button" className="btn primary" onClick={onTogglePause}
+        disabled={controlBusy || closing}>
+        <Icon name="play" size={13} />恢复全部
       </button>
     );
   }
-
+  if (multiAccount && !viewedRunning) {
+    if (!signedIn) {
+      return (
+        <button type="button" className="btn primary" onClick={onOpenLogin} disabled={closing}>
+          <Icon name="qr" size={13} />扫码登录
+        </button>
+      );
+    }
+    if (blocked) {
+      return (
+        <button type="button" className="btn" onClick={onOpenSafety} disabled={closing}>
+          <Icon name="alert" size={13} />查看原因
+        </button>
+      );
+    }
+    return (
+      <button type="button" className="btn primary" onClick={onStartWatch}
+        disabled={controlBusy || closing} title="开启当前账号的直播挂机与自动巡检">
+        <Icon name="play" size={13} />开启挂机
+      </button>
+    );
+  }
+  const effectivelyPaused = Boolean(paused);
+  const noAccountReady = !signedIn && !effectivelyPaused;
   return (
-    <aside className={classes} aria-label="直播间详情" data-screen-label={`详情 · ${room.name}`}>
-      <div className="studio-detail-inner" key={room.room}>
-        <div className="roomMeta">
-          {onBack && <button type="button" className="mobile-back-btn" aria-label="返回列表" title="返回列表" onClick={onBack}><Icon name="chevron" size={16} className="back-chevron" /></button>}
-          {room.live && !room.inactive ? (
-            <>
-              <span className="live-pill"><i aria-hidden="true" />LIVE</span>
-              {room.healthy && <span className="watch-state-text">{room.state}</span>}
-              {room.healthy && <span className="room-duration tnum">{durationLabel(room.minutes)}</span>}
-            </>
-          ) : (
-            <span className="idle-state-text"><i className="state-dot off" aria-hidden="true" />{room.state}</span>
-          )}
-          <span className="spacer" />
-          <span className="room-code-wrap">
-            <button type="button" className="room-code-link" onClick={() => onOpen(room.room)} title="在浏览器打开直播间">
-              房间 <span id={`room-code-${room.room}`}>{room.room}</span><Icon name="external" size={13} />
-            </button>
-            <span className="copy-inline">
-              <button type="button" className="copy-room-btn" command="--copy" commandfor={`room-code-${room.room}`} aria-label="复制直播间号" title="复制直播间号">
-                <Icon name="copy" size={12} />
-              </button>
-              <span className="copy-tip" role="status" />
-            </span>
-          </span>
-          <button type="button" className={`btn ghost icon-button${moreOpen ? " active" : ""}`} title="更多操作"
-            aria-label="更多操作" aria-haspopup="menu" aria-expanded={Boolean(moreOpen)}
-            onClick={onMore}><Icon name="more" size={17} /></button>
-        </div>
-
-        <header className="studio-title-block">
-          <h2 className="studio-room-name">{room.name}</h2>
-          <p>{room.live && !room.inactive ? (room.title || "直播中") : `${room.state} · 上次状态仅供参考`}</p>
-          <div className="studio-scope-line">
-            <span>{accountName ? `账号：${accountName} · ` : ""}{modeText}</span>
-            {onOpenActivity && <button type="button" className="link-btn" onClick={() => onOpenActivity({ room: room.room })}>查看运行记录</button>}
-          </div>
-        </header>
-
-        {(safetyHold || room.connection_warning || room.watch_warning || room.task_error) && (
-          <div className={`studio-note ${safetyHold || room.connection_warning ? "warn" : ""}`} role="status">
-            <div className="grow">
-              <strong>{room.interactionPaused ? "互动已暂停，看播继续" : room.protectedAccount ? "账号保护暂停" : "运行提示"}</strong>
-              <p>{room.connection_warning || room.watch_warning || room.task_error || (room.interactionPaused
-                ? "上一条公开互动的结果需要核对，已停止自动弹幕与点赞，直播观看不受影响。"
-                : "账号当前暂停自动任务，可在核对平台状态后恢复。")}</p>
-            </div>
-            <div className="studio-note-actions">
-              {(safetyHold) && <button type="button" className="btn sm primary" onClick={onOpenSafety}>查看原因与恢复</button>}
-              {!room.connection_warning && room.watch_warning && onDismissWatchWarning && (
-                <button type="button" className="btn sm" disabled={pending} onClick={() => onDismissWatchWarning(room.room)}>知道了</button>
-              )}
-              {!room.connection_warning && room.task_error && !room.watch_warning && onDismissTaskError && (
-                <button type="button" className="btn sm" disabled={pending} onClick={() => onDismissTaskError(room.room)}>知道了</button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {Array.isArray(room.room_blocks) && room.room_blocks.map((block) => (
-          <div className="studio-note warn" key={`${block.kind || "cap"}-${block.since || 0}`} role="status">
-            <div className="grow"><strong>{block.kind_label || "单房间互动受限"}</strong><p>{block.reason || "该直播间互动权限受限，不影响看播。"}</p></div>
-            {onClearRoomBlock && <button type="button" className="btn sm" disabled={pending} onClick={() => onClearRoomBlock(room.room, block.kind || null)}>解除限制</button>}
-          </div>
-        ))}
-
-        {room.inactive && (
-          <div className="studio-note neutral"><div className="grow"><p>此账号当前未运行，显示上次记录。状态检查与手动补做前会先重新核对实时进度。</p></div></div>
-        )}
-
-        <section className="studio-level" aria-label="粉丝牌进度">
-          <div className="grow">
-            <div className="studio-level-head">
-              <h3><small>粉丝牌</small>{room.medal_name || "未持有粉丝牌"}{room.medal_name && room.medal_level ? <span className="level-num">Lv.{room.medal_level}</span> : null}</h3>
-              <span className="level-points tnum">{knownExperience ? numberLabel(room.intimacy) : "—"} <small>/ {room.next_intimacy ? numberLabel(room.next_intimacy) : "—"}</small></span>
-            </div>
-            <div className="bar studio-level-bar" role="progressbar" aria-label="粉丝牌升级进度"
-              aria-valuenow={knownExperience ? room.intimacy : 0} aria-valuemin={0} aria-valuemax={room.next_intimacy || 1}>
-              <i style={{ width: `${progress}%` }} />
-            </div>
-          </div>
-          <div className="studio-gain-block">
-            <small>今日亲密度</small>
-            <strong className="tnum">{room.gain === null ? "—" : `+${numberLabel(room.gain)}`}</strong>
-          </div>
-        </section>
-
-        <section className="studio-room-scope" aria-label="房间运行范围">
-          <div className="room-scope-label"><b>房间运行范围</b><span>只收窄账号权限，不会扩大自动能力</span></div>
-          <div className="room-scope-segment" role="group" aria-label="选择房间运行范围">
-            {ROOM_SCOPE_OPTIONS.map((option) => (
-              <button type="button" key={option.value} aria-pressed={room.watchMode === option.value}
-                className={room.watchMode === option.value ? "active" : ""} disabled={pending || !onSetRoomScope}
-                onClick={() => onSetRoomScope(room.room, option.value)}>{option.label}</button>
-            ))}
-          </div>
-        </section>
-
-        <section className="tasks studio-tasks">
-          <div className="studio-task-title">
-            <h3>今日应援 <small>{room.tasks_stale ? "等待更新" : `${completedCount} / 4 已完成`}</small></h3>
-            {primaryButton}
-          </div>
-          <div className="studio-task-list">
-            {taskRows.map((item) => (
-              <div className="studio-task-row" key={item.key}>
-                <span className="studio-task-name"><Icon name={TASK_ICONS[item.key]} size={17} />{item.label}</span>
-                <span className="studio-task-value">
-                  {item.manual && <small className="manual-tag">手动</small>}
-                  <span className={!item.task?.text ? "muted-val" : ""}>{item.task?.text || "待更新"}</span>
-                  {item.checked ? <span className="task-ok" aria-label="已完成"><Icon name="check" size={12} /></span> : <span className="task-todo" aria-hidden="true" />}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <div className="studio-detail-footer">
-          <div className="btn-row">
-            {onCheckOnly && <button type="button" className="btn" disabled={pending} onClick={() => onCheckOnly(room.room)}><Icon name="refresh" size={13} />仅核对进度</button>}
-            {room.live && !room.inactive && (
-              <button type="button" className="btn ghost" disabled={pending || Boolean(room.actions.reconnect)} title={room.actions.reconnect || ""}
-                onClick={() => onAction("reconnect", room.room)}><Icon name="reconnect" size={13} />重新连接</button>
-            )}
-          </div>
-          {operation.message && <p className="studio-operation-msg" role="status">{operation.message}</p>}
-          {room.inactive && accountScopeText && <p className="studio-operation-msg">{accountScopeText}</p>}
-        </div>
-      </div>
-    </aside>
+    <>
+      <button type="button" className="btn" onClick={onCheck}
+        title={!canDirectControl ? "立即检查仅作用于当前主挂机账号；可在账号计划中管理此账号" : noAccountReady ? "请先登录 B 站账号" : "检查开播状态与任务进度"}
+        disabled={checking || controlBusy || closing || noAccountReady || !canDirectControl}>
+        <Icon name="refresh" size={13} className={checking ? "spin" : ""} />{checking ? "检查中…" : "立即检查"}</button>
+      {multiAccount && !effectivelyPaused && onStopWatch ? (
+        <button type="button" className="btn" onClick={onStopWatch}
+          title="停止当前账号的直播挂机（不影响其他挂机中的账号）"
+          disabled={controlBusy || closing}>
+          <Icon name="pause" size={13} />停止挂机
+        </button>
+      ) : (
+        <button type="button" className={`btn ${effectivelyPaused ? "primary" : ""}`} onClick={onTogglePause}
+          title={noAccountReady ? "请先登录 B 站账号" : ""}
+          disabled={controlBusy || closing || noAccountReady}>
+          <Icon name={effectivelyPaused ? "play" : "pause"} size={13} />
+          {effectivelyPaused ? "恢复挂机" : "暂停挂机"}</button>
+      )}
+    </>
   );
 };
 
-const OverviewActions = ({ signedIn = true, blocked = false, onStartWatch, onOpenLogin, onOpenSafety }) => {
-  if (!signedIn) return <button type="button" className="btn primary sm" onClick={onOpenLogin}><Icon name="qr" size={13} />扫码登录</button>;
-  if (blocked) return <button type="button" className="btn sm" onClick={onOpenSafety}>查看原因</button>;
-  return <button type="button" className="btn sm" onClick={onStartWatch}><Icon name="play" size={13} />开启直播监控</button>;
-};
-
-const Overview = ({
-  rooms, selectedId, onSelect, paused, globalPaused,
+const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
   viewedRunning = true, multiAccount = false, autoWatch = true, onEnableAutoWatch,
-  accountName = "", accountScopeText = "", blocked = false, onStartWatch, onOpenLogin, onOpenSafety,
+  accountName = "", blocked = false, onStartWatch, onOpenLogin, onOpenSafety,
   onAction, onOpen, onAddMember, onSyncMedals, onRemove, onContextMenu, menuRoom, menuMode,
   busyRoom, controlBusy, error, recovery, onRecovery, interval, lastCheck, checking, images,
   signedIn, closing, bridgeConnected, onBatchRemove, onClearRoomBlock, onDismissTaskError, onDismissWatchWarning,
-  onCheckOnly, onSetRoomScope, onOpenActivity, batchResetSignal = 0,
-}) => {
+  plan = null, canDirectControl = true, safetyHold = {}, batchResetSignal = 0, onSetRoomScope, onOpenPlan, onOpenActivity, onCheckOnly, scopeBusy = false }) => {
   const [managing, setManaging] = React.useState(false);
-  const [selectedBatch, setSelectedBatch] = React.useState(() => new Set());
+  const [selectedBatch, setSelectedBatch] = React.useState(new Set());
   const [roomQuery, setRoomQuery] = React.useState("");
   const [roomFilter, setRoomFilter] = React.useState("all");
-  const [mobileOpen, setMobileOpen] = React.useState(false);
   const searchInputRef = React.useRef(null);
-  const listRef = React.useRef(null);
+
+  const liveCount = rooms.filter((r) => r.live).length;
+  const warnCount = rooms.filter((r) => r.tone === "warn").length;
+  const activeFilter = (roomFilter === "live" && liveCount === 0) || (roomFilter === "warn" && warnCount === 0)
+    ? "all"
+    : roomFilter;
+  const keyword = roomQuery.trim().toLowerCase();
+  const showToolbar = managing || rooms.length >= 4;
 
   React.useEffect(() => {
-    setManaging(false);
-    setSelectedBatch(new Set());
-    setMobileOpen(false);
-  }, [batchResetSignal]);
-
-  React.useEffect(() => {
+    if (!showToolbar) return undefined;
     const onKeyDown = (event) => {
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
-        setMobileOpen(false);
         searchInputRef.current?.focus();
         searchInputRef.current?.select?.();
-      } else if (event.key === "Escape" && mobileOpen && window.matchMedia?.("(max-width:900px)").matches) {
-        setMobileOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileOpen]);
-
-  const liveCount = rooms.filter((r) => r.live && !r.inactive).length;
-  const warnCount = rooms.filter((r) => r.tone === "warn" || r.interactionPaused).length;
-  const keyword = roomQuery.trim().toLowerCase();
+  }, [showToolbar]);
   const filteredRooms = React.useMemo(
-    () => rooms.filter((r) => {
-      if (roomFilter === "live" && !(r.live && !r.inactive)) return false;
-      if (roomFilter === "warn" && !(r.tone === "warn" || r.interactionPaused)) return false;
-      if (!keyword) return true;
-      return [r.name, r.title, r.medal_name, r.area_name, r.room, r.uid]
-        .some((field) => String(field || "").toLowerCase().includes(keyword));
-    }),
-    [rooms, roomFilter, keyword],
+    () => (
+      showToolbar
+        ? rooms.filter((r) => {
+            if (activeFilter === "live" && !r.live) return false;
+            if (activeFilter === "warn" && r.tone !== "warn") return false;
+            if (!keyword) return true;
+            return [r.name, r.title, r.medal_name, r.area_name, r.room, r.uid]
+              .some((field) => String(field || "").toLowerCase().includes(keyword));
+          })
+        : rooms
+    ),
+    [showToolbar, rooms, activeFilter, keyword],
   );
 
-  React.useEffect(() => {
+  const filteredAllChecked = filteredRooms.length > 0 && filteredRooms.every((r) => selectedBatch.has(r.room));
+  const toggleFilteredAll = () => {
     setSelectedBatch((current) => {
-      const allowed = new Set(rooms.map((room) => room.room));
-      const next = new Set([...current].filter((id) => allowed.has(id)));
-      return next.size === current.size ? current : next;
+      const next = new Set(current);
+      if (filteredAllChecked) filteredRooms.forEach((r) => next.delete(r.room));
+      else filteredRooms.forEach((r) => next.add(r.room));
+      return next;
     });
-  }, [rooms]);
-
-  const selected = filteredRooms.find((room) => room.room === selectedId) || null;
+  };
   React.useEffect(() => {
-    if (mobileOpen && !selected && !managing) setMobileOpen(false);
-  }, [mobileOpen, selected, managing]);
-
+    setManaging(false);
+    setSelectedBatch(new Set());
+  }, [batchResetSignal]);
   const toggleCheck = React.useCallback((roomId) => {
     setSelectedBatch((current) => {
       const next = new Set(current);
@@ -371,33 +479,14 @@ const Overview = ({
       return next;
     });
   }, []);
-
-  const selectFiltered = () => {
-    const allSelected = filteredRooms.length > 0 && filteredRooms.every((room) => selectedBatch.has(room.room));
-    setSelectedBatch((current) => {
-      const next = allSelected ? new Set([...current].filter((id) => !filteredRooms.some((r) => r.room === id))) : new Set(current);
-      if (!allSelected) for (const room of filteredRooms) next.add(room.room);
-      return next;
-    });
-  };
-
   const handleBatchRemove = () => {
     if (selectedBatch.size === 0 || typeof onBatchRemove !== "function") return;
-    onBatchRemove(rooms.filter((room) => selectedBatch.has(room.room)));
+    const targetRooms = rooms.filter((r) => selectedBatch.has(r.room));
+    // Selection stays intact until App confirms the backend removal succeeded.
+    onBatchRemove(targetRooms);
   };
-
-  const handleRowSelect = (id) => {
-    onSelect(id);
-    setMobileOpen(true);
-  };
-
   const onRoomKey = (event) => {
     if (!filteredRooms.length) return;
-    if (event.key === " " && managing) {
-      const focused = event.target.closest?.(".room");
-      if (focused) { event.preventDefault(); toggleCheck(Number(focused.dataset.room)); }
-      return;
-    }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const focused = event.target.closest?.(".room");
@@ -407,137 +496,199 @@ const Overview = ({
       : event.key === "End" ? filteredRooms.length - 1
         : index < 0 ? 0
           : (index + (event.key === "ArrowDown" ? 1 : -1) + filteredRooms.length) % filteredRooms.length;
-    const nextRoom = filteredRooms[next];
-    if (!managing) onSelect(nextRoom.room);
-    event.currentTarget.querySelector(`[data-room="${nextRoom.room}"]`)?.focus();
+    onSelect(filteredRooms[next].room);
+    event.currentTarget.querySelector(`[data-room="${filteredRooms[next].room}"]`)?.focus();
   };
 
-  // Selection is resolved inside the filtered result set. When search or filter
-  // hides the previously selected room, the detail panel clears immediately.
-  const fallbackFocus = selected || filteredRooms[0] || null;
+  const selected = filteredRooms.find((room) => room.room === selectedId) || null;
+  const focusRoomId = filteredRooms.some((r) => r.room === selectedId) ? selectedId : filteredRooms[0]?.room;
+  const healthy = rooms.filter((room) => room.healthy).length;
+  const doneCount = rooms.filter((room) => room.live && room.daily_complete && !room.healthy).length;
+  const unknown = rooms.filter((room) => room.live_status == null).length;
   const readOnlyInactive = Boolean(multiAccount && !viewedRunning && !globalPaused);
-  const showErrorBanner = Boolean(error || recovery?.action === "login" || recovery?.action === "resume_global");
-  const bannerMessage = error || recovery?.message || (!signedIn ? "请先登录 B 站账号以开始直播监控" : "");
+  const watchDisabled = Boolean(!readOnlyInactive && !globalPaused && !paused && signedIn && !blocked && autoWatch === false);
+  const status = closing ? "正在退出…" : !bridgeConnected ? "正在连接后台…"
+    : globalPaused ? "全部挂机已暂停"
+    : !signedIn ? "等待登录"
+    : blocked ? "保护暂停中"
+    : readOnlyInactive ? "当前账号未挂机"
+    : paused ? "已暂停挂机"
+    : watchDisabled ? (plan?.mode_label || "已关闭直播挂机")
+    : error ? "需要处理" : healthy ? `${healthy} 个直播间挂机中`
+    : doneCount ? `${doneCount} 个直播间今日已完成`
+    : unknown ? "等待检查" : "等待开播";
+  // The cadence and the last check belong together: the title bar keeps only
+  // the page name, so the footer is the single place this is reported.
   const cadence = readOnlyInactive
-    ? (lastCheck ? `当前未开启直播监控 · 上次记录 ${relativeTime(lastCheck)}` : "当前未开启直播监控 · 状态来自上次记录")
-    : `每 ${interval} 分钟检查一次${lastCheck ? ` · 上次检查 ${relativeTime(lastCheck)}` : ""}`;
-
+    ? (lastCheck ? `仅查看模式 · 上次同步 ${relativeTime(lastCheck)}` : "仅查看模式 · 不会自动开始挂机")
+    : watchDisabled
+      ? (lastCheck ? `上次检查 ${relativeTime(lastCheck)}` : "不会自动进入直播间")
+      : `每 ${interval} 分钟检查一次${lastCheck ? ` · 上次检查 ${relativeTime(lastCheck)}` : ""}`;
+  const showErrorBanner = Boolean(error || recovery?.action === "login" || recovery?.action === "resume_global");
+  const showInactiveStrip = !showErrorBanner && readOnlyInactive;
+  const showWatchDisabledStrip = !showErrorBanner && !showInactiveStrip && watchDisabled;
+  const bannerMessage = error || recovery?.message || (!signedIn ? "请先登录 B 站账号以开始挂机" : "");
+  const listMutationDisabled = closing;
+  const inactiveTip = `仅修改「${accountName}」的关注列表，不开启挂机`;
   return (<>
-    {showErrorBanner && <div className="banner studio-banner" role="status">
+    {showErrorBanner && <div className="banner" role="status">
       <Icon name={recovery?.action === "login" ? "user" : "alert"} size={14} />
       <span>{bannerMessage}</span>
       {recovery?.action && <button type="button" className="btn sm" onClick={onRecovery}>{recovery.label || "查看详情"}</button>}
     </div>}
-    {readOnlyInactive && !showErrorBanner && (
-      <div className="view-status-bar studio-inactive-bar" role="status">
-        <Icon name="info" size={14} />
-        <span>当前未开启直播监控，状态来自上次记录{lastCheck ? `（${relativeTime(lastCheck)}）` : ""}。列表管理仍可正常使用，手动任务会先重新核对。</span>
-        {signedIn && onStartWatch && <button type="button" className="btn sm primary" onClick={onStartWatch} disabled={controlBusy || closing}>开启监控</button>}
+    {showInactiveStrip && (
+      <div className={`view-status-bar ${!signedIn || blocked ? "warn" : ""}`} role="status">
+        <Icon name={!signedIn ? "user" : blocked ? "alert" : "info"} size={14} />
+        <span>
+          {!signedIn
+            ? `「${accountName || "此账号"}」尚未登录或登录已失效，当前仅展示上次记录。`
+            : blocked
+              ? `「${accountName || "此账号"}」处于保护暂停状态，当前仅展示上次记录。`
+              : `「${accountName || "此账号"}」当前未开启挂机，仍可预览任务、调整房间范围或管理关注。`}
+        </span>
+        {!signedIn && onOpenLogin ? (
+          <button type="button" className="btn sm primary" onClick={onOpenLogin} disabled={closing}>
+            <Icon name="qr" size={12} />重新扫码
+          </button>
+        ) : blocked && onOpenSafety ? (
+          <button type="button" className="btn sm" onClick={onOpenSafety} disabled={closing}>
+            查看原因
+          </button>
+        ) : onStartWatch ? (
+          <button type="button" className="btn sm primary" onClick={onStartWatch} disabled={controlBusy || closing}>
+            <Icon name="play" size={12} />开启挂机
+          </button>
+        ) : null}
       </div>
     )}
-    <div className={`workspace studio-workspace ${mobileOpen ? "mobile-open" : ""}`}>
-      <section className="list studio-list" aria-label="关注的直播间" ref={listRef}>
-        <header className="list-head studio-list-head">
-          <h1 className="studio-list-title">我的关注 <span className="studio-count">{rooms.length}</span></h1>
-          <span className="spacer" />
-          <div className="list-head-actions">
-            {managing ? (
-              <button type="button" className="link-btn" onClick={() => { setManaging(false); setSelectedBatch(new Set()); }}>退出批量</button>
-            ) : (
-              <button type="button" className="icon-btn-quiet" aria-label="批量管理" title="批量管理" disabled={!rooms.length || closing}
-                onClick={() => setManaging(true)}><Icon name="list" size={17} /></button>
+    {showWatchDisabledStrip && (
+      <div className="view-status-bar" role="status">
+        <Icon name="info" size={14} />
+        <span>
+          「{accountName || "此账号"}」当前为「{plan?.mode_label || "未开启直播挂机"}」，不会自动进入直播间。
+        </span>
+        {onEnableAutoWatch && (
+          <button type="button" className="btn sm primary" onClick={onEnableAutoWatch} disabled={controlBusy || closing}>
+            <Icon name="play" size={12} />调整账号计划
+          </button>
+        )}
+      </div>
+    )}
+    <div className="workspace">
+      <section className="list card" aria-label="关注的直播间">
+        {!managing ? (
+          <header className="list-head">
+            <span className="list-title">关注的直播间</span><span className="list-count tnum">{rooms.length}</span>
+            <span className="spacer" />
+            <button type="button" className="btn ghost sm" onClick={onAddMember} disabled={listMutationDisabled}
+              title={readOnlyInactive ? inactiveTip : ""}>
+              <Icon name="plus" size={12} />添加主播</button>
+            {onSyncMedals && (
+              <button type="button" className="btn ghost sm" onClick={onSyncMedals} disabled={listMutationDisabled || !signedIn}
+                title={readOnlyInactive ? inactiveTip : !signedIn ? "请先登录账号" : "从账号已有粉丝牌批量导入"}>
+                <Icon name="medal" size={12} />同步粉丝牌</button>
             )}
-            <button type="button" className="btn studio-add-btn" onClick={onAddMember} disabled={closing}>
-              <Icon name="plus" size={14} />添加主播
-            </button>
-          </div>
-        </header>
-
-        <div className="list-toolbar studio-list-toolbar">
-          <div className="search-box studio-search-box">
-            <Icon name="search" size={14} />
-            <input ref={searchInputRef} className="search-input" value={roomQuery}
-              onChange={(e) => setRoomQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && roomQuery) { e.stopPropagation(); setRoomQuery(""); }
-                if (e.key === "Enter" && filteredRooms.length) { e.preventDefault(); handleRowSelect(filteredRooms[0].room); }
-              }}
-              aria-label="筛选直播间" placeholder="搜索主播、标题或房间号" />
-            {roomQuery && (
-              <button type="button" className="search-clear" aria-label="清除搜索" onClick={() => setRoomQuery("")}>
-                <Icon name="close" size={11} />
+            <button type="button" className="btn ghost sm" onClick={() => setManaging(true)} disabled={listMutationDisabled || !rooms.length}
+              title={readOnlyInactive ? inactiveTip : ""}>
+              批量管理</button>
+          </header>
+        ) : (
+          <header className="list-head managing-head workflow-batch-head">
+            <div className="workflow-batch-links">
+              <button type="button" className="batch-all-btn" onClick={toggleFilteredAll}
+                title="选中或取消当前搜索/筛选结果中的直播间">
+                <span className={`room-check ${filteredAllChecked ? "checked" : ""}`} aria-hidden="true">
+                  {filteredAllChecked && <Icon name="check" size={11} />}
+                </span>
+                <span>全选当前结果 ({filteredRooms.length})</span>
               </button>
-            )}
-          </div>
-          {!roomQuery && <kbd className="search-kbd">Ctrl F</kbd>}
-        </div>
-
-        <div className="studio-filter-row">
-          <div className="studio-filters" role="group" aria-label="状态筛选">
-            <button type="button" aria-pressed={roomFilter === "all"} className={roomFilter === "all" ? "active" : ""}
-              onClick={() => setRoomFilter("all")}>全部 <span>{rooms.length}</span></button>
-            <button type="button" aria-pressed={roomFilter === "live"} className={roomFilter === "live" ? "active" : ""}
-              onClick={() => setRoomFilter("live")}>直播中 <span>{liveCount}</span></button>
-            <button type="button" aria-pressed={roomFilter === "warn"} className={roomFilter === "warn" ? "active" : ""}
-              onClick={() => setRoomFilter("warn")}>需处理 <span>{warnCount}</span></button>
-          </div>
-          {onSyncMedals && (
-            <button type="button" className="sync-medal-link" onClick={onSyncMedals} disabled={!signedIn || closing} title="从已有粉丝牌同步主播">
-              <Icon name="refresh" size={13} /><span>同步粉丝牌</span>
-            </button>
-          )}
-        </div>
-
-        {managing && (
-          <div className="studio-batch-bar">
-            <div className="batch-select-row">
-              <button type="button" className="link-btn" onClick={selectFiltered}>全选当前结果 ({filteredRooms.length})</button>
-              <span aria-hidden="true">·</span>
-              <button type="button" className="link-btn" onClick={() => setSelectedBatch(
-                selectedBatch.size === rooms.length ? new Set() : new Set(rooms.map((r) => r.room))
-              )}>{selectedBatch.size === rooms.length && rooms.length ? "清空全选" : `选择全部关注 (${rooms.length})`}</button>
-            </div>
-            <div className="between batch-remove-row">
-              <span>已选 {selectedBatch.size} 位</span>
-              <button type="button" className="btn danger sm" disabled={selectedBatch.size === 0 || closing} onClick={handleBatchRemove}>
-                移除所选 ({selectedBatch.size})
+              <button type="button" className="link-btn" onClick={() => setSelectedBatch(new Set(rooms.map((r) => r.room)))}>
+                全部关注 ({rooms.length})
               </button>
             </div>
+            <span className="spacer" />
+            <button type="button" className="btn danger sm" disabled={selectedBatch.size === 0 || closing}
+              onClick={handleBatchRemove}>
+              <Icon name="trash" size={12} />批量移除 {selectedBatch.size ? `(${selectedBatch.size})` : ""}</button>
+            <button type="button" className="btn ghost sm" onClick={() => { setManaging(false); setSelectedBatch(new Set()); }}>
+              完成</button>
+          </header>
+        )}
+        {showToolbar && (
+          <div className="list-toolbar">
+            <div className="search-box">
+              <Icon name="search" size={13} />
+              <input ref={searchInputRef} className="search-input" value={roomQuery}
+                onChange={(e) => setRoomQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Escape" && roomQuery) { e.stopPropagation(); setRoomQuery(""); } }}
+                aria-label="筛选直播间" placeholder="搜索主播、标题或房间号… (Ctrl+F)" />
+              {roomQuery && (
+                <button type="button" className="search-clear" aria-label="清除搜索" onClick={() => setRoomQuery("")}>
+                  <Icon name="close" size={11} />
+                </button>
+              )}
+            </div>
+            {(liveCount > 0 || warnCount > 0) && (
+              <div className="list-filters" role="group" aria-label="状态筛选">
+                <button type="button" className="growth-filter-btn" aria-pressed={activeFilter === "all"}
+                  onClick={() => setRoomFilter("all")}>全部</button>
+                {liveCount > 0 && (
+                  <button type="button" className="growth-filter-btn" aria-pressed={activeFilter === "live"}
+                    onClick={() => setRoomFilter("live")}>直播中 {liveCount}</button>
+                )}
+                {warnCount > 0 && (
+                  <button type="button" className="growth-filter-btn" aria-pressed={activeFilter === "warn"}
+                    onClick={() => setRoomFilter("warn")}>需关注 {warnCount}</button>
+                )}
+              </div>
+            )}
           </div>
         )}
-
-        <div className="rooms studio-rooms" role="listbox" aria-label="直播间列表" aria-multiselectable={managing ? "true" : "false"} onKeyDown={onRoomKey}>
+        {/* A listbox promises arrow-key movement; without it keyboard users
+            must Tab through every room. */}
+        <div className="rooms" role="listbox" aria-label="直播间列表" aria-multiselectable={managing || undefined} onKeyDown={onRoomKey}>
           {!rooms.length ? (
             <div className="empty list-empty"><Icon name="monitor" size={24} /><strong>还没有关注主播</strong>
-              <span>添加主播或同步粉丝牌后，将按当前账号计划运行</span>
+              <span>添加主播后将按当前账号计划运行</span>
               <div className="empty-actions">
-                <button type="button" className="btn sm primary" onClick={onAddMember}><Icon name="plus" size={12} />添加主播</button>
+                <button type="button" className="btn sm primary" onClick={onAddMember}>
+                  <Icon name="plus" size={12} />添加主播</button>
+                {onSyncMedals && signedIn && (
+                  <button type="button" className="btn sm" onClick={onSyncMedals}>
+                    <Icon name="medal" size={12} />同步粉丝牌</button>
+                )}
               </div>
             </div>
           ) : !filteredRooms.length ? (
             <div className="empty list-empty">
-              <Icon name="search" size={22} /><strong>没有匹配的直播间</strong><span>右侧已清空，不会误操作被筛掉的房间</span>
-              <button type="button" className="btn sm" onClick={() => { setRoomQuery(""); setRoomFilter("all"); }}>清除筛选</button>
+              <Icon name="search" size={22} />
+              <strong>没有匹配的直播间</strong>
+              <span>试试其他关键词或切换筛选条件</span>
+              <button type="button" className="btn sm" onClick={() => { setRoomQuery(""); setRoomFilter("all"); }}>
+                清除筛选</button>
             </div>
-          ) : filteredRooms.map((room) => <RoomRow key={room.room} room={room}
-            selected={room.room === selected?.room} focusable={fallbackFocus?.room === room.room}
-            image={images[room.uid]} onSelect={handleRowSelect} onContextMenu={onContextMenu}
-            managing={managing} checked={selectedBatch.has(room.room)} onToggleCheck={toggleCheck} />)}
+          ) : filteredRooms.map((room) => <RoomRow key={room.room} room={room} selected={room.room === selectedId}
+            image={images[room.uid]} onSelect={onSelect} onContextMenu={onContextMenu}
+            managing={managing} checked={selectedBatch.has(room.room)} onToggleCheck={toggleCheck}
+            focusable={room.room === focusRoomId} />)}
         </div>
-        <div className="studio-cadence-note">{checking ? "正在检查直播状态…" : cadence}</div>
       </section>
-
-      <DetailPanel room={selected} image={images[selected?.uid]} busy={busyRoom === selected?.room}
-        accountName={accountName} accountScopeText={accountScopeText}
-        onAction={onAction} onOpen={onOpen}
+      <DetailPanel room={selected} image={images[selected?.uid]} busy={busyRoom === selected?.room} autoWatch={autoWatch} onAction={onAction} onOpen={onOpen}
         onClearRoomBlock={onClearRoomBlock} onDismissTaskError={onDismissTaskError}
-        onDismissWatchWarning={onDismissWatchWarning} onOpenSafety={onOpenSafety}
-        onCheckOnly={onCheckOnly} onSetRoomScope={onSetRoomScope} onOpenActivity={onOpenActivity}
-        onBack={() => setMobileOpen(false)}
-        dimmed={managing} selectedBatchCount={selectedBatch.size}
+        onDismissWatchWarning={onDismissWatchWarning} dimmed={managing}
+        plan={plan} canDirectControl={canDirectControl} safetyHold={safetyHold}
+        onSetRoomScope={onSetRoomScope} onOpenPlan={onOpenPlan} onOpenActivity={onOpenActivity}
+        onCheckOnly={onCheckOnly} onOpenSafety={() => onOpenSafety?.()} scopeBusy={scopeBusy}
         moreOpen={Boolean(selected && menuMode === "overflow" && menuRoom === selected.room)}
-        onMore={(event) => { if (selected) onContextMenu(event, selected.room, "overflow"); }} />
+        onMore={(event) => {
+          if (!selected) return;
+          onContextMenu(event, selected.room, "overflow");
+        }} />
     </div>
+    <footer className="statusbar">
+      <span className={healthy && !closing ? "dot-live" : "dot-paused"} aria-hidden="true" /><strong>{status}</strong>
+      <span className="spacer" /><span className="low-priority">{checking ? "正在检查直播状态…" : cadence}</span>
+    </footer>
   </>);
 };
 

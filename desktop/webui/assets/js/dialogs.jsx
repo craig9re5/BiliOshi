@@ -3,17 +3,19 @@
 const { Icon } = window;
 const { useEffect, useLayoutEffect, useRef, useState } = React;
 
-function Modal({ title, desc, children, actions, onClose, wide, className = "" }) {
+function Modal({ title, desc, children, actions, onClose, wide, className = "", actionsClassName = "", busy = false }) {
   const element = useRef(null);
   const close = useRef(onClose);
+  const busyRef = useRef(busy);
   close.current = onClose;
+  busyRef.current = busy;
   useEffect(() => {
     const previous = document.activeElement;
     const node = element.current;
     const items = () => [...node.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]')];
     (node.querySelector("[autofocus]") || items()[0] || node).focus();
     const keydown = (event) => {
-      if (event.key === "Escape") { event.preventDefault(); close.current(); }
+      if (event.key === "Escape") { event.preventDefault(); if (!busyRef.current) close.current?.(); }
       if (event.key !== "Tab") return;
       const controls = items();
       if (!controls.length) { event.preventDefault(); return; }
@@ -25,18 +27,14 @@ function Modal({ title, desc, children, actions, onClose, wide, className = "" }
       }
     };
     document.addEventListener("keydown", keydown);
-    return () => {
-      document.removeEventListener("keydown", keydown);
-      if (previous && previous.isConnected) previous.focus();
-      else document.querySelector('.navitem[aria-current="page"]')?.focus?.();
-    };
+    return () => { document.removeEventListener("keydown", keydown); previous?.focus?.(); };
   }, []);
   return (
-    <div className="scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className={`modal ${wide ? "wide" : ""}${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true"
+    <div className="scrim" onMouseDown={(event) => { if (event.target === event.currentTarget && !busyRef.current) onClose?.(); }}>
+      <section className={`modal ${wide ? "wide" : ""} ${className}`.trim()} role="dialog" aria-modal="true"
         aria-label={title} ref={element} tabIndex={-1}>
         <h3>{title}</h3>{desc && <p>{desc}</p>}{children}
-        {actions && <div className="modal-actions">{actions}</div>}
+        {actions && <div className={`modal-actions${actionsClassName ? ` ${actionsClassName}` : ""}`}>{actions}</div>}
       </section>
     </div>
   );
@@ -68,7 +66,7 @@ const QrModal = ({ qr, onClose, onRetry }) => {
   );
 };
 
-const AddMemberModal = ({ query, onQuery, result, loading, adding, onSearch, onAdd, onClose, onSyncMedals, accountLabel }) => {
+const AddMemberModal = ({ query, onQuery, result, loading, adding, onSearch, onAdd, onClose, onSyncMedals, targetAccountName = "" }) => {
   const [pickedUid, setPickedUid] = useState(null);
   const candidates = Array.isArray(result?.candidates) ? result.candidates : [];
   useEffect(() => {
@@ -108,7 +106,7 @@ const AddMemberModal = ({ query, onQuery, result, loading, adding, onSearch, onA
           aria-label="直播间号、UID、主播昵称或链接" placeholder="直播间号、UID、主播昵称或链接" autoFocus disabled={adding} />
         <button type="submit" className="btn" disabled={loading || adding || !query.trim()}>{loading ? "查找中…" : "查找"}</button>
       </form>
-      {accountLabel && <div className="field-note studio-add-target-note">目标账号：{accountLabel} · 添加后按该账号的运行计划执行</div>}
+      {targetAccountName && <div className="workflow-modal-context">将添加到账号：<b>{targetAccountName}</b>（仅修改该账号的关注列表）</div>}
       {result?.ok && result.member && <div className="member-preview"><span className="account-avatar">{Array.from(result.member.name || "?")[0]}</span>
         <div><div className="account-name">{result.member.name}</div>
           <div className="account-meta">直播间 {result.member.room} · UID {result.member.uid}</div></div></div>}
@@ -148,7 +146,7 @@ const AddMemberModal = ({ query, onQuery, result, loading, adding, onSearch, onA
   );
 };
 
-const MedalsModal = ({ data, selected, onToggle, onSetSelection, onImport, onClose, loading, importing, error, onRetry }) => {
+const MedalsModal = ({ accountName, data, selected, onToggle, onSetSelection, onImport, onClose, loading, importing, error, onRetry }) => {
   const [filter, setFilter] = useState("");
   const keyword = filter.trim().toLowerCase();
   const importable = data.filter((item) => !item.watched);
@@ -177,7 +175,7 @@ const MedalsModal = ({ data, selected, onToggle, onSetSelection, onImport, onClo
   };
 
   return (
-    <Modal title="同步粉丝牌" desc="选择要关注的主播（已关注的自动跳过）" wide onClose={onClose}
+    <Modal title="同步粉丝牌" desc={`将导入「${accountName}」的关注列表，已关注的会自动跳过。`} wide busy={importing} onClose={onClose}
       actions={<>
         <button type="button" className="btn" onClick={onClose}>取消</button>
         <button type="button" className="btn primary" onClick={onImport} disabled={loading || importing || selected.size === 0 || Boolean(error)}>
@@ -228,7 +226,7 @@ const MedalsModal = ({ data, selected, onToggle, onSetSelection, onImport, onClo
 };
 
 const ConfirmModal = ({ title, desc, confirmLabel, danger, onConfirm, onClose, busy, body }) => (
-  <Modal title={title} desc={desc} onClose={onClose} actions={<>
+  <Modal title={title} desc={desc} onClose={onClose} busy={busy} className="confirm-modal" actions={<>
     <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
     <button type="button" className={`btn ${danger ? "danger" : "primary"}`} onClick={onConfirm} disabled={busy}>
       {busy ? "正在处理…" : confirmLabel}</button>
@@ -237,7 +235,7 @@ const ConfirmModal = ({ title, desc, confirmLabel, danger, onConfirm, onClose, b
   </Modal>
 );
 
-const RoomMenu = ({ menu, room, onClose, onOpen, onAction, onRemove }) => {
+const RoomMenu = ({ canDirectControl, menu, room, onClose, onOpen, onAction, onRemove }) => {
   const ref = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -345,7 +343,8 @@ const RoomMenu = ({ menu, room, onClose, onOpen, onAction, onRemove }) => {
   const actions = isOverflow
     ? [
       { key: "wear", icon: "medal", label: "佩戴粉丝牌",
-        disabled: Boolean(room.actions.wear) || pending, title: room.actions.wear,
+        disabled: !canDirectControl || Boolean(room.actions.wear) || pending,
+        title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.wear,
         run: () => onAction("wear", room.room) },
     ]
     : [
@@ -353,10 +352,12 @@ const RoomMenu = ({ menu, room, onClose, onOpen, onAction, onRemove }) => {
         disabled: Boolean(room.actions.open), title: room.actions.open,
         run: () => onOpen(room.room) },
       { key: "reconnect", icon: "reconnect", label: "重新连接",
-        disabled: Boolean(room.actions.reconnect) || pending, title: room.actions.reconnect,
+        disabled: !canDirectControl || Boolean(room.actions.reconnect) || pending,
+        title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.reconnect,
         run: () => onAction("reconnect", room.room) },
       { key: "wear", icon: "medal", label: "佩戴粉丝牌",
-        disabled: Boolean(room.actions.wear) || pending, title: room.actions.wear,
+        disabled: !canDirectControl || Boolean(room.actions.wear) || pending,
+        title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.wear,
         run: () => onAction("wear", room.room) },
     ];
   return <div className={`room-menu${isOverflow ? " overflow" : ""}${coords.ready ? " ready" : ""}`} role="menu" aria-label="直播间操作"

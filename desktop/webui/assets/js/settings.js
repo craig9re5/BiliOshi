@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"a0349428e3a3090661dcc9318c6b00470cf5a07b2c12f05364f2b512fa41dad7","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"035faf6cdb8d81c6764543675a259510ec383a058e57716943330c59ecd6bfc2"} */
+/* BiliOshi JSX {"code_sha256":"a00403628c9077d428806322c07002cd585a50691d299ba639410e8b2e48b513","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"def8cfddb499f0ee184f2feaa296b174af7f4c7dbf19c468d63b9328f7bd4206"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -477,12 +477,11 @@ const SettingsPage = ({
   busy,
   accounts = [],
   onOpenPlan,
-  onRequestAutoCoin,
   onOpenOnboarding,
-  activityFilters,
-  onActivityBack,
-  onOpenActivityRoom,
-  activityScopeId
+  onOpenActivityFilters,
+  onOpenRoomFromActivity,
+  onRequestAutoCoin,
+  activityFilters
 }) => {
   const systemDark = useSystemDark();
   const disabled = key => pendingSettings.has(key);
@@ -491,7 +490,6 @@ const SettingsPage = ({
   const coinTarget = coinEnabled ? Math.max(1, Math.min(5, Number(settings.coin_target ?? 5))) : 0;
   const dayThemeName = (DAY_THEME_CHOICES.find(item => item.key === dayTheme) || DAY_THEME_CHOICES[0]).name;
   const activeTab = tab === "app" || tab === "activity" ? tab : "account";
-  const oldCoinMax = settings.do_coin ? Math.max(0, Math.min(5, Number(settings.coin_target ?? 5))) : 0;
   const scopeState = scope && window.accountStateLabel ? window.accountStateLabel(scope) : null;
   const scopeNeedsLogin = Boolean(scope && (!scope.signed_in || scope.status === "needs_login"));
   const scopeBlocked = Boolean(scope && (scope.status === "blocked" || scope.safety?.blocked));
@@ -501,20 +499,24 @@ const SettingsPage = ({
   const updateDesc = updateState === "checking" ? "正在检查最新版本…" : updateState === "downloading" ? `正在下载新版本 v${update?.latest_version || ""}…` : updateState === "verifying" ? `正在校验新版本 v${update?.latest_version || ""}…` : updateState === "applying" ? "正在重启并安装更新…" : updateState === "ready" ? update?.waiting_reason ? `新版本 v${update.ready_version} 已就绪 · ${update.waiting_reason}` : `新版本 v${update?.ready_version || ""} 已下载就绪` : updateState === "update_available" ? `发现新版本 v${update?.latest_version || ""}` : updateState === "up_to_date" ? update?.last_checked_at ? `当前已是最新版本 · 上次检查 ${relativeTime(update.last_checked_at)}` : "当前已是最新版本" : updateState === "error" && update?.error ? update.error : "检查新版本或自动保持最新";
   const changeAutoCoin = nextCount => {
     const count = Number(nextCount) || 0;
-    if (count > oldCoinMax) {
-      onRequestAutoCoin?.(count);
+    if (count <= coinTarget) {
+      if (typeof onSettingsBatch === "function") {
+        onSettingsBatch(count <= 0 ? {
+          do_coin: false,
+          coin_target: 0
+        } : {
+          do_coin: true,
+          coin_target: count
+        });
+      }
       return;
     }
-    const patch = count <= 0 ? {
-      do_coin: false
-    } : {
+    onRequestAutoCoin?.({
       do_coin: true,
-      coin_target: count
-    };
-    if (typeof onSettingsBatch === "function") onSettingsBatch(patch);else {
-      onSetting("do_coin", Boolean(count));
-      if (count > 0) onSetting("coin_target", count);
-    }
+      coin_target: count,
+      prefer_medals: settings.prefer_medals !== false,
+      coin_with_like: Boolean(settings.coin_with_like)
+    });
   };
   const selectTab = next => {
     if (typeof onTab === "function") onTab(next);
@@ -555,16 +557,15 @@ const SettingsPage = ({
     className: `settings-tab ${activeTab === "activity" ? "active" : ""}`,
     onClick: () => selectTab("activity")
   }, /*#__PURE__*/React.createElement(Icon, {
-    name: "list",
+    name: "clock",
     size: 13
   }), /*#__PURE__*/React.createElement("span", null, "\u8FD0\u884C\u8BB0\u5F55"))), /*#__PURE__*/React.createElement("span", {
     className: "settings-scope-hint"
-  }, activeTab === "account" ? scope?.name ? `以下配置仅对「${scope.name}」独立生效` : "以下配置按账号独立保存" : activeTab === "activity" ? "来自本机证据日志，区分已提交与已确认" : "以下配置对整个应用与本机全局生效")), activeTab === "activity" ? /*#__PURE__*/React.createElement(window.ActivityPanel, {
-    viewId: activityScopeId || scope?.id,
+  }, activeTab === "account" ? scope?.name ? `以下配置仅对「${scope.name}」独立生效` : "以下配置按账号独立保存" : activeTab === "activity" ? "跨账号只读汇总，区分已提交与平台已确认" : "以下配置对整个应用与本机全局生效")), activeTab === "activity" ? /*#__PURE__*/React.createElement(window.ActivityPanel, {
     accounts: accounts,
+    viewId: scope?.id || "",
     initialFilters: activityFilters || {},
-    onBack: onActivityBack,
-    onOpenRoom: onOpenActivityRoom
+    onOpenRoom: onOpenRoomFromActivity
   }) : activeTab === "account" ? !scope ? /*#__PURE__*/React.createElement("section", {
     className: "group card"
   }, /*#__PURE__*/React.createElement("div", {
@@ -581,34 +582,16 @@ const SettingsPage = ({
     name: "qr",
     size: 12
   }), "\u626B\u7801\u6DFB\u52A0\u8D26\u53F7"))) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("section", {
-    className: "group card studio-plan-summary-card"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "between studio-plan-summary-head"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "row"
+    className: "card settings-account-bar"
   }, /*#__PURE__*/React.createElement(window.AccountAvatar, {
     account: scope,
-    size: "lg",
+    size: "sm",
     image: scopeAvatar
-  }), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h2", null, scope.name, " \u7684\u8FD0\u884C\u8BA1\u5212"), /*#__PURE__*/React.createElement("div", {
-    className: "row"
-  }, scopeState && /*#__PURE__*/React.createElement("span", {
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "settings-account-info"
+  }, /*#__PURE__*/React.createElement("strong", null, scope.name), scopeState && /*#__PURE__*/React.createElement("span", {
     className: `mini-tag ${scopeState.tone}`
-  }, scopeState.label), /*#__PURE__*/React.createElement("small", null, "UID ", scope.uid || "—")))), /*#__PURE__*/React.createElement("div", {
-    className: "btn-row"
-  }, onOpenOnboarding && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn sm",
-    onClick: () => onOpenOnboarding(scope.id)
-  }, "\u9996\u6B21\u914D\u7F6E\u5411\u5BFC"), onOpenPlan && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn sm primary",
-    onClick: () => onOpenPlan(scope.id)
-  }, "\u8C03\u6574\u8303\u56F4"))), /*#__PURE__*/React.createElement("div", {
-    className: "studio-inline-note"
-  }, scope.plan?.scope_text || "按当前账号设置运行。"), /*#__PURE__*/React.createElement("div", {
-    className: "between studio-plan-monitor-row"
-  }, /*#__PURE__*/React.createElement("small", null, "\u76F4\u64AD\u76D1\u63A7\u4E0E\u6BCF\u65E5\u7B7E\u5230\u72EC\u7ACB\u63A7\u5236\u3002\u505C\u6B62\u76F4\u64AD\u76D1\u63A7\u4E0D\u4F1A\u5173\u95ED\u5DF2\u5F00\u542F\u7684\u6BCF\u65E5\u7B7E\u5230\u3002"), /*#__PURE__*/React.createElement("div", {
+  }, scopeState.label)), /*#__PURE__*/React.createElement("div", {
     className: "btn-row"
   }, scopeNeedsLogin && onOpenLogin ? /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -628,7 +611,34 @@ const SettingsPage = ({
     className: `btn sm ${scopeRunning ? "" : "primary"}`,
     onClick: () => onSetRunning(scope.id, !scopeRunning),
     disabled: busy
-  }, scopeRunning ? "停止直播监控" : "启动直播监控") : null))), /*#__PURE__*/React.createElement("section", {
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: scopeRunning ? "pause" : "play",
+    size: 12
+  }), scopeRunning ? "停止挂机" : "开启挂机") : null)), /*#__PURE__*/React.createElement("section", {
+    className: "group card plan-summary-card"
+  }, /*#__PURE__*/React.createElement("header", {
+    className: "group-head group-head-action"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "group-head-title"
+  }, "\u8FD0\u884C\u8BA1\u5212"), /*#__PURE__*/React.createElement("div", {
+    className: "btn-row"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    onClick: () => onOpenOnboarding?.(scope.id),
+    disabled: busy
+  }, "\u9996\u6B21\u914D\u7F6E\u5411\u5BFC"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    onClick: () => onOpenPlan?.(scope.id),
+    disabled: busy
+  }, "\u7BA1\u7406\u4EFB\u52A1"))), /*#__PURE__*/React.createElement("div", {
+    className: "plan-summary-body"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "plan-summary-scope"
+  }, scope.plan?.scope_text || `${scope.plan?.mode_label || "未开启直播监控"}${scopeRunning ? "" : "（当前未运行）"}`), /*#__PURE__*/React.createElement("div", {
+    className: "plan-summary-sub"
+  }, "\u8303\u56F4\u53EF\u5728\u4E0B\u65B9\u5FAE\u8C03\uFF1B\u9009\u62E9\u9884\u8BBE\u8BA1\u5212\u4F1A\u6309\u300C\u4EC5\u63D0\u9192 / \u81EA\u52A8\u89C2\u770B / \u89C2\u770B\u4E0E\u4E92\u52A8\u300D\u7EDF\u4E00\u8BBE\u5B9A\u76F4\u64AD\u80FD\u529B\u3002"))), /*#__PURE__*/React.createElement("section", {
     className: "group card"
   }, /*#__PURE__*/React.createElement("header", {
     className: "group-head"
@@ -690,8 +700,8 @@ const SettingsPage = ({
   }, /*#__PURE__*/React.createElement("header", {
     className: "group-head"
   }, "\u76F4\u64AD\u5E94\u63F4"), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u76F4\u64AD\u76D1\u63A7\u4E0E\u81EA\u52A8\u89C2\u770B",
-    desc: "\u5F00\u542F\u540E\u68C0\u6D4B\u5F00\u64AD\u5E76\u6309\u8D26\u53F7\u8303\u56F4\u770B\u64AD\uFF1B\u5173\u95ED\u540E\u4E0D\u8FDB\u5165\u76F4\u64AD\u95F4\uFF0C\u4EC5\u4FDD\u7559\u5DF2\u5F00\u542F\u7684\u6BCF\u65E5\u7B7E\u5230"
+    name: "\u76F4\u64AD\u81EA\u52A8\u6302\u673A",
+    desc: "\u4E3B\u64AD\u5F00\u64AD\u540E\u81EA\u52A8\u8FDB\u5165\u76F4\u64AD\u95F4\u770B\u64AD\u6302\u673A\uFF1B\u5173\u95ED\u540E\u4E0D\u76D1\u63A7\u4E5F\u4E0D\u8FDE\u63A5\u76F4\u64AD\u95F4\uFF0C\u4EC5\u4FDD\u7559\u6BCF\u65E5\u7B7E\u5230"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u76F4\u64AD\u81EA\u52A8\u6302\u673A",
     checked: settings.auto_watch !== false,
@@ -760,7 +770,19 @@ const SettingsPage = ({
       label: "激进"
     }],
     onChange: value => onSetting("run_mode", value)
-  })), onLogs && /*#__PURE__*/React.createElement(SettingRow, {
+  })), /*#__PURE__*/React.createElement(SettingRow, {
+    name: "\u8FD0\u884C\u8BB0\u5F55",
+    desc: "\u67E5\u770B\u81EA\u52A8\u4E0E\u624B\u52A8\u4EFB\u52A1\u7684\u63D0\u4EA4\u3001\u5F85\u786E\u8BA4\u4E0E\u5DF2\u786E\u8BA4\u8BB0\u5F55\uFF0C\u53EF\u6309\u623F\u95F4\u548C\u65E5\u671F\u7B5B\u9009"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    onClick: () => onOpenActivityFilters ? onOpenActivityFilters({
+      accountId: scope.id
+    }) : selectTab("activity")
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "clock",
+    size: 13
+  }), "\u67E5\u770B\u8BB0\u5F55")), onLogs && /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u6B64\u8D26\u53F7\u65E5\u5FD7",
     desc: "\u67E5\u770B\u8BE5\u8D26\u53F7\u72EC\u7ACB\u7684\u8FD0\u884C\u4E0E\u4EFB\u52A1\u8BB0\u5F55\u76EE\u5F55"
   }, /*#__PURE__*/React.createElement("button", {
@@ -875,37 +897,36 @@ const SettingsPage = ({
 };
 const AccountRow = ({
   account,
-  viewId,
+  isActive,
   image,
-  soleRunning = false,
+  runningCount = 0,
   onView,
-  onOpenPlan,
+  onSetRunning,
   onSwitchExclusive,
-  onSetPaused,
   onScan,
   onLogout,
   onRemove,
   onProtection,
-  busy
+  busy,
+  onOpenPlan
 }) => {
   const state = window.accountStateLabel(account);
   const needsLogin = !account.signed_in || account.status === "needs_login";
   const protection = account.status === "blocked" || Boolean(account.safety?.blocked);
-  const isViewed = account.id === viewId;
-  const issueText = protection ? account.safety?.reason || "账号操作已暂停，需在平台处理后恢复" : needsLogin ? "登录已失效，请重新扫码" : null;
+  const engineActive = Boolean(account.engine_active || account.running);
+  const startLabel = runningCount > 0 ? "同时挂机" : "开启挂机";
+  const issueText = protection ? account.safety?.reason || "账号操作已暂停，需在平台处理" : needsLogin ? "登录已失效，请重新扫码" : null;
   return /*#__PURE__*/React.createElement("div", {
-    className: `studio-account-card ${isViewed ? "current" : ""}`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "studio-account-card-main"
+    className: `account-item ${isActive ? "current" : ""}`
   }, /*#__PURE__*/React.createElement(window.AccountAvatar, {
     account: account,
     size: "lg",
     image: image
   }), /*#__PURE__*/React.createElement("div", {
-    className: "grow"
+    className: "account-item-main"
   }, /*#__PURE__*/React.createElement("div", {
     className: "account-item-title"
-  }, /*#__PURE__*/React.createElement("strong", null, account.name), isViewed && /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("strong", null, account.name), isActive && /*#__PURE__*/React.createElement("span", {
     className: "mini-tag"
   }, "\u5F53\u524D\u67E5\u770B"), !needsLogin && !protection && /*#__PURE__*/React.createElement("span", {
     className: `mini-tag ${state.tone}`
@@ -913,74 +934,92 @@ const AccountRow = ({
     className: "mini-tag warn"
   }, "\u9700\u8981\u91CD\u65B0\u626B\u7801"), protection && /*#__PURE__*/React.createElement("span", {
     className: "mini-tag warn"
-  }, "\u9700\u5728\u5E73\u53F0\u5904\u7406")), /*#__PURE__*/React.createElement("p", {
-    className: "studio-account-scope-text"
-  }, account.plan?.scope_text || "计划摘要读取中"), /*#__PURE__*/React.createElement("div", {
+  }, "\u9700\u5728\u5E73\u53F0\u5904\u7406")), /*#__PURE__*/React.createElement("div", {
     className: "account-item-meta"
-  }, "UID ", account.uid, account.room_count > 0 ? ` · 关注 ${account.room_count} 位` : ""), issueText && /*#__PURE__*/React.createElement("div", {
+  }, "UID ", account.uid, account.room_count > 0 ? ` · 关注 ${account.room_count} 位` : "", account.auto_watch !== false && account.live_room_count > 0 ? ` · ${account.live_room_count} 房直播中` : ""), /*#__PURE__*/React.createElement("div", {
+    className: "account-item-plan"
+  }, account.plan?.scope_text || state.label), issueText && /*#__PURE__*/React.createElement("div", {
     className: "account-item-sub warn"
-  }, issueText))), /*#__PURE__*/React.createElement("div", {
-    className: "studio-account-card-actions"
+  }, issueText)), /*#__PURE__*/React.createElement("div", {
+    className: "account-item-actions"
   }, protection && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
-    onClick: () => onProtection(account.id)
-  }, "\u67E5\u770B\u539F\u56E0"), needsLogin ? /*#__PURE__*/React.createElement("button", {
+    onClick: () => onProtection(account.id),
+    "aria-label": `查看原因 ${account.name}`
+  }, "\u67E5\u770B\u539F\u56E0"), needsLogin && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm primary",
-    onClick: () => onScan(account.id)
+    onClick: () => onScan(account.id),
+    "aria-label": `重新扫码 ${account.name}`
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "qr",
     size: 12
-  }), "\u91CD\u65B0\u626B\u7801") : /*#__PURE__*/React.createElement(React.Fragment, null, !isViewed && /*#__PURE__*/React.createElement("button", {
+  }), "\u91CD\u65B0\u626B\u7801"), !needsLogin && !protection && onOpenPlan && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    onClick: () => onOpenPlan(account.id),
+    disabled: busy,
+    "aria-label": `管理任务 ${account.name}`
+  }, "\u7BA1\u7406\u4EFB\u52A1"), !isActive && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: () => onView(account.id),
     disabled: busy,
-    title: "\u53EA\u5207\u6362\u67E5\u770B\u7684\u6570\u636E\uFF0C\u4E0D\u6539\u53D8\u540E\u53F0\u4EFB\u52A1"
-  }, "\u67E5\u770B"), /*#__PURE__*/React.createElement("button", {
+    title: "\u53EA\u8BFB\u67E5\u770B\u6B64\u8D26\u53F7\u6570\u636E\uFF0C\u4E0D\u4F1A\u6539\u53D8\u5176\u6302\u673A\u72B6\u6001",
+    "aria-label": `查看 ${account.name}`
+  }, "\u67E5\u770B"), !needsLogin && !protection && engineActive && onSetRunning && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    onClick: () => onSetRunning(account.id, false),
+    disabled: busy,
+    "aria-label": `停止挂机 ${account.name}`
+  }, "\u505C\u6B62\u6302\u673A"), !needsLogin && !protection && !engineActive && onSetRunning && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm primary",
-    onClick: () => onOpenPlan(account.id),
-    disabled: busy
-  }, "\u7BA1\u7406\u4EFB\u52A1"), !soleRunning && /*#__PURE__*/React.createElement("button", {
+    onClick: () => onSetRunning(account.id, true),
+    disabled: busy,
+    "aria-label": `${startLabel} ${account.name}`
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "play",
+    size: 12
+  }), startLabel), !needsLogin && !protection && !engineActive && runningCount > 0 && onSwitchExclusive && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: () => onSwitchExclusive(account.id),
     disabled: busy,
-    title: "\u505C\u6B62\u5176\u4ED6\u8D26\u53F7\u7684\u76F4\u64AD\u76D1\u63A7\uFF0C\u4EC5\u4FDD\u7559\u6B64\u8D26\u53F7\u7684\u76F4\u64AD\u76D1\u63A7"
-  }, "\u4EC5\u76D1\u63A7\u6B64\u53F7"), onSetPaused && /*#__PURE__*/React.createElement("button", {
+    title: "\u505C\u6B62\u5176\u4ED6\u8D26\u53F7\uFF0C\u4EC5\u8FD0\u884C\u6B64\u8D26\u53F7",
+    "aria-label": `仅挂此号 ${account.name}`
+  }, "\u4EC5\u6302\u6B64\u53F7"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
-    onClick: () => onSetPaused(account.id, !account.paused),
-    disabled: busy
-  }, account.paused ? "恢复全部任务" : "暂停本号全部任务")), /*#__PURE__*/React.createElement("span", {
-    className: "studio-account-danger-links"
-  }, /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn",
     onClick: () => onLogout(account.id),
-    disabled: busy
-  }, needsLogin ? "清除登录" : "退出登录"), /*#__PURE__*/React.createElement("button", {
+    disabled: busy,
+    title: needsLogin ? "清除本机保存的失效登录凭证" : "退出此账号登录",
+    "aria-label": `${needsLogin ? "清除登录" : "退出登录"} ${account.name}`
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "power",
+    size: 13
+  }), /*#__PURE__*/React.createElement("span", null, needsLogin ? "清除登录" : "退出登录")), /*#__PURE__*/React.createElement("button", {
     type: "button",
-    className: "link-btn danger-link",
+    className: "btn ghost sm danger-hover",
     onClick: () => onRemove(account.id),
-    disabled: busy
-  }, "\u79FB\u9664"))));
+    disabled: busy,
+    title: "\u79FB\u9664\u8D26\u53F7",
+    "aria-label": `移除 ${account.name}`
+  }, /*#__PURE__*/React.createElement("span", null, "\u79FB\u9664"))));
 };
 const AccountPage = ({
   accounts,
   activeId,
-  viewId = activeId,
   account,
   avatar,
   avatars = {},
   maxConcurrent = 3,
   onScan,
   onView,
-  onOpenPlan,
+  onSetRunning,
   onSwitchExclusive,
-  onSetPaused,
   onLogout,
   onRemove,
   onProtection,
@@ -989,46 +1028,54 @@ const AccountPage = ({
   safetyProbe,
   onCheck,
   busy,
-  version
+  version,
+  onOpenPlan
 }) => {
-  const hold = account?.safety || {};
+  const hold = account.safety || {};
   const cooldown = hold.blocked && hold.until > Date.now() / 1000;
   const needsLogin = hold.kind === "auth" || hold.kind === "credentials";
   const checkingSafety = Boolean(safetyProbe?.loading);
   const locationParts = [hold.room_label, hold.operation_label].filter(Boolean);
-  const runningIds = (accounts || []).filter(item => (item.running || item.engine_active) && item.auto_watch !== false).map(item => item.id);
-  const soleRunning = runningIds.length === 1 ? runningIds[0] : null;
-  const othersLiveWatching = targetId => runningIds.some(id => id !== targetId);
-  return /*#__PURE__*/React.createElement("div", {
-    className: "settings studio-account-page",
-    "data-screen-label": "\u8D26\u53F7\u7BA1\u7406"
+  const runningCount = (accounts || []).filter(item => item.running || item.engine_active).length;
+  const liveWatchingCount = (accounts || []).filter(item => (item.running || item.engine_active) && item.auto_watch !== false).length;
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "settings",
+    "data-screen-label": "\u8D26\u53F7"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "settings-inner studio-subpage-inner"
+    className: "settings-inner"
   }, /*#__PURE__*/React.createElement("section", {
     className: "group card"
   }, /*#__PURE__*/React.createElement("header", {
     className: "group-head group-head-action"
-  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "btn-row"
+  }, /*#__PURE__*/React.createElement("span", {
     className: "group-head-title"
-  }, "\u6211\u7684\u8D26\u53F7\uFF08", accounts.length, "\uFF09"), /*#__PURE__*/React.createElement("p", {
-    className: "studio-muted-note"
-  }, "\u5207\u6362\u67E5\u770B\u53EA\u6539\u53D8\u5C4F\u5E55\u4E0A\u7684\u6570\u636E\uFF0C\u4E0D\u4F1A\u6539\u53D8\u4EFB\u4F55\u540E\u53F0\u4EFB\u52A1\u3002\u5F53\u524D\u6700\u591A\u652F\u6301 ", maxConcurrent, " \u4E2A\u8D26\u53F7\u540C\u65F6\u76F4\u64AD\u76D1\u63A7\u3002"))), /*#__PURE__*/React.createElement("div", {
-    className: "studio-account-list"
-  }, accounts.length ? accounts.map(item => /*#__PURE__*/React.createElement(AccountRow, {
+  }, "B \u7AD9\u8D26\u53F7"), accounts.length > 1 && /*#__PURE__*/React.createElement("span", {
+    className: "scope-tag"
+  }, liveWatchingCount > 1 ? `${liveWatchingCount} 号同时看播中` : `最多支持 ${maxConcurrent} 号同时挂机`)), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn primary sm",
+    onClick: () => onScan(""),
+    disabled: busy
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "plus",
+    size: 13
+  }), "\u6DFB\u52A0\u8D26\u53F7")), accounts.length ? accounts.map(item => /*#__PURE__*/React.createElement(AccountRow, {
     key: item.id,
     account: item,
-    viewId: viewId,
-    soleRunning: soleRunning === item.id && !othersLiveWatching(item.id) && Boolean(item.running || item.engine_active),
-    image: avatars[item.id],
+    isActive: item.id === activeId,
+    runningCount: runningCount,
+    image: item.id === activeId ? avatar || avatars[item.id] : avatars[item.id],
     onView: onView,
-    onOpenPlan: onOpenPlan,
+    onSetRunning: onSetRunning,
     onSwitchExclusive: onSwitchExclusive,
-    onSetPaused: onSetPaused,
     onScan: onScan,
     onLogout: onLogout,
     onRemove: onRemove,
     onProtection: onProtection,
-    busy: busy
+    busy: busy,
+    onOpenPlan: onOpenPlan
   })) : /*#__PURE__*/React.createElement("div", {
     className: "empty list-empty"
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -1041,7 +1088,7 @@ const AccountPage = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "qr",
     size: 12
-  }), "\u626B\u7801\u6DFB\u52A0\u8D26\u53F7")))), /*#__PURE__*/React.createElement("section", {
+  }), "\u626B\u7801\u6DFB\u52A0\u8D26\u53F7"))), /*#__PURE__*/React.createElement("section", {
     className: "group card"
   }, /*#__PURE__*/React.createElement("header", {
     className: "group-head"
@@ -1053,7 +1100,7 @@ const AccountPage = ({
     className: "safety-status"
   }, /*#__PURE__*/React.createElement("i", {
     className: `status-dot ${hold.blocked ? "warn" : "ok"}`
-  }), /*#__PURE__*/React.createElement("strong", null, hold.blocked ? hold.kind_label || "保护暂停中" : "当前查看账号状态正常"), hold.blocked && hold.reason && /*#__PURE__*/React.createElement("span", {
+  }), /*#__PURE__*/React.createElement("strong", null, hold.blocked ? hold.kind_label || "保护暂停中" : "状态正常"), hold.blocked && hold.reason && /*#__PURE__*/React.createElement("span", {
     className: "safety-reason"
   }, hold.reason)), hold.blocked && locationParts.length > 0 && /*#__PURE__*/React.createElement("small", {
     className: "safety-time"
@@ -1061,25 +1108,27 @@ const AccountPage = ({
     className: "safety-time"
   }, "\u6700\u65E9\u81EA\u52A8\u6062\u590D\uFF1A", absoluteTime(hold.until)), !cooldown && hold.blocked && hold.next_probe_at && /*#__PURE__*/React.createElement("small", {
     className: "safety-time"
-  }, "\u4E0B\u6B21\u81EA\u52A8\u68C0\u6D4B\uFF1A", absoluteTime(hold.next_probe_at))), /*#__PURE__*/React.createElement("div", {
+  }, "\u4E0B\u6B21\u81EA\u52A8\u68C0\u6D4B\uFF1A", absoluteTime(hold.next_probe_at)), hold.pace_multiplier > 1 && /*#__PURE__*/React.createElement("small", {
+    className: "safety-time"
+  }, "\u4ECA\u65E5\u4FDD\u62A4\u964D\u901F\u4E2D\uFF1A\u4E92\u52A8\u95F4\u9694\u5DF2\u653E\u6162\u81F3 ", hold.pace_multiplier, "\xD7")), /*#__PURE__*/React.createElement("div", {
     className: "safety-actions"
-  }, (!account?.signed_in || needsLogin) && /*#__PURE__*/React.createElement("button", {
+  }, (!account.signed_in || needsLogin) && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm primary",
-    onClick: () => onScan(viewId || ""),
+    onClick: () => onScan(),
     disabled: busy
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "qr",
     size: 13
-  }), "\u626B\u7801\u767B\u5F55"), account?.signed_in && !needsLogin && hold.blocked && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("span", null, "\u626B\u7801\u767B\u5F55")), account.signed_in && !needsLogin && hold.blocked && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
-    onClick: onResumeSafety,
+    onClick: () => onResumeSafety(),
     disabled: busy || checkingSafety
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "shield",
     size: 13
-  }), "\u67E5\u770B\u8BE6\u60C5"), !cooldown && onCheckSafety && /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("span", null, "\u67E5\u770B\u8BE6\u60C5")), !cooldown && onCheckSafety && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm primary",
     onClick: () => onCheckSafety(true),
@@ -1087,23 +1136,25 @@ const AccountPage = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "refresh",
     size: 13
-  }), "\u68C0\u6D4B\u5E76\u6062\u590D")), account?.signed_in && !needsLogin && !hold.blocked && /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("span", null, checkingSafety ? "检测中…" : "检测并恢复"))), account.signed_in && !needsLogin && !hold.blocked && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: onCheck,
-    disabled: busy
+    disabled: busy || !onCheck,
+    title: !onCheck ? "立即检查仅作用于主挂机账号" : ""
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "refresh",
     size: 13
-  }), "\u7ACB\u5373\u68C0\u67E5")))), version && /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("span", null, "\u7ACB\u5373\u68C0\u67E5"))))), version && /*#__PURE__*/React.createElement("div", {
     className: "page-foot-version"
-  }, "\u30D3\u30EA\u63A8\u3057 v", version)));
+  }, "\u30D3\u30EA\u63A8\u3057 v", version))));
 };
 Object.assign(window, {
   SettingsPage,
   AccountPage,
   AccountRow,
   Switch,
-  SettingRow
+  SettingRow,
+  Choice
 });
 })();

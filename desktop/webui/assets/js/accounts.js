@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"060331335c575c9e288ca4401a190fc142ed0f9503db578004a2541db2078d87","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"accounts.jsx","source_sha256":"64479bf5b5711a609a8b6b8a0c3c27e34a6aae84d35fd7a806dc799e91ff9459"} */
+/* BiliOshi JSX {"code_sha256":"cfacb75cd7b4f77d999ac0c749e81963858daf6b3cbecf4f7fbba8a40050bfdf","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"accounts.jsx","source_sha256":"f82199268ec8c347ad5b8f327d439bd17d367d3a1e71ff50cb3eddfda630e547"} */
 (function () {
 "use strict";
 /* Account tabs. Selecting a tab only changes which account is viewed;
@@ -23,7 +23,11 @@ function accountStateLabel(account) {
     label: "未挂机",
     tone: "muted"
   };
-  if (account.status === "blocked") return {
+  if (account.safety?.blocked && account.safety?.scope === "interaction") return {
+    label: "互动暂停",
+    tone: "warn"
+  };
+  if (account.status === "blocked" || account.safety?.blocked) return {
     label: "保护暂停",
     tone: "warn"
   };
@@ -32,57 +36,36 @@ function accountStateLabel(account) {
     tone: "warn"
   };
   if (account.global_paused) return {
-    label: "全局暂停",
+    label: "全部暂停",
     tone: "muted"
   };
-  if (account.paused || account.plan?.paused) return {
-    label: "全部已暂停",
-    tone: "muted"
-  };
-  if (account.plan?.mode_label) {
-    const running = Boolean(account.engine_active || account.running);
-    if (account.plan.raw_mode === "off" || account.auto_watch === false) {
-      return {
-        label: account.auto_daily_exp === false ? "仅在线提醒" : "仅签到与提醒",
-        tone: "muted"
-      };
-    }
-    if (!running) {
-      return account.plan.mode === "notify" ? {
-        label: "仅开播提醒（未运行）",
-        tone: "muted"
-      } : {
-        label: `${account.plan.mode_label}（未运行）`,
-        tone: "muted"
-      };
-    }
-    return {
-      label: account.plan.mode === "notify" ? "监控中 · 仅提醒" : account.plan.mode === "interact" ? "观看与互动中" : "自动观看中",
-      tone: account.plan.mode === "notify" ? "muted" : "live"
-    };
-  }
-  if (account.running) {
-    if (account.auto_watch === false) {
-      return account.auto_daily_exp === false ? {
-        label: "仅在线",
-        tone: "muted"
-      } : {
-        label: "仅签到",
-        tone: "muted"
-      };
-    }
-    return {
-      label: "挂机中",
-      tone: "live"
-    };
-  }
   if (account.paused) return {
     label: "已暂停",
     tone: "muted"
   };
+  const modeLabel = account.plan?.mode_label || "";
+  if (!account.running && !account.engine_active) {
+    if (modeLabel && account.plan?.raw_mode !== "off") return {
+      label: `${modeLabel}·未运行`,
+      tone: "muted"
+    };
+    return {
+      label: "未挂机",
+      tone: "muted"
+    };
+  }
+  if (account.auto_watch === false) {
+    return account.auto_daily_exp === false ? {
+      label: modeLabel === "仅开播提醒" ? "仅提醒" : "仅在线",
+      tone: "muted"
+    } : {
+      label: modeLabel === "仅开播提醒" ? "提醒与签到" : "仅签到",
+      tone: "muted"
+    };
+  }
   return {
-    label: "未挂机",
-    tone: "muted"
+    label: "挂机中",
+    tone: "live"
   };
 }
 const AccountAvatar = ({

@@ -5,6 +5,7 @@ const { useState, useEffect, useRef } = React;
 const { Icon, call, colorFor, bridgeReady } = window;
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const GROWTH_DAYS = 7;
 const GROWTH_REFRESH_MS = 60000;
 
 const pad2 = (value) => String(value).padStart(2, "0");
@@ -48,7 +49,7 @@ const GrowthState = ({ icon, title, text, action, onAction }) => (
   </section>
 );
 
-function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMonitor, selection, onSelectionChange, onOpenActivity }) {
+function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMonitor, onOpenActivity, selection, onSelectionChange }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
@@ -58,7 +59,6 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const [onlyGained, setOnlyGained] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const request = useRef(0);
-  const loadedAccount = useRef(null);
   const imagesRef = useRef(images);
   imagesRef.current = images;
 
@@ -75,14 +75,9 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     const generation = ++request.current;
     let lastLoadAt = Date.now();
     let skippedHidden = false;
-    if (loadedAccount.current !== viewId) {
-      loadedAccount.current = viewId;
-      setData(null);
-      setSelectedRoom(selection?.room ?? null);
-      setSelectedDay(selection?.day ?? null);
-      setOnlyGained(false);
-    }
+    setData(null);
     setError("");
+    setOnlyGained(false);
 
     const load = async (silent) => {
       lastLoadAt = Date.now();
@@ -136,6 +131,17 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     };
   }, [viewId, attempt, rangeDays]);
 
+  useEffect(() => {
+    if (!selection) return;
+    setSelectedRoom(selection.room ?? null);
+    setSelectedDay(selection.day ?? null);
+  }, [selection]);
+  useEffect(() => {
+    if (typeof onSelectionChange === "function") onSelectionChange({ day: selectedDay, room: selectedRoom });
+  }, [selectedDay, selectedRoom, onSelectionChange]);
+  useEffect(() => {
+    if (selectedRoom !== null && data?.rooms && !data.rooms.some((r) => r.room === selectedRoom)) setSelectedRoom(null);
+  }, [data?.rooms, selectedRoom]);
   const retry = () => setAttempt((value) => value + 1);
   const accountName = data?.account_name || "";
 
@@ -166,19 +172,14 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const isViewingToday = activeDayIndex === todayIndex;
   const activeParts = dayParts(activeDay);
 
-  const updateSelection = (room, day) => {
-    setSelectedRoom(room);
-    setSelectedDay(day);
-    onSelectionChange?.({ room, day });
-  };
   const selectDay = (day, index) => {
     if (index === todayIndex || selectedDay === day) {
-      updateSelection(selectedRoom, null);
+      setSelectedDay(null);
       setAnnouncement("已切换回今天。");
       return;
     }
     const parts = dayParts(day);
-    updateSelection(selectedRoom, day);
+    setSelectedDay(day);
     setAnnouncement(`已切换查看 ${parts.md} ${parts.week}。`);
   };
 
@@ -191,10 +192,6 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const grandTotal = rooms.reduce((total, room) => (
     total + (Number.isFinite(room.recorded_total) ? room.recorded_total : 0)), 0);
   const average = recordedDays ? Math.round(grandTotal / recordedDays) : 0;
-  const partialDays = days.filter((_day, index) => {
-    const coverage = data.coverage?.[days[index]] || {};
-    return coverage.rooms_recorded > 0 && coverage.rooms_recorded < coverage.rooms_recordable;
-  }).length;
 
   let activeDayLast = 0;
   for (const room of rooms) {
@@ -235,7 +232,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     : days.map((_day, index) => (
       rooms.some((room) => cellAt(room, index).recorded) ? dayValue(index) : null));
   const chartTitle = selected
-    ? `${selected.name || `直播间 ${selected.room}`} · 近 ${rangeDays} 日`
+    ? `${selected.name || `直播间 ${selected.room}`} · 近 7 日`
     : "每日总成长";
   let maxChart = 1;
   for (const value of chartValues) {
@@ -295,13 +292,13 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     const todayMissing = !todayCell.recorded;
     const statusTag = !hasDays && todayMissing
       ? "尚无同步记录"
-      : (hasDays && totalGain === 0 && (todayMissing || todayCell.value === 0) ? "近${rangeDays}日无增量" : "");
+      : (hasDays && totalGain === 0 && (todayMissing || todayCell.value === 0) ? `近 ${rangeDays} 日无增量` : "");
     const medalTag = room.medal_name ? `${room.medal_name}${room.level ? ` Lv.${room.level}` : ""}` : "";
     const subTag = [medalTag, statusTag].filter(Boolean).join(" · ");
     return (
       <button type="button" key={room.room} className="growth-row" aria-pressed={isSelected}
         title={`${name}${room.tracked ? "" : " · 已移除"} · 查看近 ${rangeDays} 日`}
-        onClick={() => updateSelection(isSelected ? null : room.room, selectedDay)}>
+        onClick={() => setSelectedRoom((current) => (current === room.room ? null : room.room))}>
         <span className="growth-room-id">
           <span className="growth-avatar" style={{ background: colorFor(room.room) }}>
             {image ? <img src={image} alt="" /> : Array.from(name.trim())[0] || "?"}
@@ -356,15 +353,6 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
             action={onOpenMonitor ? "去直播总览" : ""} onAction={onOpenMonitor} />
           : <>
             <section className="growth-panel card">
-              <div className="between growth-range-bar">
-                <div className="growth-filter" role="group" aria-label="时间范围">
-                  {[7, 30, 90].map((count) => (
-                    <button type="button" key={count} aria-pressed={rangeDays === count}
-                      className={`growth-filter-btn${rangeDays === count ? " active" : ""}`} onClick={() => setRangeDays(count)}>{count} 天</button>
-                  ))}
-                </div>
-                <span className="studio-muted-note">共 {days.length} 个日期 · {recordedDays} 天有记录{partialDays ? ` · ${partialDays} 天部分覆盖` : ""}</span>
-              </div>
               <div className="growth-kpis">
                 {selected ? (() => {
                   const selDay = cellAt(selected, activeDayIndex);
@@ -393,9 +381,9 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                       </span>
                     </div>
                     <div className="growth-kpi">
-                      <span className="growth-kpi-label">有记录日均</span>
-                      <strong className="growth-kpi-value tnum">{selected.recorded_days ? `+${numberText(Math.round(selTotal / selected.recorded_days))}` : "—"}</strong>
-                      <span className="growth-kpi-sub">{selected.recorded_days || 0} 个有记录日 · 未记录日期不补 0</span>
+                      <span className="growth-kpi-label">有效记录</span>
+                      <strong className="growth-kpi-value tnum">{selected.recorded_days || 0}<small> / {days.length} 天</small></strong>
+                      <span className="growth-kpi-sub">未记录日期不补 0</span>
                     </div>
                   </>;
                 })() : <>
@@ -414,11 +402,11 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                     <span className="growth-kpi-sub">{recordedDays ? `共记录 ${recordedDays} 天` : "暂无有效记录"}</span>
                   </div>
                   <div className="growth-kpi">
-                    <span className="growth-kpi-label">日均成长</span>
+                    <span className="growth-kpi-label">有记录日均</span>
                     <strong className="growth-kpi-value tnum">
                       {recordedDays ? `${average > 0 ? "+" : ""}${numberText(average)}` : "—"}
                     </strong>
-                    <span className="growth-kpi-sub tnum">{activeRooms.length} / {followedRooms.length} 位近 7 日有增长</span>
+                    <span className="growth-kpi-sub tnum" title={`近 ${rangeDays} 天中只有 ${recordedDays} 天存在记录，未记录日期不补 0`}>按 {recordedDays} 个有记录日计{recordedDays < rangeDays ? "（非全周期）" : ""}</span>
                   </div>
                 </>}
               </div>
@@ -426,17 +414,28 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                 <div className="growth-panel-title" title={selected ? "该直播间每日观测峰值；点击任意日期柱条可切换当天明细" : "柱高为当日有记录直播间的合计；点击任意日期柱条可查看当天明细"}>
                   {chartTitle}
                 </div>
-                {(selected || !isViewingToday) ? <div className="growth-panel-note">
+                <div className="growth-panel-note">
+                  <span className="growth-range-switch" role="group" aria-label="时间范围">
+                    {[7, 30, 90].map((n) => (
+                      <button type="button" key={n} className="growth-filter-btn"
+                        aria-pressed={rangeDays === n} onClick={() => setRangeDays(n)}>{n} 天</button>
+                    ))}
+                  </span>
                   {!isViewingToday && (
                     <button type="button" className="growth-link" onClick={() => setSelectedDay(null)}>回到今天</button>
                   )}
                   {selected && (
-                    <button type="button" className="growth-link" onClick={() => updateSelection(null, selectedDay)}>查看全部</button>
+                    <button type="button" className="growth-link" onClick={() => setSelectedRoom(null)}>查看全部</button>
                   )}
-                </div> : null}
+                  {onOpenActivity && (
+                    <button type="button" className="growth-link" onClick={() => onOpenActivity({ day: activeDay, room: selected ? selected.room : undefined, accountId: viewId })}>
+                      查看当天事件
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="growth-chart-scroll">
-              <div className={`growth-chart ${days.length > 14 ? "is-wide" : ""}`} role="group" aria-label={chartLabel}>
+              <div className="growth-chart-scroll" data-range={rangeDays}>
+              <div className="growth-chart" style={rangeDays > 7 ? { minWidth: `${Math.max(100, rangeDays * 18)}px` } : undefined} role="group" aria-label={chartLabel}>
                 {days.map((day, index) => {
                   const value = chartValues[index];
                   const missing = !Number.isFinite(value);
@@ -491,19 +490,6 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                 })}
               </div>
               </div>
-              {onOpenActivity && (
-                <div className="growth-event-links">
-                  <button type="button" className="btn sm" onClick={() => onOpenActivity({ day: activeDay, accountId: viewId })}>
-                    <Icon name="list" size={13} />查看当天事件
-                  </button>
-                  {selected && (
-                    <button type="button" className="btn sm" onClick={() => onOpenActivity({ room: selected.room, accountId: viewId })}>
-                      查看此房间事件
-                    </button>
-                  )}
-                  <span className="studio-muted-note">跳转「运行记录」后返回可恢复当前日期与房间选择</span>
-                </div>
-              )}
             </section>
 
             <section className="growth-rooms card">
@@ -512,6 +498,9 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                   当前关注 {followedRooms.length} 位
                   {activeRooms.length < followedRooms.length ? ` · ${activeRooms.length} 位近 ${rangeDays} 日有增长` : ""}
                 </span>
+                {selected && onOpenActivity && (
+                  <button type="button" className="growth-link" onClick={() => onOpenActivity({ room: selected.room, accountId: viewId })}>查看此房间事件</button>
+                )}
                 {showFilter && (
                   <div className="growth-filter" role="group" aria-label="直播间筛选">
                     <button type="button" className="growth-filter-btn" aria-pressed={!onlyGained}

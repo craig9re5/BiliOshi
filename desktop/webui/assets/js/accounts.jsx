@@ -18,35 +18,22 @@ function accountInitial(name) {
 /* One state per account, so an account keeps its own status wording. */
 function accountStateLabel(account) {
   if (!account) return { label: "未挂机", tone: "muted" };
-  if (account.status === "blocked") return { label: "保护暂停", tone: "warn" };
+  if (account.safety?.blocked && account.safety?.scope === "interaction") return { label: "互动暂停", tone: "warn" };
+  if (account.status === "blocked" || account.safety?.blocked) return { label: "保护暂停", tone: "warn" };
   if (!account.signed_in || account.status === "needs_login") return { label: "登录失效", tone: "warn" };
-  if (account.global_paused) return { label: "全局暂停", tone: "muted" };
-  if (account.paused || account.plan?.paused) return { label: "全部已暂停", tone: "muted" };
-  if (account.plan?.mode_label) {
-    const running = Boolean(account.engine_active || account.running);
-    if (account.plan.raw_mode === "off" || account.auto_watch === false) {
-      return { label: account.auto_daily_exp === false ? "仅在线提醒" : "仅签到与提醒", tone: "muted" };
-    }
-    if (!running) {
-      return account.plan.mode === "notify"
-        ? { label: "仅开播提醒（未运行）", tone: "muted" }
-        : { label: `${account.plan.mode_label}（未运行）`, tone: "muted" };
-    }
-    return {
-      label: account.plan.mode === "notify" ? "监控中 · 仅提醒" : account.plan.mode === "interact" ? "观看与互动中" : "自动观看中",
-      tone: account.plan.mode === "notify" ? "muted" : "live",
-    };
-  }
-  if (account.running) {
-    if (account.auto_watch === false) {
-      return account.auto_daily_exp === false
-        ? { label: "仅在线", tone: "muted" }
-        : { label: "仅签到", tone: "muted" };
-    }
-    return { label: "挂机中", tone: "live" };
-  }
+  if (account.global_paused) return { label: "全部暂停", tone: "muted" };
   if (account.paused) return { label: "已暂停", tone: "muted" };
-  return { label: "未挂机", tone: "muted" };
+  const modeLabel = account.plan?.mode_label || "";
+  if (!account.running && !account.engine_active) {
+    if (modeLabel && account.plan?.raw_mode !== "off") return { label: `${modeLabel}·未运行`, tone: "muted" };
+    return { label: "未挂机", tone: "muted" };
+  }
+  if (account.auto_watch === false) {
+    return account.auto_daily_exp === false
+      ? { label: modeLabel === "仅开播提醒" ? "仅提醒" : "仅在线", tone: "muted" }
+      : { label: modeLabel === "仅开播提醒" ? "提醒与签到" : "仅签到", tone: "muted" };
+  }
+  return { label: "挂机中", tone: "live" };
 }
 
 const AccountAvatar = ({ account, size = "sm", image }) => {

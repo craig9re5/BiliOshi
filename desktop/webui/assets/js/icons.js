@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"2849ec1e6eab8da521c2e789e86bcf152f9abaf863b5a30b865447027a2e2269","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"icons.jsx","source_sha256":"f5ea76145eba936431d7065a0ac57e2d925dfe09db6cfe86788dada031b3c560"} */
+/* BiliOshi JSX {"code_sha256":"e23bd79054b715b81aef0487e16574bb568c111cc4d7d0a97a11f7a56d560b56","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"icons.jsx","source_sha256":"bb15a1171fd97b7ca689436787976f98bce593ca256c8d5d379fc2a4ce4b35d3"} */
 (function () {
 "use strict";
 /* Hand-drawn 16px stroke icons — one weight, round caps, currentColor.
@@ -123,16 +123,6 @@ const Icon = ({
     }), /*#__PURE__*/React.createElement("path", {
       d: "M12 7.4V12l3.2 1.9"
     })),
-    eye: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("path", {
-      d: "M2.5 12Q12 4 21.5 12Q12 20 2.5 12Z"
-    }), /*#__PURE__*/React.createElement("circle", {
-      cx: "12",
-      cy: "12",
-      r: "2.7"
-    })),
-    list: /*#__PURE__*/React.createElement("path", {
-      d: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"
-    }),
     qr: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("rect", {
       x: "4",
       y: "4",
@@ -282,7 +272,7 @@ const Pulse = ({
   return /*#__PURE__*/React.createElement("svg", {
     width: size,
     height: size,
-    viewBox: "6 11 110 98",
+    viewBox: "0 0 120 120",
     fill: "none",
     className: className,
     "aria-hidden": "true"

@@ -348,8 +348,7 @@ const SettingsPage = ({
   tab = "account", onTab, scope, scopeAvatar, onSetRunning, onOpenLogin, onOpenSafety,
   onLogs, onHostLogs, onDiagnostics, version, update, onCheckUpdate, onApplyUpdate, updateBusy,
   mobileSync, onSaveMobileSync, onSyncMobileNow, mobileSyncBusy, busy,
-  accounts = [], onOpenPlan, onRequestAutoCoin, onOpenOnboarding,
-  activityFilters, onActivityBack, onOpenActivityRoom, activityScopeId
+  accounts = [], onOpenPlan, onOpenOnboarding, onOpenActivityFilters, onOpenRoomFromActivity, onRequestAutoCoin, activityFilters
 }) => {
   const systemDark = useSystemDark();
   const disabled = (key) => pendingSettings.has(key);
@@ -358,7 +357,6 @@ const SettingsPage = ({
   const coinTarget = coinEnabled ? Math.max(1, Math.min(5, Number(settings.coin_target ?? 5))) : 0;
   const dayThemeName = (DAY_THEME_CHOICES.find((item) => item.key === dayTheme) || DAY_THEME_CHOICES[0]).name;
   const activeTab = tab === "app" || tab === "activity" ? tab : "account";
-  const oldCoinMax = settings.do_coin ? Math.max(0, Math.min(5, Number(settings.coin_target ?? 5))) : 0;
   const scopeState = scope && window.accountStateLabel ? window.accountStateLabel(scope) : null;
   const scopeNeedsLogin = Boolean(scope && (!scope.signed_in || scope.status === "needs_login"));
   const scopeBlocked = Boolean(scope && (scope.status === "blocked" || scope.safety?.blocked));
@@ -389,16 +387,17 @@ const SettingsPage = ({
 
   const changeAutoCoin = (nextCount) => {
     const count = Number(nextCount) || 0;
-    if (count > oldCoinMax) {
-      onRequestAutoCoin?.(count);
+    if (count <= coinTarget) {
+      if (typeof onSettingsBatch === "function") {
+        onSettingsBatch(count <= 0 ? { do_coin: false, coin_target: 0 } : { do_coin: true, coin_target: count });
+      }
       return;
     }
-    const patch = count <= 0 ? { do_coin: false } : { do_coin: true, coin_target: count };
-    if (typeof onSettingsBatch === "function") onSettingsBatch(patch);
-    else {
-      onSetting("do_coin", Boolean(count));
-      if (count > 0) onSetting("coin_target", count);
-    }
+    onRequestAutoCoin?.({
+      do_coin: true, coin_target: count,
+      prefer_medals: settings.prefer_medals !== false,
+      coin_with_like: Boolean(settings.coin_with_like),
+    });
   };
 
   const selectTab = (next) => {
@@ -424,20 +423,19 @@ const SettingsPage = ({
           <button type="button" role="tab" aria-selected={activeTab === "activity"}
             className={`settings-tab ${activeTab === "activity" ? "active" : ""}`}
             onClick={() => selectTab("activity")}>
-            <Icon name="list" size={13} />
+            <Icon name="clock" size={13} />
             <span>运行记录</span>
           </button>
         </div>
         <span className="settings-scope-hint">
           {activeTab === "account"
             ? (scope?.name ? `以下配置仅对「${scope.name}」独立生效` : "以下配置按账号独立保存")
-            : activeTab === "activity" ? "来自本机证据日志，区分已提交与已确认" : "以下配置对整个应用与本机全局生效"}
+            : activeTab === "activity" ? "跨账号只读汇总，区分已提交与平台已确认" : "以下配置对整个应用与本机全局生效"}
         </span>
       </div>
 
       {activeTab === "activity" ? (
-        <window.ActivityPanel viewId={activityScopeId || scope?.id} accounts={accounts}
-          initialFilters={activityFilters || {}} onBack={onActivityBack} onOpenRoom={onOpenActivityRoom} />
+        <window.ActivityPanel accounts={accounts} viewId={scope?.id || ""} initialFilters={activityFilters || {}} onOpenRoom={onOpenRoomFromActivity} />
       ) : activeTab === "account" ? (
         !scope ? (
           <section className="group card">
@@ -454,31 +452,41 @@ const SettingsPage = ({
           </section>
         ) : (
           <>
-            <section className="group card studio-plan-summary-card">
-              <div className="between studio-plan-summary-head">
-                <div className="row">
-                  <window.AccountAvatar account={scope} size="lg" image={scopeAvatar} />
-                  <div><h2>{scope.name} 的运行计划</h2><div className="row">{scopeState && <span className={`mini-tag ${scopeState.tone}`}>{scopeState.label}</span>}<small>UID {scope.uid || "—"}</small></div></div>
-                </div>
-                <div className="btn-row">
-                  {onOpenOnboarding && <button type="button" className="btn sm" onClick={() => onOpenOnboarding(scope.id)}>首次配置向导</button>}
-                  {onOpenPlan && <button type="button" className="btn sm primary" onClick={() => onOpenPlan(scope.id)}>调整范围</button>}
-                </div>
+            <section className="card settings-account-bar">
+              <window.AccountAvatar account={scope} size="sm" image={scopeAvatar} />
+              <div className="settings-account-info">
+                <strong>{scope.name}</strong>
+                {scopeState && <span className={`mini-tag ${scopeState.tone}`}>{scopeState.label}</span>}
               </div>
-              <div className="studio-inline-note">{scope.plan?.scope_text || "按当前账号设置运行。"}</div>
-              <div className="between studio-plan-monitor-row">
-                <small>直播监控与每日签到独立控制。停止直播监控不会关闭已开启的每日签到。</small>
+              <div className="btn-row">
+                {scopeNeedsLogin && onOpenLogin ? (
+                  <button type="button" className="btn sm primary" onClick={() => onOpenLogin(scope.id)} disabled={busy}>
+                    <Icon name="qr" size={12} />重新扫码
+                  </button>
+                ) : scopeBlocked && onOpenSafety ? (
+                  <button type="button" className="btn sm" onClick={() => onOpenSafety(scope)} disabled={busy}>
+                    查看原因
+                  </button>
+                ) : onSetRunning ? (
+                  <button type="button" className={`btn sm ${scopeRunning ? "" : "primary"}`}
+                    onClick={() => onSetRunning(scope.id, !scopeRunning)} disabled={busy}>
+                    <Icon name={scopeRunning ? "pause" : "play"} size={12} />
+                    {scopeRunning ? "停止挂机" : "开启挂机"}
+                  </button>
+                ) : null}
+              </div>
+            </section>
+            <section className="group card plan-summary-card">
+              <header className="group-head group-head-action">
+                <span className="group-head-title">运行计划</span>
                 <div className="btn-row">
-                  {scopeNeedsLogin && onOpenLogin ? (
-                    <button type="button" className="btn sm primary" onClick={() => onOpenLogin(scope.id)} disabled={busy}><Icon name="qr" size={12} />重新扫码</button>
-                  ) : scopeBlocked && onOpenSafety ? (
-                    <button type="button" className="btn sm" onClick={() => onOpenSafety(scope)} disabled={busy}>查看原因</button>
-                  ) : onSetRunning ? (
-                    <button type="button" className={`btn sm ${scopeRunning ? "" : "primary"}`} onClick={() => onSetRunning(scope.id, !scopeRunning)} disabled={busy}>
-                      {scopeRunning ? "停止直播监控" : "启动直播监控"}
-                    </button>
-                  ) : null}
+                  <button type="button" className="btn ghost sm" onClick={() => onOpenOnboarding?.(scope.id)} disabled={busy}>首次配置向导</button>
+                  <button type="button" className="btn sm" onClick={() => onOpenPlan?.(scope.id)} disabled={busy}>管理任务</button>
                 </div>
+              </header>
+              <div className="plan-summary-body">
+                <div className="plan-summary-scope">{scope.plan?.scope_text || `${scope.plan?.mode_label || "未开启直播监控"}${scopeRunning ? "" : "（当前未运行）"}`}</div>
+                <div className="plan-summary-sub">范围可在下方微调；选择预设计划会按「仅提醒 / 自动观看 / 观看与互动」统一设定直播能力。</div>
               </div>
             </section>
             <section className="group card">
@@ -514,7 +522,7 @@ const SettingsPage = ({
             </section>
             <section className="group card">
               <header className="group-head">直播应援</header>
-              <SettingRow name="直播监控与自动观看" desc="开启后检测开播并按账号范围看播；关闭后不进入直播间，仅保留已开启的每日签到">
+              <SettingRow name="直播自动挂机" desc="主播开播后自动进入直播间看播挂机；关闭后不监控也不连接直播间，仅保留每日签到">
                 <Switch label="直播自动挂机" checked={settings.auto_watch !== false} disabled={disabled("auto_watch")}
                   onChange={(value) => onSetting("auto_watch", value)} />
               </SettingRow>
@@ -552,6 +560,11 @@ const SettingsPage = ({
                     onChange={(value) => onSetting("run_mode", value)} />
                 </SettingRow>
               )}
+              <SettingRow name="运行记录" desc="查看自动与手动任务的提交、待确认与已确认记录，可按房间和日期筛选">
+                <button type="button" className="btn sm" onClick={() => onOpenActivityFilters ? onOpenActivityFilters({ accountId: scope.id }) : selectTab("activity")}>
+                  <Icon name="clock" size={13} />查看记录
+                </button>
+              </SettingRow>
               {onLogs && (
                 <SettingRow name="此账号日志" desc="查看该账号独立的运行与任务记录目录">
                   <button type="button" className="btn sm" onClick={onLogs}>
@@ -637,123 +650,185 @@ const SettingsPage = ({
 };
 
 const AccountRow = ({
-  account, viewId, image, soleRunning = false,
-  onView, onOpenPlan, onSwitchExclusive, onSetPaused, onScan, onLogout, onRemove, onProtection, busy
+  account, isActive, image, runningCount = 0,
+  onView, onSetRunning, onSwitchExclusive, onScan, onLogout, onRemove, onProtection, busy, onOpenPlan
 }) => {
   const state = window.accountStateLabel(account);
   const needsLogin = !account.signed_in || account.status === "needs_login";
   const protection = account.status === "blocked" || Boolean(account.safety?.blocked);
-  const isViewed = account.id === viewId;
+  const engineActive = Boolean(account.engine_active || account.running);
+  const startLabel = runningCount > 0 ? "同时挂机" : "开启挂机";
   const issueText = protection
-    ? (account.safety?.reason || "账号操作已暂停，需在平台处理后恢复")
-    : needsLogin ? "登录已失效，请重新扫码" : null;
+    ? (account.safety?.reason || "账号操作已暂停，需在平台处理")
+    : needsLogin
+      ? "登录已失效，请重新扫码"
+      : null;
 
   return (
-    <div className={`studio-account-card ${isViewed ? "current" : ""}`}>
-      <div className="studio-account-card-main">
-        <window.AccountAvatar account={account} size="lg" image={image} />
-        <div className="grow">
-          <div className="account-item-title">
-            <strong>{account.name}</strong>
-            {isViewed && <span className="mini-tag">当前查看</span>}
-            {!needsLogin && !protection && <span className={`mini-tag ${state.tone}`}>{state.label}</span>}
-            {needsLogin && <span className="mini-tag warn">需要重新扫码</span>}
-            {protection && <span className="mini-tag warn">需在平台处理</span>}
-          </div>
-          <p className="studio-account-scope-text">{account.plan?.scope_text || "计划摘要读取中"}</p>
-          <div className="account-item-meta">UID {account.uid}{account.room_count > 0 ? ` · 关注 ${account.room_count} 位` : ""}</div>
-          {issueText && <div className="account-item-sub warn">{issueText}</div>}
+    <div className={`account-item ${isActive ? "current" : ""}`}>
+      <window.AccountAvatar account={account} size="lg" image={image} />
+      <div className="account-item-main">
+        <div className="account-item-title">
+          <strong>{account.name}</strong>
+          {isActive && <span className="mini-tag">当前查看</span>}
+          {!needsLogin && !protection && <span className={`mini-tag ${state.tone}`}>{state.label}</span>}
+          {needsLogin && <span className="mini-tag warn">需要重新扫码</span>}
+          {protection && <span className="mini-tag warn">需在平台处理</span>}
         </div>
+        <div className="account-item-meta">
+          UID {account.uid}{account.room_count > 0 ? ` · 关注 ${account.room_count} 位` : ""}
+          {account.auto_watch !== false && account.live_room_count > 0 ? ` · ${account.live_room_count} 房直播中` : ""}
+        </div>
+        <div className="account-item-plan">{account.plan?.scope_text || state.label}</div>
+        {issueText && <div className="account-item-sub warn">{issueText}</div>}
       </div>
-      <div className="studio-account-card-actions">
-        {protection && <button type="button" className="btn sm" onClick={() => onProtection(account.id)}>查看原因</button>}
-        {needsLogin ? (
-          <button type="button" className="btn sm primary" onClick={() => onScan(account.id)}><Icon name="qr" size={12} />重新扫码</button>
-        ) : (
-          <>
-            {!isViewed && <button type="button" className="btn sm" onClick={() => onView(account.id)} disabled={busy} title="只切换查看的数据，不改变后台任务">查看</button>}
-            <button type="button" className="btn sm primary" onClick={() => onOpenPlan(account.id)} disabled={busy}>管理任务</button>
-            {!soleRunning && <button type="button" className="btn sm" onClick={() => onSwitchExclusive(account.id)} disabled={busy} title="停止其他账号的直播监控，仅保留此账号的直播监控">仅监控此号</button>}
-            {onSetPaused && <button type="button" className="btn sm" onClick={() => onSetPaused(account.id, !account.paused)} disabled={busy}>{account.paused ? "恢复全部任务" : "暂停本号全部任务"}</button>}
-          </>
+      <div className="account-item-actions">
+        {protection && (
+          <button type="button" className="btn sm" onClick={() => onProtection(account.id)}
+            aria-label={`查看原因 ${account.name}`}>
+            查看原因
+          </button>
         )}
-        <span className="studio-account-danger-links">
-          <button type="button" className="link-btn" onClick={() => onLogout(account.id)} disabled={busy}>{needsLogin ? "清除登录" : "退出登录"}</button>
-          <button type="button" className="link-btn danger-link" onClick={() => onRemove(account.id)} disabled={busy}>移除</button>
-        </span>
+        {needsLogin && (
+          <button type="button" className="btn sm primary" onClick={() => onScan(account.id)}
+            aria-label={`重新扫码 ${account.name}`}>
+            <Icon name="qr" size={12} />重新扫码
+          </button>
+        )}
+        {!needsLogin && !protection && onOpenPlan && (
+          <button type="button" className="btn sm" onClick={() => onOpenPlan(account.id)} disabled={busy} aria-label={`管理任务 ${account.name}`}>管理任务</button>
+        )}
+        {!isActive && (
+          <button type="button" className="btn sm" onClick={() => onView(account.id)} disabled={busy}
+            title="只读查看此账号数据，不会改变其挂机状态" aria-label={`查看 ${account.name}`}>
+            查看
+          </button>
+        )}
+        {!needsLogin && !protection && engineActive && onSetRunning && (
+          <button type="button" className="btn sm" onClick={() => onSetRunning(account.id, false)} disabled={busy}
+            aria-label={`停止挂机 ${account.name}`}>
+            停止挂机
+          </button>
+        )}
+        {!needsLogin && !protection && !engineActive && onSetRunning && (
+          <button type="button" className="btn sm primary" onClick={() => onSetRunning(account.id, true)} disabled={busy}
+            aria-label={`${startLabel} ${account.name}`}>
+            <Icon name="play" size={12} />{startLabel}
+          </button>
+        )}
+        {!needsLogin && !protection && !engineActive && runningCount > 0 && onSwitchExclusive && (
+          <button type="button" className="btn sm" onClick={() => onSwitchExclusive(account.id)} disabled={busy}
+            title="停止其他账号，仅运行此账号" aria-label={`仅挂此号 ${account.name}`}>
+            仅挂此号
+          </button>
+        )}
+        <button type="button" className="btn sm" onClick={() => onLogout(account.id)}
+          disabled={busy} title={needsLogin ? "清除本机保存的失效登录凭证" : "退出此账号登录"}
+          aria-label={`${needsLogin ? "清除登录" : "退出登录"} ${account.name}`}>
+          <Icon name="power" size={13} />
+          <span>{needsLogin ? "清除登录" : "退出登录"}</span>
+        </button>
+        <button type="button" className="btn ghost sm danger-hover" onClick={() => onRemove(account.id)}
+          disabled={busy} title="移除账号" aria-label={`移除 ${account.name}`}>
+          <span>移除</span>
+        </button>
       </div>
     </div>
   );
 };
 
-const AccountPage = ({ accounts, activeId, viewId = activeId, account, avatar, avatars = {}, maxConcurrent = 3, onScan, onView,
-  onOpenPlan, onSwitchExclusive, onSetPaused, onLogout, onRemove, onProtection, onResumeSafety, onCheckSafety, safetyProbe, onCheck, busy, version }) => {
-  const hold = account?.safety || {};
+const AccountPage = ({ accounts, activeId, account, avatar, avatars = {}, maxConcurrent = 3, onScan, onView,
+  onSetRunning, onSwitchExclusive, onLogout, onRemove, onProtection, onResumeSafety, onCheckSafety, safetyProbe, onCheck, busy, version, onOpenPlan }) => {
+  const hold = account.safety || {};
   const cooldown = hold.blocked && hold.until > Date.now() / 1000;
   const needsLogin = hold.kind === "auth" || hold.kind === "credentials";
   const checkingSafety = Boolean(safetyProbe?.loading);
   const locationParts = [hold.room_label, hold.operation_label].filter(Boolean);
-  const runningIds = (accounts || []).filter((item) => (item.running || item.engine_active) && item.auto_watch !== false).map((item) => item.id);
-  const soleRunning = runningIds.length === 1 ? runningIds[0] : null;
-  const othersLiveWatching = (targetId) => runningIds.some((id) => id !== targetId);
-
-  return (
-    <div className="settings studio-account-page" data-screen-label="账号管理"><div className="settings-inner studio-subpage-inner">
+  const runningCount = (accounts || []).filter((item) => item.running || item.engine_active).length;
+  const liveWatchingCount = (accounts || []).filter((item) => (item.running || item.engine_active) && item.auto_watch !== false).length;
+  return (<>
+    <div className="settings" data-screen-label="账号"><div className="settings-inner">
       <section className="group card">
         <header className="group-head group-head-action">
-          <div>
-            <span className="group-head-title">我的账号（{accounts.length}）</span>
-            <p className="studio-muted-note">切换查看只改变屏幕上的数据，不会改变任何后台任务。当前最多支持 {maxConcurrent} 个账号同时直播监控。</p>
+          <div className="btn-row">
+            <span className="group-head-title">B 站账号</span>
+            {accounts.length > 1 && (
+              <span className="scope-tag">
+                {liveWatchingCount > 1 ? `${liveWatchingCount} 号同时看播中` : `最多支持 ${maxConcurrent} 号同时挂机`}
+              </span>
+            )}
           </div>
+          <button type="button" className="btn primary sm" onClick={() => onScan("")} disabled={busy}>
+            <Icon name="plus" size={13} />添加账号
+          </button>
         </header>
-        <div className="studio-account-list">
-          {accounts.length ? accounts.map((item) => (
-            <AccountRow key={item.id} account={item} viewId={viewId}
-              soleRunning={soleRunning === item.id && !othersLiveWatching(item.id) && Boolean(item.running || item.engine_active)}
-              image={avatars[item.id]} onView={onView} onOpenPlan={onOpenPlan}
-              onSwitchExclusive={onSwitchExclusive} onSetPaused={onSetPaused}
-              onScan={onScan} onLogout={onLogout} onRemove={onRemove} onProtection={onProtection}
-              busy={busy} />
-          )) : (
-            <div className="empty list-empty"><Icon name="user" size={24} /><strong>尚未添加 B 站账号</strong>
-              <button type="button" className="btn primary sm" onClick={() => onScan("")}><Icon name="qr" size={12} />扫码添加账号</button>
-            </div>
-          )}
-        </div>
+        {accounts.length ? accounts.map((item) => <AccountRow key={item.id} account={item}
+          isActive={item.id === activeId}
+          runningCount={runningCount}
+          image={item.id === activeId ? (avatar || avatars[item.id]) : avatars[item.id]}
+          onView={onView} onSetRunning={onSetRunning} onSwitchExclusive={onSwitchExclusive}
+          onScan={onScan} onLogout={onLogout} onRemove={onRemove} onProtection={onProtection}
+          busy={busy} onOpenPlan={onOpenPlan} />)
+          : <div className="empty list-empty"><Icon name="user" size={24} />
+            <strong>尚未添加 B 站账号</strong>
+            <button type="button" className="btn primary sm" onClick={() => onScan("")}>
+              <Icon name="qr" size={12} />扫码添加账号</button></div>}
       </section>
-
       <section className="group card">
         <header className="group-head">账号安全</header>
         <div className="safety-row">
           <div className="safety-info">
             <div className="safety-status">
               <i className={`status-dot ${hold.blocked ? "warn" : "ok"}`} />
-              <strong>{hold.blocked ? (hold.kind_label || "保护暂停中") : "当前查看账号状态正常"}</strong>
+              <strong>
+                {hold.blocked ? (hold.kind_label || "保护暂停中") : "状态正常"}
+              </strong>
               {hold.blocked && hold.reason && <span className="safety-reason">{hold.reason}</span>}
             </div>
-            {hold.blocked && locationParts.length > 0 && <small className="safety-time">触发位置：{locationParts.join(" · ")}</small>}
+            {hold.blocked && locationParts.length > 0 && (
+              <small className="safety-time">触发位置：{locationParts.join(" · ")}</small>
+            )}
             {cooldown && <small className="safety-time">最早自动恢复：{absoluteTime(hold.until)}</small>}
-            {!cooldown && hold.blocked && hold.next_probe_at && <small className="safety-time">下次自动检测：{absoluteTime(hold.next_probe_at)}</small>}
+            {!cooldown && hold.blocked && hold.next_probe_at && (
+              <small className="safety-time">下次自动检测：{absoluteTime(hold.next_probe_at)}</small>
+            )}
+            {hold.pace_multiplier > 1 && (
+              <small className="safety-time">今日保护降速中：互动间隔已放慢至 {hold.pace_multiplier}×</small>
+            )}
           </div>
           <div className="safety-actions">
-            {(!account?.signed_in || needsLogin) && (
-              <button type="button" className="btn sm primary" onClick={() => onScan(viewId || "")} disabled={busy}><Icon name="qr" size={13} />扫码登录</button>
+            {(!account.signed_in || needsLogin) && (
+              <button type="button" className="btn sm primary" onClick={() => onScan()} disabled={busy}>
+                <Icon name="qr" size={13} />
+                <span>扫码登录</span>
+              </button>
             )}
-            {account?.signed_in && !needsLogin && hold.blocked && (
+            {account.signed_in && !needsLogin && hold.blocked && (
               <>
-                <button type="button" className="btn sm" onClick={onResumeSafety} disabled={busy || checkingSafety}><Icon name="shield" size={13} />查看详情</button>
-                {!cooldown && onCheckSafety && <button type="button" className="btn sm primary" onClick={() => onCheckSafety(true)} disabled={busy || checkingSafety}><Icon name="refresh" size={13} />检测并恢复</button>}
+                <button type="button" className="btn sm" onClick={() => onResumeSafety()} disabled={busy || checkingSafety}>
+                  <Icon name="shield" size={13} />
+                  <span>查看详情</span>
+                </button>
+                {!cooldown && onCheckSafety && (
+                  <button type="button" className="btn sm primary" onClick={() => onCheckSafety(true)} disabled={busy || checkingSafety}>
+                    <Icon name="refresh" size={13} />
+                    <span>{checkingSafety ? "检测中…" : "检测并恢复"}</span>
+                  </button>
+                )}
               </>
             )}
-            {account?.signed_in && !needsLogin && !hold.blocked && (
-              <button type="button" className="btn sm" onClick={onCheck} disabled={busy}><Icon name="refresh" size={13} />立即检查</button>
+            {account.signed_in && !needsLogin && !hold.blocked && (
+              <button type="button" className="btn sm" onClick={onCheck} disabled={busy || !onCheck} title={!onCheck ? "立即检查仅作用于主挂机账号" : ""}>
+                <Icon name="refresh" size={13} />
+                <span>立即检查</span>
+              </button>
             )}
           </div>
         </div>
       </section>
       {version && <div className="page-foot-version">ビリ推し v{version}</div>}
     </div></div>
-  );
+  </>);
 };
 
-Object.assign(window, { SettingsPage, AccountPage, AccountRow, Switch, SettingRow });
+Object.assign(window, { SettingsPage, AccountPage, AccountRow, Switch, SettingRow, Choice });

@@ -56,6 +56,44 @@ def _room_status(row):
     return ""
 
 
+def _level_estimate(room, row, today):
+    # The report loads today plus seven prior calendar days. A real zero is data.
+    samples = [
+        cell["value"] for cell in room["cells"][-8:]
+        if cell.get("day") < today and cell.get("day_end_sample") and cell.get("recorded")
+        and type(cell.get("value")) is int and cell["value"] >= 0
+    ]
+    count, total = len(samples), sum(samples)
+    estimate = {
+        "name": room["name"], "room": room["room"], "sample_days": count,
+        "average": round(total / count, 1) if count else None,
+        "level": None, "remaining": None, "days": None, "reason": "",
+    }
+    current, target = row.get("intimacy"), row.get("next_intimacy")
+    level = row.get("medal_level")
+    if row.get("no_medal"):
+        estimate["reason"] = "尚未持有该主播的粉丝牌。"
+    elif (not row.get("medals_at") or not row.get("tasks_updated") or row.get("tasks_stale")
+          or type(current) is not int or type(target) is not int or current < 0 or target <= 0
+          or type(level) is not int or level < 1):
+        estimate["reason"] = "缺少最新等级进度，等下次粉丝牌和任务数据同步后再查看。"
+    elif current >= target:
+        estimate["reason"] = "当前进度已达到目标，请等待平台更新粉丝牌等级。"
+    else:
+        remaining = target - current
+        estimate.update(level=level, remaining=remaining, updated=row["tasks_updated"])
+        if row.get("reach_free_intimacy_limit"):
+            estimate["reason"] = "储蓄亲密度已达上限，暂不推算升级时间。"
+        elif count < 3:
+            estimate["reason"] = "需要至少 3 天的日末记录才能估算。"
+        elif not total:
+            estimate["reason"] = "可用记录中没有亲密度增长，暂时无法估算天数。"
+        else:
+            # Round the number of days up using the unrounded average.
+            estimate["days"] = (remaining * count + total - 1) // total
+    return estimate
+
+
 def build_support_summary(history, snapshot):
     """Day and account must agree even when the user switches during an async read."""
     account_id, today = history["account_id"], history["today"]
@@ -76,14 +114,16 @@ def build_support_summary(history, snapshot):
     elif safety.get("blocked"):
         note = "公开互动处于保护暂停中，仍可按计划看播。"
 
-    tracked = {r["room"]: r.get("uid") for r in history["rooms"] if r.get("tracked")}
+    tracked = {r["room"]: r for r in history["rooms"] if r.get("tracked")}
+    rows = {}
     attention = []
     done = known = waiting = 0
     if not inactive:
         for row in snapshot.get("rows") or []:
             room = row["room"]
-            if room not in tracked or (tracked[room] and tracked[room] != row.get("uid")):
+            if room not in tracked or tracked[room].get("uid") != row.get("uid"):
                 continue
+            rows[room] = row
             task = None if row.get("tasks_stale") else parse_watch_task(row)
             if task or row.get("daily_complete"):
                 known += 1
@@ -101,4 +141,5 @@ def build_support_summary(history, snapshot):
         "day": today, "note": note, "growth": _today_growth(history),
         "watch_done": done, "watch_known": known, "earned_exp": exp, "pending_exp": pending,
         "attention": attention, "waiting": waiting,
+        "levels": {str(rid): _level_estimate(room, rows.get(rid, {}), today) for rid, room in tracked.items()},
     }

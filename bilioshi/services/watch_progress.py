@@ -17,6 +17,14 @@ ACCOUNT_STALL_SECONDS = 60 * 60
 ROTATION_GRACE_SECONDS = 30 * 60
 
 
+def level_progress(club):
+    """Never turn an absent level counter into a confirmed zero at a new level."""
+    current, target = club.get("intimacy"), club.get("next_intimacy")
+    if type(current) is not int or type(target) is not int or current < 0 or target <= 0:
+        return {"intimacy": 0, "next_intimacy": 0}
+    return {"intimacy": current, "next_intimacy": target}
+
+
 def has_no_fans_medal(club):
     """Return True when GetActivatedMedalInfo confirms no fan medal/tasks exist."""
     if not isinstance(club, dict) or not club:
@@ -248,8 +256,7 @@ class WatchProgressMonitor:
                     for task in club.get("task_info", [])
                     if isinstance(task, dict)
                 ],
-                "intimacy": club.get("intimacy", 0),
-                "next_intimacy": club.get("next_intimacy", 0),
+                **level_progress(club),
                 "is_lighted": bool(club.get("is_lighted", False)),
                 "reach_free_intimacy_limit": bool(club.get("reach_free_intimacy_limit", False)),
             }

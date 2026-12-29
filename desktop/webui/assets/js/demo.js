@@ -517,6 +517,11 @@
         growth: { gain: recorded.length ? recorded.reduce((s, c) => s + c.value, 0) : null, recorded: recorded.length,
           tracked: a.rows.length, removed: 0, last_at: now - 600 },
         watch_known: a.running ? 3 : 0, watch_done: a.running ? 1 : 0, earned_exp: a.daily.ledger.earned_exp,
+        levels: Object.fromEntries(a.rows.map((r) => [r.room, { room: r.room, name: r.name,
+          remaining: a.running ? r.next_intimacy - r.intimacy : null, level: a.running ? r.medal_level : null,
+          sample_days: 4, average: 200, updated: a.running ? now - 90 : null,
+          days: a.running ? Math.ceil((r.next_intimacy - r.intimacy) / 200) : null,
+          reason: a.running ? "" : "缺少最新等级进度。" }])),
         pending_exp: false, attention: a.running ? a.rows.filter((r) => r.room_blocks.length)
           .map((r) => ({ name: r.name, room: r.room, reason: "房间互动受限" })) : [] };
     },

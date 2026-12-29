@@ -23,7 +23,7 @@ from .members import load_account_members, load_members, validate_members, set_m
 from .session_headers import session_headers
 from .launch import watch_arguments
 from .services.account_plan import effective_member_config, member_watch_mode
-from .services.watch_progress import OFFLINE_TASK_TTL, has_no_fans_medal
+from .services.watch_progress import OFFLINE_TASK_TTL, has_no_fans_medal, level_progress
 from . import safety
 
 _DEFAULT_READ_JSON = read_json
@@ -626,8 +626,7 @@ class AppContext:
         entry = {
             "tasks": club.get("task_info") or [],
             "has_medal": not has_no_fans_medal(club),
-            "intimacy": club.get("intimacy", 0),
-            "next_intimacy": club.get("next_intimacy", 0),
+            **level_progress(club),
             "task_light_days": club.get("task_light_days", 0),
             "is_lighted": club.get("is_lighted", False),
             "reach_free_intimacy_limit": bool(club.get("reach_free_intimacy_limit", False)),

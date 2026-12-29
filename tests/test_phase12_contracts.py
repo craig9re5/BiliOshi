@@ -359,6 +359,42 @@ class Phase12Contracts(unittest.TestCase):
         self.assertEqual([r["room"] for r in report["attention"]], [101])
         self.assertEqual(report["waiting"], 0)
 
+    def test_level_estimate_uses_same_owner_day_end_observations_including_zero(self):
+        from datetime import datetime, timedelta
+        from bilioshi.growth import CHINA_TZ, record_samples
+
+        today = datetime.now(CHINA_TZ)
+        self.engine.tasks["101"].update(intimacy=1799, next_intimacy=3000)
+        self.engine.medals_at = time.time()
+        self.engine.medals[11]["today_intimacy"] = 1234
+
+        def sample(ago, value, minute=55, uid=11):
+            when = (today - timedelta(days=ago)).replace(hour=23, minute=minute, second=0).timestamp()
+            if not ago:
+                when = today.timestamp()
+            record_samples(self.root, self.engine.account_id, [{"room": 101, "uid": uid}],
+                           {uid: {"today_intimacy": value}}, when, now=when)
+
+        def level():
+            return self.api.support_summary()["levels"]["101"]
+
+        sample(8, 900)
+        sample(7, 0)
+        sample(6, 700, uid=99)
+        sample(5, 100)
+        sample(4, 500, minute=54)
+        self.assertIsNone(level()["days"])
+        sample(1, 200)
+        sample(0, 1234)
+        estimate = level()
+        self.assertEqual((estimate["sample_days"], estimate["average"]), (3, 100))
+        self.assertEqual((estimate["remaining"], estimate["days"]), (1201, 13))
+        self.engine.tasks["101"]["reach_free_intimacy_limit"] = True
+        self.assertIsNone(level()["days"])
+        self.engine.tasks["101"]["reach_free_intimacy_limit"] = False
+        self.engine.medals_at -= 86400
+        self.assertIsNone(level()["remaining"])
+
     def test_activity_history_separates_submitted_waiting_and_human_attention(self):
         logs = self.root / "logs"
         logs.mkdir(exist_ok=True)

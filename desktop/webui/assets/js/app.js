@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"e446a709d3d380c16bd21a0af2c7fc520f7068895e790196a853f6ed8aafc3dd","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"d849b596053763c0fb8b5c31089b2c3fc074586f7246da25f7ca643861d17ebd"} */
+/* BiliOshi JSX {"code_sha256":"d743d90e0304d408351e2cae16f45a8a0653f84d4771882944dc0c63e2aa842d","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"5268b54e6caad143fb86bc826d8d2b0e1963f963435d5a75bf46fb356a1c4d20"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -1834,9 +1834,10 @@ function App() {
     onNeedAvatar: fetchAvatar,
     onOpenAccount: () => setPage("account"),
     onOpenMonitor: () => setPage("monitor"),
-    onSummary: () => setDialog({
+    onSummary: roomId => setDialog({
       type: "support",
-      accountId: viewId
+      accountId: viewId,
+      roomId
     }),
     onOpenActivity: f => openActivity(f),
     selection: growthSelection,
@@ -1952,6 +1953,7 @@ function App() {
     onOpenOnboarding: (id, preset) => openOnboarding(id || dialog.accountId, preset)
   }), dialog?.type === "support" && dialog.accountId === viewId && /*#__PURE__*/React.createElement(window.SupportSummaryModal, {
     accountId: dialog.accountId,
+    roomId: dialog.roomId,
     today: viewed.today,
     onClose: closeDialog,
     onRoom: room => {
@@ -1962,6 +1964,7 @@ function App() {
       closeDialog();
       openActivity({
         day,
+        room: dialog.roomId,
         accountId: dialog.accountId
       });
     }

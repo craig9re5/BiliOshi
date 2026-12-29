@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"3d64f69085b47be3e605f6a39eeeae33f4daaf1cbcac4db880e1caee8a8c70a0","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"99bd7352ed04465626174e7464a033aea364da161e5df8f61becd2f7a0f96160"} */
+/* BiliOshi JSX {"code_sha256":"2d58aabeeb08f8360414297810900be3ad39a6786fa9f3145c95064be9dd28c7","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"97cc1f5c5cce0b47745a7c9c40400ad4e89f10439878ed32e018e4c7c8cf8a59"} */
 (function () {
 "use strict";
 /* Growth page: daily fan-medal intimacy per room, from Api.growth.
@@ -469,11 +469,11 @@ function GrowthPage({
     type: "button",
     className: "growth-link",
     onClick: () => setSelectedRoom(null)
-  }, "\u67E5\u770B\u5168\u90E8"), isViewingToday && !selected && onSummary && /*#__PURE__*/React.createElement("button", {
+  }, "\u67E5\u770B\u5168\u90E8"), isViewingToday && onSummary && (!selected || selected.tracked) && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "growth-link",
-    onClick: onSummary
-  }, "\u4ECA\u65E5\u5C0F\u7ED3"), onOpenActivity && /*#__PURE__*/React.createElement("button", {
+    onClick: () => onSummary(selected?.room ?? null)
+  }, selected ? "升级预估" : "今日小结"), onOpenActivity && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "growth-link",
     onClick: () => onOpenActivity({
@@ -605,8 +605,44 @@ function SupportTotals({
     className: "workflow-inline-note"
   }, "\u4EB2\u5BC6\u5EA6\u5408\u8BA1\u53D6\u5404\u623F\u95F4\u4ECA\u65E5\u5CF0\u503C\uFF0C\u672A\u8BB0\u5F55\u7684\u4E0D\u8BA1\u5165\u3002", growth.last_at ? "最近采集于 " + chinaClock(growth.last_at, false) + "。" : ""));
 }
+function LevelEstimate({
+  report,
+  roomId
+}) {
+  const estimate = report.levels?.[roomId];
+  if (!estimate) return /*#__PURE__*/React.createElement("p", {
+    role: "status"
+  }, "\u8BE5\u4E3B\u64AD\u5DF2\u4E0D\u5728\u5F53\u524D\u8D26\u53F7\u7684\u5173\u6CE8\u5217\u8868\u4E2D\u3002");
+  const {
+    remaining,
+    level,
+    sample_days: samples,
+    average,
+    days,
+    name,
+    reason
+  } = estimate;
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "level-forecast"
+  }, /*#__PURE__*/React.createElement("strong", null, name), level != null && /*#__PURE__*/React.createElement("span", {
+    className: "tnum"
+  }, "Lv.", level, " \u2192 Lv.", level + 1)), /*#__PURE__*/React.createElement("dl", {
+    className: "workflow-receipt support-totals tnum"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "workflow-receipt-row"
+  }, /*#__PURE__*/React.createElement("dt", null, "\u8FD8\u5DEE\u4EB2\u5BC6\u5EA6"), /*#__PURE__*/React.createElement("dd", null, numberText(remaining)), /*#__PURE__*/React.createElement("dd", null, estimate.updated ? "截至 " + chinaClock(estimate.updated, false) : "待更新")), /*#__PURE__*/React.createElement("div", {
+    className: "workflow-receipt-row"
+  }, /*#__PURE__*/React.createElement("dt", null, "\u65E5\u5747\u589E\u957F"), /*#__PURE__*/React.createElement("dd", null, numberText(average)), /*#__PURE__*/React.createElement("dd", null, "\u65E5\u672B\u8BB0\u5F55 ", samples, " / 7 \u5929")), /*#__PURE__*/React.createElement("div", {
+    className: "workflow-receipt-row"
+  }, /*#__PURE__*/React.createElement("dt", null, "\u9884\u8BA1\u8FD8\u9700"), /*#__PURE__*/React.createElement("dd", null, days == null ? "暂不估算" : "约 " + numberText(days) + " 天"), /*#__PURE__*/React.createElement("dd", null, days != null && "按历史日均推算"))), report.note && /*#__PURE__*/React.createElement("p", null, report.note), reason && /*#__PURE__*/React.createElement("p", {
+    role: "status"
+  }, reason), /*#__PURE__*/React.createElement("div", {
+    className: "workflow-inline-note"
+  }, "\u53D6\u8FC7\u53BB 7 \u5929\u4E2D\u5317\u4EAC\u65F6\u95F4 23:55 \u81F3\u5348\u591C\u6709\u8BB0\u5F55\u7684\u65E5\u671F\uFF0C\u5305\u542B\u96F6\u589E\u957F\u65E5\u3002\u4ECA\u5929\u4E0D\u53C2\u4E0E\u4F30\u7B97\u3002\u5B9E\u9645\u8FDB\u5EA6\u53D7\u5F00\u64AD\u548C\u5E73\u53F0\u7ED3\u7B97\u5F71\u54CD\u3002"));
+}
 function SupportSummaryModal({
   accountId,
+  roomId,
   today,
   onClose,
   onRoom,
@@ -632,7 +668,7 @@ function SupportSummaryModal({
     };
   }, [accountId, today, retry]);
   return /*#__PURE__*/React.createElement(Modal, {
-    title: "\u4ECA\u65E5\u5E94\u63F4\u5C0F\u7ED3",
+    title: roomId ? "粉丝牌升级预估" : "今日应援小结",
     className: "workflow-modal support-report",
     onClose: onClose,
     desc: report?.ok ? [report.account_name || "当前账号", report.day, "北京时间"].join(" · ") : "",
@@ -649,12 +685,15 @@ function SupportSummaryModal({
       className: "btn primary",
       onClick: onClose
     }, "\u5173\u95ED"))
-  }, report?.ok ? /*#__PURE__*/React.createElement(SupportTotals, {
+  }, !report?.ok ? /*#__PURE__*/React.createElement("p", {
+    role: "status"
+  }, report?.error || "正在读取本机记录…") : roomId ? /*#__PURE__*/React.createElement(LevelEstimate, {
+    report: report,
+    roomId: roomId
+  }) : /*#__PURE__*/React.createElement(SupportTotals, {
     report: report,
     onRoom: onRoom
-  }) : /*#__PURE__*/React.createElement("p", {
-    role: "status"
-  }, report?.error || "正在读取本机记录…"));
+  }));
 }
 Object.assign(window, {
   GrowthPage,

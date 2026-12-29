@@ -405,6 +405,13 @@ def _collect_growth_rows(members, days_map, day_list):
     return rows
 
 
+def _has_day_end_sample(day, last_at):
+    if not _is_time(last_at) or _iso_day(last_at) != day:
+        return False
+    observed = datetime.fromtimestamp(last_at, CHINA_TZ)
+    return observed.hour == 23 and observed.minute >= 55
+
+
 def _compute_growth_coverage(days_map, day_list, rows, today):
     """Summarize daily sample counts, timestamps, and completeness flags."""
     current_rooms = [row for row in rows if row["tracked"]]
@@ -429,11 +436,7 @@ def _compute_growth_coverage(days_map, day_list, rows, today):
             last_at = entry["last_at"]
         partial = day == today
         if last_at is not None and not partial:
-            try:
-                day_end = datetime.fromisoformat(day + "T23:55:00").replace(tzinfo=CHINA_TZ)
-                partial = last_at < day_end.timestamp()
-            except ValueError:
-                partial = False
+            partial = not _has_day_end_sample(day, last_at)
         coverage[day] = {
             "samples": entry.get("samples", 0) if isinstance(entry, dict) and _is_int(entry.get("samples"), 0) else 0,
             "first_at": first_at,
@@ -464,6 +467,8 @@ def _format_growth_rooms(rows, days_map, day_list):
                     "day": day,
                     "recorded": True,
                     "value": value,
+                    "day_end_sample": bool(row.get("uid") and cell.get("uid") == row["uid"]
+                                           and _has_day_end_sample(day, cell.get("last_at"))),
                     "samples": cell.get("samples", 0) if _is_int(cell.get("samples"), 0) else 0,
                     "last_at": cell.get("last_at") if _is_time(cell.get("last_at")) else None,
                 })

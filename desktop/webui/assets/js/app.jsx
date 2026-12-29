@@ -1313,7 +1313,7 @@ function App() {
           onOpenSettings={() => { setSettingsTab("account"); setPage("automation"); }} />}
         {page === "growth" && <window.GrowthPage viewId={viewId} images={images} onNeedAvatar={fetchAvatar}
           onOpenAccount={() => setPage("account")} onOpenMonitor={() => setPage("monitor")}
-          onSummary={() => setDialog({ type: "support", accountId: viewId })}
+          onSummary={(roomId) => setDialog({ type: "support", accountId: viewId, roomId })}
           onOpenActivity={(f) => openActivity(f)} selection={growthSelection} onSelectionChange={handleGrowthSelection} />}
         {page === "automation" && <window.SettingsPage settings={viewedSettings} onSetting={setSetting}
           onSettingsBatch={setSettingsBatch}
@@ -1374,9 +1374,9 @@ function App() {
         onClose={closeDialog} onRefresh={refresh} toast={toast}
         onOpenOnboarding={(id, preset) => openOnboarding(id || dialog.accountId, preset)} />}
       {dialog?.type === "support" && dialog.accountId === viewId && <window.SupportSummaryModal
-        accountId={dialog.accountId} today={viewed.today} onClose={closeDialog}
+        accountId={dialog.accountId} roomId={dialog.roomId} today={viewed.today} onClose={closeDialog}
         onRoom={(room) => { closeDialog(); jumpToRoom(room, dialog.accountId); }}
-        onActivity={(day) => { closeDialog(); openActivity({ day, accountId: dialog.accountId }); }} />}
+        onActivity={(day) => { closeDialog(); openActivity({ day, room: dialog.roomId, accountId: dialog.accountId }); }} />}
       {dialog?.type === "watchCheck" && dialog.accountId === viewId && <window.WatchCheckModal
         room={rooms.find((item) => item.room === dialog.roomId && item.uid === dialog.uid)}
         accountName={accountNameForId(dialog.accountId) || account.name}

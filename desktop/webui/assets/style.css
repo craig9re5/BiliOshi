@@ -3557,6 +3557,9 @@ html[data-theme="dark"] .scope-segment button.active { color: var(--accent); }
 .workflow-modal .notice-body small { display: block; margin-top: 3px; font-size: 11px; color: var(--ink-2); }
 .workflow-modal .field-error { text-align: left; margin-top: 10px; }
 .support-report > p { overflow-wrap: anywhere; }
+.level-forecast { display: flex; align-items: baseline; gap: 14px; justify-content: space-between; margin-top: 18px; }
+.level-forecast strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.level-forecast span { flex: none; color: var(--accent); font-size: 12px; font-weight: 500; }
 .support-totals { margin-bottom: 12px; }
 .support-totals .workflow-receipt-row { display: grid; grid-template-columns: 74px 1fr 1.6fr; gap: 8px; padding: 10px 0; }
 .support-totals dt, .support-totals dd:last-child { color: var(--ink-3); }

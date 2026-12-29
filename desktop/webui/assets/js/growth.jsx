@@ -427,8 +427,10 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                   {selected && (
                     <button type="button" className="growth-link" onClick={() => setSelectedRoom(null)}>查看全部</button>
                   )}
-                  {isViewingToday && !selected && onSummary && (
-                    <button type="button" className="growth-link" onClick={onSummary}>今日小结</button>
+                  {isViewingToday && onSummary && (!selected || selected.tracked) && (
+                    <button type="button" className="growth-link" onClick={() => onSummary(selected?.room ?? null)}>
+                      {selected ? "升级预估" : "今日小结"}
+                    </button>
                   )}
                   {onOpenActivity && (
                     <button type="button" className="growth-link" onClick={() => onOpenActivity({ day: activeDay, room: selected ? selected.room : undefined, accountId: viewId })}>
@@ -569,7 +571,36 @@ function SupportTotals({ report, onRoom }) {
   </>;
 }
 
-function SupportSummaryModal({ accountId, today, onClose, onRoom, onActivity }) {
+function LevelEstimate({ report, roomId }) {
+  const estimate = report.levels?.[roomId];
+  if (!estimate) return <p role="status">该主播已不在当前账号的关注列表中。</p>;
+  const { remaining, level, sample_days: samples, average, days, name, reason } = estimate;
+  return <>
+    <div className="level-forecast">
+      <strong>{name}</strong>
+      {level != null && <span className="tnum">Lv.{level} → Lv.{level + 1}</span>}
+    </div>
+    <dl className="workflow-receipt support-totals tnum">
+      <div className="workflow-receipt-row">
+        <dt>还差亲密度</dt><dd>{numberText(remaining)}</dd>
+        <dd>{estimate.updated ? "截至 " + chinaClock(estimate.updated, false) : "待更新"}</dd>
+      </div>
+      <div className="workflow-receipt-row">
+        <dt>日均增长</dt><dd>{numberText(average)}</dd>
+        <dd>日末记录 {samples} / 7 天</dd>
+      </div>
+      <div className="workflow-receipt-row">
+        <dt>预计还需</dt><dd>{days == null ? "暂不估算" : "约 " + numberText(days) + " 天"}</dd>
+        <dd>{days != null && "按历史日均推算"}</dd>
+      </div>
+    </dl>
+    {report.note && <p>{report.note}</p>}
+    {reason && <p role="status">{reason}</p>}
+    <div className="workflow-inline-note">取过去 7 天中北京时间 23:55 至午夜有记录的日期，包含零增长日。今天不参与估算。实际进度受开播和平台结算影响。</div>
+  </>;
+}
+
+function SupportSummaryModal({ accountId, roomId, today, onClose, onRoom, onActivity }) {
   const [report, setReport] = useState(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -583,15 +614,16 @@ function SupportSummaryModal({ accountId, today, onClose, onRoom, onActivity }) 
     return () => { current = false; };
   }, [accountId, today, retry]);
   return (
-    <Modal title="今日应援小结" className="workflow-modal support-report" onClose={onClose}
+    <Modal title={roomId ? "粉丝牌升级预估" : "今日应援小结"} className="workflow-modal support-report" onClose={onClose}
       desc={report?.ok ? [report.account_name || "当前账号", report.day, "北京时间"].join(" · ") : ""}
       actions={<>
         {report?.ok && <button type="button" className="btn" onClick={() => onActivity(report.day)}>查看当天事件</button>}
         {report?.error && <button type="button" className="btn" onClick={() => setRetry(retry + 1)}>重试</button>}
         <button type="button" className="btn primary" onClick={onClose}>关闭</button>
       </>}>
-      {report?.ok ? <SupportTotals report={report} onRoom={onRoom} /> :
-        <p role="status">{report?.error || "正在读取本机记录…"}</p>}
+      {!report?.ok ? <p role="status">{report?.error || "正在读取本机记录…"}</p>
+        : roomId ? <LevelEstimate report={report} roomId={roomId} />
+        : <SupportTotals report={report} onRoom={onRoom} />}
     </Modal>
   );
 }

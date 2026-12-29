@@ -2,7 +2,7 @@
    Missing samples stay "未记录"/"尚未同步" and never become 0. */
 
 const { useState, useEffect, useRef } = React;
-const { Icon, call, colorFor, bridgeReady } = window;
+const { Icon, Modal, call, colorFor, bridgeReady } = window;
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 const GROWTH_DAYS = 7;
@@ -49,7 +49,7 @@ const GrowthState = ({ icon, title, text, action, onAction }) => (
   </section>
 );
 
-function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMonitor, onOpenActivity, selection, onSelectionChange }) {
+function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMonitor, onOpenActivity, onSummary, selection, onSelectionChange }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
@@ -427,6 +427,9 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                   {selected && (
                     <button type="button" className="growth-link" onClick={() => setSelectedRoom(null)}>查看全部</button>
                   )}
+                  {isViewingToday && !selected && onSummary && (
+                    <button type="button" className="growth-link" onClick={onSummary}>今日小结</button>
+                  )}
                   {onOpenActivity && (
                     <button type="button" className="growth-link" onClick={() => onOpenActivity({ day: activeDay, room: selected ? selected.room : undefined, accountId: viewId })}>
                       查看当天事件
@@ -529,4 +532,68 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   );
 }
 
-Object.assign(window, { GrowthPage });
+function SupportTotals({ report, onRoom }) {
+  const { growth, watch_done: done, watch_known: known, earned_exp: exp, attention } = report;
+  const coverage = "已记录 " + growth.recorded + " / " + growth.tracked + " 位";
+  return <>
+    <dl className="workflow-receipt support-totals tnum">
+      <div className="workflow-receipt-row">
+        <dt>亲密度</dt>
+        <dd>{growth.gain === null ? "待更新" : "+" + numberText(growth.gain)}</dd>
+        <dd>{coverage}{growth.removed > 0 ? "，另含已移除 " + growth.removed + " 位" : ""}</dd>
+      </div>
+      <div className="workflow-receipt-row">
+        <dt>看播任务</dt><dd>{known ? done + " 间已完成" : "待更新"}</dd>
+        <dd>{known ? "已核对 " + known + " 间" : "暂无可核对进度"}</dd>
+      </div>
+      <div className="workflow-receipt-row">
+        <dt>签到经验</dt><dd>{exp === null ? "待更新" : "+" + numberText(exp)}</dd>
+        <dd>{report.pending_exp ? "另有提交待确认" : exp === null ? "暂无今日记录" : "平台已确认"}</dd>
+      </div>
+    </dl>
+    {report.note && <p>{report.note}</p>}
+    {attention.length > 0 && <section className="support-issues" aria-label="当前需关注的房间">
+      <h4>需关注 <span>{attention.length}</span></h4>
+      {attention.map((issue) => (
+        <div className="support-issue" key={issue.room}>
+          <b title={issue.name}>{issue.name}</b><span>{issue.reason}</span>
+          <button type="button" className="growth-link" onClick={() => onRoom(issue.room)}
+            aria-label={"查看房间 " + issue.name}>查看房间</button>
+        </div>
+      ))}
+    </section>}
+    {report.waiting > 0 && <p>{report.waiting} 个房间正在自动恢复或等待核对，暂时无需操作。</p>}
+    <div className="workflow-inline-note">
+      亲密度合计取各房间今日峰值，未记录的不计入。{growth.last_at ? "最近采集于 " + chinaClock(growth.last_at, false) + "。" : ""}
+    </div>
+  </>;
+}
+
+function SupportSummaryModal({ accountId, today, onClose, onRoom, onActivity }) {
+  const [report, setReport] = useState(null);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setReport(null);
+    call("support_summary", accountId).then((result) => {
+      if (!current) return;
+      if (result?.ok && (!accountId || result.account_id === accountId)) setReport(result);
+      else setReport({ error: result?.error || "账号已变化，请重新打开小结。" });
+    }).catch(() => { if (current) setReport({ error: "暂时无法读取本机记录。" }); });
+    return () => { current = false; };
+  }, [accountId, today, retry]);
+  return (
+    <Modal title="今日应援小结" className="workflow-modal support-report" onClose={onClose}
+      desc={report?.ok ? [report.account_name || "当前账号", report.day, "北京时间"].join(" · ") : ""}
+      actions={<>
+        {report?.ok && <button type="button" className="btn" onClick={() => onActivity(report.day)}>查看当天事件</button>}
+        {report?.error && <button type="button" className="btn" onClick={() => setRetry(retry + 1)}>重试</button>}
+        <button type="button" className="btn primary" onClick={onClose}>关闭</button>
+      </>}>
+      {report?.ok ? <SupportTotals report={report} onRoom={onRoom} /> :
+        <p role="status">{report?.error || "正在读取本机记录…"}</p>}
+    </Modal>
+  );
+}
+
+Object.assign(window, { GrowthPage, SupportSummaryModal });

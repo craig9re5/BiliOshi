@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"e3dc498b5267a9b0da00738085f762b38838c00225177693d24ca0356ec1e36e","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"9f1feac60375531030135a8280639961c0e1a83f87174e04495a366176d8d48d"} */
+/* BiliOshi JSX {"code_sha256":"e446a709d3d380c16bd21a0af2c7fc520f7068895e790196a853f6ed8aafc3dd","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"d849b596053763c0fb8b5c31089b2c3fc074586f7246da25f7ca643861d17ebd"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -1834,6 +1834,10 @@ function App() {
     onNeedAvatar: fetchAvatar,
     onOpenAccount: () => setPage("account"),
     onOpenMonitor: () => setPage("monitor"),
+    onSummary: () => setDialog({
+      type: "support",
+      accountId: viewId
+    }),
     onOpenActivity: f => openActivity(f),
     selection: growthSelection,
     onSelectionChange: handleGrowthSelection
@@ -1946,6 +1950,21 @@ function App() {
     onRefresh: refresh,
     toast: toast,
     onOpenOnboarding: (id, preset) => openOnboarding(id || dialog.accountId, preset)
+  }), dialog?.type === "support" && dialog.accountId === viewId && /*#__PURE__*/React.createElement(window.SupportSummaryModal, {
+    accountId: dialog.accountId,
+    today: viewed.today,
+    onClose: closeDialog,
+    onRoom: room => {
+      closeDialog();
+      jumpToRoom(room, dialog.accountId);
+    },
+    onActivity: day => {
+      closeDialog();
+      openActivity({
+        day,
+        accountId: dialog.accountId
+      });
+    }
   }), dialog?.type === "watchCheck" && dialog.accountId === viewId && /*#__PURE__*/React.createElement(window.WatchCheckModal, {
     room: rooms.find(item => item.room === dialog.roomId && item.uid === dialog.uid),
     accountName: accountNameForId(dialog.accountId) || account.name,

@@ -16,6 +16,7 @@ from bilioshi.members import load_account_members, load_members
 from bilioshi.runtime import read_json, task_day, update_json
 from bilioshi.safety import describe_hold, format_task_errors
 from bilioshi.services.account_plan import account_plan_summary, member_watch_mode
+from bilioshi.services.support_summary import build_support_summary
 from bilioshi.secret_store import is_envelope
 from desktop.interaction import recovery_route
 from desktop.webui.api_helpers import _SETTING_FLAGS, _positive_id, _public, _signature
@@ -295,6 +296,15 @@ class _ApiAccountsMixin:
         if snap is None:
             return self.snapshot()["accountInfo"]
         return _public(self._account_info(snap))
+
+    def support_summary(self, account_id=None):
+        """Use local state only. Do not run a probe, a daily task or a preview."""
+        history = self.growth(8, account_id)
+        if not history.get("available"):
+            return {"ok": False, "error": history.get("error") or "成长记录暂时无法读取。"}
+        target = history["account_id"]
+        snapshot = self._view_snapshot(target, raw=True) if self._host is not None else self.snapshot()
+        return _public(build_support_summary(history, snapshot))
 
     def growth(self, days=7, account_id=None):
         """Daily fan-medal growth for one account; never merged across accounts."""

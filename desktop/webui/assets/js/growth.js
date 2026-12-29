@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"fe09352e054c900e2fd996963f07ff9e9dd0b313dffb604286f6c69dd0f273ac","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"2315e326c09f487fece9d5657478e7a09f7e797dfc43beb905f88c68cef7cb83"} */
+/* BiliOshi JSX {"code_sha256":"3d64f69085b47be3e605f6a39eeeae33f4daaf1cbcac4db880e1caee8a8c70a0","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"99bd7352ed04465626174e7464a033aea364da161e5df8f61becd2f7a0f96160"} */
 (function () {
 "use strict";
 /* Growth page: daily fan-medal intimacy per room, from Api.growth.
@@ -11,6 +11,7 @@ const {
 } = React;
 const {
   Icon,
+  Modal,
   call,
   colorFor,
   bridgeReady
@@ -77,6 +78,7 @@ function GrowthPage({
   onOpenAccount,
   onOpenMonitor,
   onOpenActivity,
+  onSummary,
   selection,
   onSelectionChange
 }) {
@@ -467,7 +469,11 @@ function GrowthPage({
     type: "button",
     className: "growth-link",
     onClick: () => setSelectedRoom(null)
-  }, "\u67E5\u770B\u5168\u90E8"), onOpenActivity && /*#__PURE__*/React.createElement("button", {
+  }, "\u67E5\u770B\u5168\u90E8"), isViewingToday && !selected && onSummary && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "growth-link",
+    onClick: onSummary
+  }, "\u4ECA\u65E5\u5C0F\u7ED3"), onOpenActivity && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "growth-link",
     onClick: () => onOpenActivity({
@@ -562,7 +568,96 @@ function GrowthPage({
     onClick: () => setOnlyGained(false)
   }, "\u663E\u793A\u5168\u90E8\u5173\u6CE8"))))));
 }
+function SupportTotals({
+  report,
+  onRoom
+}) {
+  const {
+    growth,
+    watch_done: done,
+    watch_known: known,
+    earned_exp: exp,
+    attention
+  } = report;
+  const coverage = "已记录 " + growth.recorded + " / " + growth.tracked + " 位";
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("dl", {
+    className: "workflow-receipt support-totals tnum"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "workflow-receipt-row"
+  }, /*#__PURE__*/React.createElement("dt", null, "\u4EB2\u5BC6\u5EA6"), /*#__PURE__*/React.createElement("dd", null, growth.gain === null ? "待更新" : "+" + numberText(growth.gain)), /*#__PURE__*/React.createElement("dd", null, coverage, growth.removed > 0 ? "，另含已移除 " + growth.removed + " 位" : "")), /*#__PURE__*/React.createElement("div", {
+    className: "workflow-receipt-row"
+  }, /*#__PURE__*/React.createElement("dt", null, "\u770B\u64AD\u4EFB\u52A1"), /*#__PURE__*/React.createElement("dd", null, known ? done + " 间已完成" : "待更新"), /*#__PURE__*/React.createElement("dd", null, known ? "已核对 " + known + " 间" : "暂无可核对进度")), /*#__PURE__*/React.createElement("div", {
+    className: "workflow-receipt-row"
+  }, /*#__PURE__*/React.createElement("dt", null, "\u7B7E\u5230\u7ECF\u9A8C"), /*#__PURE__*/React.createElement("dd", null, exp === null ? "待更新" : "+" + numberText(exp)), /*#__PURE__*/React.createElement("dd", null, report.pending_exp ? "另有提交待确认" : exp === null ? "暂无今日记录" : "平台已确认"))), report.note && /*#__PURE__*/React.createElement("p", null, report.note), attention.length > 0 && /*#__PURE__*/React.createElement("section", {
+    className: "support-issues",
+    "aria-label": "\u5F53\u524D\u9700\u5173\u6CE8\u7684\u623F\u95F4"
+  }, /*#__PURE__*/React.createElement("h4", null, "\u9700\u5173\u6CE8 ", /*#__PURE__*/React.createElement("span", null, attention.length)), attention.map(issue => /*#__PURE__*/React.createElement("div", {
+    className: "support-issue",
+    key: issue.room
+  }, /*#__PURE__*/React.createElement("b", {
+    title: issue.name
+  }, issue.name), /*#__PURE__*/React.createElement("span", null, issue.reason), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "growth-link",
+    onClick: () => onRoom(issue.room),
+    "aria-label": "查看房间 " + issue.name
+  }, "\u67E5\u770B\u623F\u95F4")))), report.waiting > 0 && /*#__PURE__*/React.createElement("p", null, report.waiting, " \u4E2A\u623F\u95F4\u6B63\u5728\u81EA\u52A8\u6062\u590D\u6216\u7B49\u5F85\u6838\u5BF9\uFF0C\u6682\u65F6\u65E0\u9700\u64CD\u4F5C\u3002"), /*#__PURE__*/React.createElement("div", {
+    className: "workflow-inline-note"
+  }, "\u4EB2\u5BC6\u5EA6\u5408\u8BA1\u53D6\u5404\u623F\u95F4\u4ECA\u65E5\u5CF0\u503C\uFF0C\u672A\u8BB0\u5F55\u7684\u4E0D\u8BA1\u5165\u3002", growth.last_at ? "最近采集于 " + chinaClock(growth.last_at, false) + "。" : ""));
+}
+function SupportSummaryModal({
+  accountId,
+  today,
+  onClose,
+  onRoom,
+  onActivity
+}) {
+  const [report, setReport] = useState(null);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setReport(null);
+    call("support_summary", accountId).then(result => {
+      if (!current) return;
+      if (result?.ok && (!accountId || result.account_id === accountId)) setReport(result);else setReport({
+        error: result?.error || "账号已变化，请重新打开小结。"
+      });
+    }).catch(() => {
+      if (current) setReport({
+        error: "暂时无法读取本机记录。"
+      });
+    });
+    return () => {
+      current = false;
+    };
+  }, [accountId, today, retry]);
+  return /*#__PURE__*/React.createElement(Modal, {
+    title: "\u4ECA\u65E5\u5E94\u63F4\u5C0F\u7ED3",
+    className: "workflow-modal support-report",
+    onClose: onClose,
+    desc: report?.ok ? [report.account_name || "当前账号", report.day, "北京时间"].join(" · ") : "",
+    actions: /*#__PURE__*/React.createElement(React.Fragment, null, report?.ok && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn",
+      onClick: () => onActivity(report.day)
+    }, "\u67E5\u770B\u5F53\u5929\u4E8B\u4EF6"), report?.error && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn",
+      onClick: () => setRetry(retry + 1)
+    }, "\u91CD\u8BD5"), /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn primary",
+      onClick: onClose
+    }, "\u5173\u95ED"))
+  }, report?.ok ? /*#__PURE__*/React.createElement(SupportTotals, {
+    report: report,
+    onRoom: onRoom
+  }) : /*#__PURE__*/React.createElement("p", {
+    role: "status"
+  }, report?.error || "正在读取本机记录…"));
+}
 Object.assign(window, {
-  GrowthPage
+  GrowthPage,
+  SupportSummaryModal
 });
 })();

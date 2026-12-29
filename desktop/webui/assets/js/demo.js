@@ -509,6 +509,17 @@
       addEvent(a.id, { source: "manual", group: "safety", title: autoResume !== false ? "安全核对通过并恢复" : "安全状态核对通过" });
       publish(); return { ok: true, passed: true, resumed: autoResume !== false, summary: "账号状态检测通过", checks: [{ label: "登录凭证", ok: true }, { label: "直播间访问", ok: true }], hold: a.safety };
     },
+    support_summary(accountId) {
+      const a = getAcc(accountId);
+      const recorded = buildGrowth(7, accountId).rooms.map((r) => r.cells.at(-1)).filter((cell) => cell.recorded);
+      return { ok: true, account_id: a.id, account_name: a.name, day: todayStr, waiting: 0,
+        note: a.running ? "" : "该账号未运行，仅显示本机已记录的今日数据。",
+        growth: { gain: recorded.length ? recorded.reduce((s, c) => s + c.value, 0) : null, recorded: recorded.length,
+          tracked: a.rows.length, removed: 0, last_at: now - 600 },
+        watch_known: a.running ? 3 : 0, watch_done: a.running ? 1 : 0, earned_exp: a.daily.ledger.earned_exp,
+        pending_exp: false, attention: a.running ? a.rows.filter((r) => r.room_blocks.length)
+          .map((r) => ({ name: r.name, room: r.room, reason: "房间互动受限" })) : [] };
+    },
     growth(daysCount = 7, accountId) { return JSON.parse(JSON.stringify(buildGrowth(Number(daysCount) || 7, accountId))); },
     activity_log(filters = {}, accountId) {
       const ids = accountId && accountId !== "all" ? [accountId] : Object.keys(accountsData);

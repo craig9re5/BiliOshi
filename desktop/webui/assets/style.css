@@ -3556,6 +3556,19 @@ html[data-theme="dark"] .scope-segment button.active { color: var(--accent); }
 .workflow-modal .notice { text-align: left; }
 .workflow-modal .notice-body small { display: block; margin-top: 3px; font-size: 11px; color: var(--ink-2); }
 .workflow-modal .field-error { text-align: left; margin-top: 10px; }
+.support-report > p { overflow-wrap: anywhere; }
+.support-totals { margin-bottom: 12px; }
+.support-totals .workflow-receipt-row { display: grid; grid-template-columns: 74px 1fr 1.6fr; gap: 8px; padding: 10px 0; }
+.support-totals dt, .support-totals dd:last-child { color: var(--ink-3); }
+.support-totals dd { margin: 0; line-height: 1.45; }
+.support-totals dd:nth-child(2) { color: var(--ink); font-size: 13px; font-weight: 600; }
+.support-totals dd:last-child { text-align: right; font-size: 11px; }
+.support-issues { margin-top: 16px; }
+.support-issues h4 { margin: 0 0 3px; font-size: 12px; font-weight: 600; color: var(--warn); }
+.support-issues h4 span { margin-left: 3px; font-weight: 500; }
+.support-issue { display: grid; grid-template-columns: 1fr 1.65fr auto; align-items: center; gap: 12px; padding: 8px 0; font-size: 12px; border-bottom: 1px solid var(--line); }
+.support-issue b { font-weight: 500; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.support-issue span { color: var(--ink-2); line-height: 1.5; overflow-wrap: anywhere; }
 .watch-check > p { overflow-wrap: anywhere; }
 .watch-check-result { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .watch-check-result strong { color: var(--ink); font-size: 14px; font-weight: 600; }

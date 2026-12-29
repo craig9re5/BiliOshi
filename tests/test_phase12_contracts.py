@@ -336,6 +336,29 @@ class Phase12Contracts(unittest.TestCase):
         engine.safety["scope"] = "account"
         self.assertEqual(check()["code"], "protected")
 
+    def test_support_summary_never_adds_pending_experience_or_invents_medal_gains(self):
+        from bilioshi.growth import record_samples
+
+        self.engine.daily = {"day": task_day(), "ledger": {"ok": True, "earned_exp": 5},
+                             "submitted_gain": 10, "pending_settlement": True}
+        self.engine.worker_retries[101] = {"attempt": 1, "until": time.monotonic() + 60}
+        report = self.api.support_summary()
+        self.assertTrue(report["ok"])
+        self.assertIsNone(report["growth"]["gain"])
+        self.assertEqual((report["earned_exp"], report["pending_exp"]), (5, True))
+        self.assertEqual((report["watch_done"], report["watch_known"]), (0, 1))
+        self.assertEqual((report["attention"], report["waiting"]), ([], 1))
+
+        now = time.time()
+        record_samples(self.root, self.engine.account_id, self.engine.members, {11: {"today_intimacy": 0}}, now, now=now)
+        self.engine.daily["day"] = "2000-01-01"
+        self.engine.worker_retries[101]["attempt"] = 3
+        report = self.api.support_summary()
+        self.assertEqual(report["growth"]["gain"], 0)
+        self.assertIsNone(report["earned_exp"])
+        self.assertEqual([r["room"] for r in report["attention"]], [101])
+        self.assertEqual(report["waiting"], 0)
+
     def test_activity_history_separates_submitted_waiting_and_human_attention(self):
         logs = self.root / "logs"
         logs.mkdir(exist_ok=True)

@@ -155,6 +155,22 @@ class AccountWebUiTests(unittest.TestCase):
         self.assertEqual(snap["account"], "账号2")
         self.assertNotIn("view", snap)
 
+    def test_daily_summary_reads_only_the_viewed_accounts_history_without_starting_it(self):
+        from bilioshi.growth import record_samples
+
+        now = time.time()
+        for uid, gain in ((1, 888), (2, 23)):
+            aid = f"uid-{uid}"
+            record_samples(self.store.account_root(aid), aid, [{"uid": 11, "room": 101}],
+                           {11: {"today_intimacy": gain}}, now, now=now)
+        self.api.set_view_account("uid-2")
+        report = self.api.support_summary()
+        self.assertEqual(report["account_id"], "uid-2")
+        self.assertEqual(report["growth"]["gain"], 23)
+        self.assertIn("未运行", report["note"])
+        self.assertEqual(report["watch_known"], 0)
+        self.assertIsNone(self.host.engine_for("uid-2"))
+
     def test_settings_are_written_to_the_viewed_account_root(self):
         self.api.set_view_account("uid-2")
         with patch("desktop.windows.set_autostart", return_value=True):

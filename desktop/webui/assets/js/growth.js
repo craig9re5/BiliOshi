@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"2d58aabeeb08f8360414297810900be3ad39a6786fa9f3145c95064be9dd28c7","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"97cc1f5c5cce0b47745a7c9c40400ad4e89f10439878ed32e018e4c7c8cf8a59"} */
+/* BiliOshi JSX {"code_sha256":"ca0af1939aaec897b168d29274d6f99cd4454720a09db1ea05172ae62a1406d8","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"d7a49c3962f791456d5338fb3b15454d388ecffbba5e147b2e0464b57db57ccf"} */
 (function () {
 "use strict";
 /* Growth page: daily fan-medal intimacy per room, from Api.growth.
@@ -472,6 +472,7 @@ function GrowthPage({
   }, "\u67E5\u770B\u5168\u90E8"), isViewingToday && onSummary && (!selected || selected.tracked) && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "growth-link",
+    "aria-haspopup": "dialog",
     onClick: () => onSummary(selected?.room ?? null)
   }, selected ? "升级预估" : "今日小结"), onOpenActivity && /*#__PURE__*/React.createElement("button", {
     type: "button",

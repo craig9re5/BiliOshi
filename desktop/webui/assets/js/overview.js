@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"923c4999e374e266d5e373046f1033b26ed5b936436f9403ae4a4f031c785d24","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"a0f494f8cf33411415c30609cc53197ccf1d6bc39d62b6b65ea1a84efa7d1adb"} */
+/* BiliOshi JSX {"code_sha256":"80281d5921d6999530fed274929974c40b8bcc3c4812fc9193c489bad5d9eed1","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"e5f5b40bfe37bda28e9ad2a5c42ae7feb191cbc08416c2603b087fa631fe0e0c"} */
 (function () {
 "use strict";
 /* Overview and room detail. Labels describe verified state from the engine. */
@@ -415,6 +415,7 @@ const DetailPanel = ({
   }, onCheckOnly && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "link-btn",
+    "aria-haspopup": "dialog",
     disabled: pending,
     title: "\u53EA\u8BFB\u67E5\u770B\u770B\u64AD\u8FDE\u63A5\u3001\u4EFB\u52A1\u8FDB\u5EA6\u548C\u4ECA\u65E5\u4EB2\u5BC6\u5EA6",
     onClick: () => onCheckOnly(room.room)

@@ -69,7 +69,7 @@ def _seed_diagnostic_store(root: Path):
         {"name": "测试主播", "room": 7, "uid": 9},
         {"name": "示例主播", "room": 8, "uid": 10},
     ]
-    second_members = [{"name": "第二主播", "room": 7, "uid": 11}]
+    second_members = [{"name": "第二主播", "room": 9, "uid": 11}]
     initialize(root, [])
     for account_id, uid, members in (
         (first_id, 123, first_members),
@@ -86,6 +86,7 @@ def _seed_diagnostic_store(root: Path):
 
 
 def _seed_first_engine_state(engine, account_root: Path, worker) -> None:
+    from bilioshi.growth import record_samples
     from bilioshi.runtime import task_day
     from desktop.storage import write_json
 
@@ -105,15 +106,16 @@ def _seed_first_engine_state(engine, account_root: Path, worker) -> None:
             "is_lighted": 1,
         }
     }
+    record_samples(account_root, engine.account_id, engine.members, engine.medals, now, now=now)
     engine.tasks["7"] = {
         "day": task_day(),
         "updated": now,
         "intimacy": 1280,
         "next_intimacy": 3000,
         "tasks": [
-            {"title": "发送弹幕", "sub_title": "5 / 5", "is_done": True},
-            {"title": "直播点赞", "sub_title": "8 / 10", "is_done": False},
-            {"title": "观看直播", "sub_title": "30 / 30", "is_done": True},
+            {"jump_type": "sendDanmu", "title": "发送弹幕", "sub_title": "5 / 5", "is_done": True},
+            {"jump_type": "like", "title": "直播点赞", "sub_title": "8 / 10", "is_done": False},
+            {"jump_type": "watchLive", "title": "观看直播", "sub_title": "30 / 30", "is_done": True},
         ],
     }
     engine.workers[7] = worker
@@ -140,8 +142,8 @@ def _create_engine_factory(first_id: str, worker, engines: list):
         if account_id == first_id:
             _seed_first_engine_state(engine, account_root, worker)
         else:
-            engine.statuses = {"7": {"live_status": 1, "title": "第二账号的直播"}}
-            engine.status_times = {"7": time.time()}
+            engine.statuses = {"9": {"live_status": 1, "title": "第二账号的直播"}}
+            engine.status_times = {"9": time.time()}
         engines.append(engine)
         return engine
 
@@ -328,20 +330,32 @@ class _DiagnosticSession:
         self.click(".group-head .btn.primary")
         self.wait("Boolean(document.querySelector('.qr-wrap img'))")
         self.check("QR has image", True)
-        eval_js("document.querySelector('.scrim').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
-        # Keyboard events are handled by the dialog itself.
-        eval_js("document.querySelector('.modal').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
+        eval_js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
         self.wait("!document.querySelector('.modal')")
         self.check("QR cancellation", self.host._api._qr_cancel_event is None)
 
-    def _verify_ipc_and_tray(self) -> None:
-        from desktop.storage import send_command
-
+    def _verify_growth(self) -> None:
         self.click('button[aria-label="成长记录"]')
         self.wait("document.querySelectorAll('.growth-row').length === 2")
         self.check("growth lists all followed rooms", self.host._window.evaluate_js(
             "document.querySelector('.growth-rooms-summary')?.textContent.includes('当前关注 2 位')"
         ))
+        report_button = '.growth-panel-note button[aria-haspopup="dialog"]'
+        self.click(report_button)
+        totals = self.wait("document.querySelector('.support-report .support-totals')?.textContent")
+        self.check("summary uses the account's daily peak and confirmed watch task", "+15" in totals and "1 间已完成" in totals)
+        self.click(".support-report .btn.primary")
+        self.wait("!document.querySelector('.scrim')")
+        self.click('.growth-row[title^="测试主播"]')
+        self.wait("document.querySelector('.growth-row[aria-pressed=true]')?.textContent.includes('测试主播')")
+        self.click(report_button)
+        self.wait("Boolean(document.querySelector('.level-forecast'))")
+        forecast = self.host._window.evaluate_js("document.querySelector('.support-report').textContent")
+        self.check("forecast with insufficient history shows remaining points only", "1,720" in forecast and "暂不估算" in forecast)
+        self.click(".support-report .btn.primary")
+        self.wait("!document.querySelector('.scrim')")
+        self.click('.growth-row[aria-pressed=true]')
+        self.wait("!document.querySelector('.growth-row[aria-pressed=true]')")
         self.click(".growth-chart-col:nth-child(6)")
         self.wait("document.querySelector('.growth-chart-col:nth-child(6)')?.getAttribute('aria-pressed') === 'true'")
         self.check(
@@ -355,11 +369,20 @@ class _DiagnosticSession:
         self.click(".growth-panel-note .growth-link")
         self.wait("document.querySelector('.growth-cols span:nth-child(3)')?.textContent === '今日'")
 
+    def _verify_room_actions(self) -> None:
         self.click('button[aria-label="直播总览"]')
         self.wait("document.querySelector('.chrome-title')?.textContent === '直播总览'")
         self.click('button[data-room="8"]')
         self.wait("document.querySelector('.detail-name')?.textContent === '示例主播'")
-        self.check("offline action disabled", self.host._window.evaluate_js("document.querySelector('.detail-foot .primary').disabled"))
+        self.click(".detail-foot .btn.primary")
+        self.wait("Boolean(document.querySelector('.workflow-check-list'))")
+        self.check("offline preview locks all interactions", self.host._window.evaluate_js(
+            "document.querySelectorAll('.workflow-check-list input').length > 0"
+            " && !document.querySelector('.workflow-check-list input:not(:disabled)')"
+            " && document.querySelector('.workflow-modal .modal-actions .primary')?.textContent.includes('刷新直播状态')"
+        ))
+        self.click(".workflow-modal .modal-actions .btn:not(.primary)")
+        self.wait("!document.querySelector('.scrim')")
         self.click('button[data-room="7"]')
         self.wait("document.querySelector('.detail-name')?.textContent === '测试主播'")
         self.host._window.evaluate_js(
@@ -380,10 +403,28 @@ class _DiagnosticSession:
         ))
         self.click('.detail-heading .icon-button')
         self.wait("!document.querySelector('.room-menu')")
-        # Use the same disk IPC used by a second launch, without touching installed data.
+        self.click('.block-head-right button[aria-haspopup="dialog"]')
+        facts = self.wait("document.querySelector('.watch-check .workflow-receipt')?.textContent")
+        self.check("read-only check separates watch progress and intimacy", "30 / 30" in facts and "+15" in facts)
+        self.click(".watch-check .modal-actions .btn:not(.primary)")
+        self.wait("document.querySelector('.workflow-activity-filters input')?.value === '7'")
+        self.check("watch check opens events for the same room and account", self.host._window.evaluate_js(
+            "document.querySelector('.workflow-activity-filters select')?.value === " + json.dumps(self.first_id)
+        ))
+        self.click('button[aria-label="直播总览"]')
+        self.wait("document.querySelector('.detail-name')?.textContent === '测试主播'")
+
+    def _verify_ipc_and_tray(self) -> None:
+        from desktop.storage import send_command
+
+        # Legacy IPC controls require the active account to be in view.
+        self.click("#account-tab-" + self.second_id)
+        self.wait("document.querySelector('.detail-name')?.textContent === '第二主播'")
         send_command(self.root, "pause")
         self.wait("document.querySelector('.statusbar').textContent.includes('已暂停')")
-        self.check("IPC pause", self.accounts_host.active_engine().paused)
+        self.check("IPC pause affects only the active account",
+                   self.accounts_host.engine_for(self.second_id).paused
+                   and not self.accounts_host.engine_for(self.first_id).paused)
         send_command(self.root, "resume")
         self.wait("!document.querySelector('.statusbar').textContent.includes('已暂停')")
         self.check("IPC resume", not self.accounts_host.active_engine().paused)
@@ -401,6 +442,8 @@ class _DiagnosticSession:
             self._verify_window_chrome()
             self._verify_settings_and_theme()
             self._verify_account_page_and_qr()
+            self._verify_growth()
+            self._verify_room_actions()
             self._verify_ipc_and_tray()
             errors = self.host._window.evaluate_js("window.__errs || []")
             self.check("no JavaScript errors", not errors)

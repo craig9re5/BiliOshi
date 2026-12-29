@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"d743d90e0304d408351e2cae16f45a8a0653f84d4771882944dc0c63e2aa842d","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"5268b54e6caad143fb86bc826d8d2b0e1963f963435d5a75bf46fb356a1c4d20"} */
+/* BiliOshi JSX {"code_sha256":"a0cb9d09bd279c94ec1a425d9d7262152e751ca776b328ad36cfbe0e9451ea99","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"76eef91290451a25e4fc4027fdcde75c747e1cdd417c10ed84a21968cebed81a"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -382,7 +382,7 @@ function App() {
     });
   }, []);
   const [snap, setSnap] = useState(EMPTY_SNAPSHOT);
-  const [selectedId, setSelectedId] = useState(null);
+  const [roomSelection, setRoomSelection] = useState(null);
   const [connected, setConnected] = useState(false);
   const [controlBusy, setControlBusy] = useState(false);
   const [dailyBusy, setDailyBusy] = useState(false);
@@ -443,7 +443,6 @@ function App() {
       preventScroll: true
     });
   }, [page]);
-  const selectionInitialized = useRef(false);
   const alive = useRef(true);
   const handlers = useRef({});
   const roomPending = useRef(new Set());
@@ -465,7 +464,6 @@ function App() {
   const avatarAccountPending = useRef(new Set());
   const avatarAccountRetry = useRef({});
   const toastTimers = useRef(new Set());
-  const userSelected = useRef(null);
   imagesRef.current = images;
   accountAvatarsRef.current = accountAvatars;
   const toast = useCallback((text, tone = "info", action = null, duration = 4800) => {
@@ -630,12 +628,26 @@ function App() {
     prevRoomsRef.current = nextMap;
     return typeof roomSortTier === "function" ? rawRooms.map((room, idx) => [room, idx]).sort((a, b) => roomSortTier(a[0]) - roomSortTier(b[0]) || a[1] - b[1]).map(([room]) => room) : rawRooms;
   }, [viewed]);
+
+  // Keep the selected room with the account whose snapshot supplied it. A
+  // slow tab switch must not initialize the next account from the old list.
+  const ownsSelection = roomSelection?.accountId === viewId;
+  const selectedId = ownsSelection ? roomSelection.room : rooms[0]?.room ?? null;
   useEffect(() => {
-    if (!selectionInitialized.current && rooms.length) {
-      selectionInitialized.current = true;
-      setSelectedId(rooms[0].room);
-    } else if (selectedId !== null && !rooms.some(row => row.room === selectedId)) setSelectedId(null);
-  }, [rooms, selectedId]);
+    if (!ownsSelection && selectedId !== null) {
+      setRoomSelection({
+        accountId: viewId,
+        room: selectedId
+      });
+    } else if (ownsSelection && !rooms.length) {
+      setRoomSelection(null);
+    } else if (ownsSelection && selectedId !== null && !rooms.some(row => row.room === selectedId)) {
+      setRoomSelection({
+        accountId: viewId,
+        room: null
+      });
+    }
+  }, [rooms, selectedId, ownsSelection, viewId]);
   const fetchAvatar = useCallback(uid => {
     const scopeKey = `${viewId}:${uid}`;
     if (!uid || imagesRef.current[uid] || avatarPending.current.has(scopeKey)) return;
@@ -977,10 +989,10 @@ function App() {
   };
   const jumpToRoom = async (roomId, accountId) => {
     if (accountId && accountId !== viewId && !(await selectAccountTab(accountId))) return;
-    const rid = Number(roomId);
-    userSelected.current = rid;
-    selectionInitialized.current = true;
-    setSelectedId(rid);
+    setRoomSelection({
+      accountId: accountId || viewId,
+      room: Number(roomId)
+    });
     setPage("monitor");
   };
   const openOnboarding = async (accountId, preset = null) => {
@@ -1331,8 +1343,6 @@ function App() {
     }
     const result = await invoke("set_account_running", [accountId, Boolean(enabled)]);
     if (result?.ok) {
-      selectionInitialized.current = false;
-      setSelectedId(null);
       if (enabled) {
         toast(runningAccountsCount > 0 && !target.engine_active ? `已开启「${target.name}」同时挂机` : `已开启「${target.name}」挂机`);
       } else {
@@ -1356,9 +1366,6 @@ function App() {
     settingsTargetAccount.current = accountId;
     const result = await invoke("set_view_account", [accountId]);
     if (result?.ok) {
-      selectionInitialized.current = false;
-      userSelected.current = null;
-      setSelectedId(null);
       setGrowthSelection({
         day: null,
         room: null
@@ -1403,16 +1410,9 @@ function App() {
         result = await invoke("resume_safety", args, "保护暂停已解除");
       } else if (kind === "quit") result = await invoke("quit");else if (kind === "removeAccount") {
         result = await invoke("remove_account", [dialog.account.id]);
-        if (result?.ok) {
-          selectionInitialized.current = false;
-          setSelectedId(null);
-        }
       } else if (kind === "switchExclusive") {
         result = await invoke("switch_account", [dialog.account.id, true]);
         if (result?.ok) {
-          selectionInitialized.current = false;
-          userSelected.current = null;
-          setSelectedId(null);
           toast(`已停止其他账号，仅挂机「${dialog.account.name}」`);
         }
       } else if (kind === "batchRemove") {
@@ -1549,10 +1549,10 @@ function App() {
   };
   const planAccountForDialog = dialog?.accountId ? accounts.find(a => a.id === dialog.accountId) : viewedAccountObj;
   const accountNameForId = id => accounts.find(a => a.id === id)?.name || viewedAccountObj?.name || "";
-  const select = useCallback(id => {
-    userSelected.current = id;
-    setSelectedId(id);
-  }, []);
+  const select = useCallback(id => setRoomSelection({
+    accountId: viewId,
+    room: id
+  }), [viewId]);
   const remove = room => {
     setMenu(null);
     setDialog({

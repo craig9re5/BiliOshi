@@ -297,7 +297,7 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
         <section className="block">
           <div className="block-head"><span className="block-title">今日任务</span>
             <span className="block-head-right">
-              {onCheckOnly && <button type="button" className="link-btn" disabled={pending}
+              {onCheckOnly && <button type="button" className="link-btn" aria-haspopup="dialog" disabled={pending}
                 title="只读查看看播连接、任务进度和今日亲密度"
                 onClick={() => onCheckOnly(room.room)}>仅核对进度</button>}
               <span className="block-note tnum">

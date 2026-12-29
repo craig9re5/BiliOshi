@@ -428,7 +428,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                     <button type="button" className="growth-link" onClick={() => setSelectedRoom(null)}>查看全部</button>
                   )}
                   {isViewingToday && onSummary && (!selected || selected.tracked) && (
-                    <button type="button" className="growth-link" onClick={() => onSummary(selected?.room ?? null)}>
+                    <button type="button" className="growth-link" aria-haspopup="dialog" onClick={() => onSummary(selected?.room ?? null)}>
                       {selected ? "升级预估" : "今日小结"}
                     </button>
                   )}

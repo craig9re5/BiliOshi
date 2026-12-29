@@ -80,9 +80,10 @@ def _seed_diagnostic_store(root: Path):
         write_json(account_root / "members.json", members)
     store.save_credentials(first_id, "diagnostic-session", "diagnostic-csrf")
     store.save_credentials(second_id, "diagnostic-session-2", "diagnostic-csrf-2")
-    first_root = store.account_root(first_id)
-    save_account_profile(first_root, 123, "", file_token(first_root / "credentials.json"))
-    return store, first_id, second_id, first_root
+    for account_id, uid in ((first_id, 123), (second_id, 456)):
+        account_root = store.account_root(account_id)
+        save_account_profile(account_root, uid, "", file_token(account_root / "credentials.json"))
+    return store, first_id, second_id, store.account_root(first_id)
 
 
 def _seed_first_engine_state(engine, account_root: Path, worker) -> None:
@@ -219,7 +220,6 @@ class _DiagnosticSession:
         self.wait("document.querySelector('.detail-name')?.textContent === '测试主播'")
         self.accounts_host.active_engine().force_probe = False
         self.host.push_now()
-        self.wait("!document.querySelector('.statusbar')?.textContent.includes('正在检查')")
         self.check("switch back without QR", True)
         self.check(
             "both account engines remain active concurrently",
@@ -239,9 +239,8 @@ class _DiagnosticSession:
         self.check("window buttons rendered", eval_js("document.querySelectorAll('.win-btn').length === 3"))
         self.check("title bar carries only the page title", eval_js(
             "!document.querySelector('.chrome-sub') && document.querySelector('.chrome-title')?.textContent === '直播总览'"))
-        self.check("status bar reports cadence and last check", eval_js(
-            "/每 5 分钟检查一次/.test(document.querySelector('.statusbar').textContent)"
-            " && /上次检查/.test(document.querySelector('.statusbar').textContent)"))
+        self.check("status bar reports cadence and last check", self.wait(
+            "/每 5 分钟检查一次.*上次检查/.test(document.querySelector('.statusbar')?.textContent)"))
         state = self.host._api.window("state")
         self.check("window state readable", isinstance(state.get("maximized"), bool))
         self.host._api.window("maximize")
@@ -471,7 +470,7 @@ class _DiagnosticSession:
             self.host.quit()
 
 
-def _launch_isolated(host, root: Path, qr_session) -> None:
+def _launch_isolated(host, root: Path, qr_session) -> bool:
     import webview
     from PIL import Image
     from desktop.engine import Engine
@@ -489,12 +488,14 @@ def _launch_isolated(host, root: Path, qr_session) -> None:
         with patch.dict(os.environ, {"BILIOSHI_APP_DATA": str(root)}), \
              patch("webview.start", side_effect=start_isolated), \
              patch.object(Engine, "start", _mark_started), \
-             patch("urllib.request.urlopen", side_effect=_forbidden), \
-             patch("urllib.request.OpenerDirector.open", side_effect=_forbidden), \
+             patch("desktop.updater.DesktopUpdater.start", return_value=None), \
+             patch("urllib.request.urlopen", side_effect=_forbidden) as urlopen, \
+             patch("urllib.request.OpenerDirector.open", side_effect=_forbidden) as opener, \
              patch("desktop.avatars.load_avatar", side_effect=lambda *_: avatar.copy()), \
              patch("bilioshi.qr_login.QrLoginSession", return_value=qr_session), \
              patch("desktop.windows.is_autostart_enabled", return_value=False):
             host.run(show=True)
+            return not (urlopen.called or opener.called)
     finally:
         avatar.close()
 
@@ -530,9 +531,14 @@ def run(output, screenshot=None):
         )
         host.window_loaded_hook = session.on_loaded
         threading.Thread(target=session.watchdog, daemon=True).start()
-        _launch_isolated(host, root, qr_session)
+        stayed_offline = _launch_isolated(host, root, qr_session)
         session.report["checks"].append("native window returned cleanly")
-        session.check("engine shutdown completed", host._closed.is_set() and all(item.stopping.is_set() for item in engines))
-        session.check("no pending QR or bridge IO", host._api._active == 0)
+        try:
+            session.check("engine shutdown completed", host._closed.is_set() and all(item.stopping.is_set() for item in engines))
+            session.check("no pending QR or bridge IO", host._api._active == 0)
+            session.check("no HTTP requests attempted by the diagnostic", stayed_offline)
+        except AssertionError as exc:
+            session.report["ok"] = False
+            session.report["errors"].append(str(exc))
         session.save()
         return 0 if session.report["ok"] else 1

@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"a0cb9d09bd279c94ec1a425d9d7262152e751ca776b328ad36cfbe0e9451ea99","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"76eef91290451a25e4fc4027fdcde75c747e1cdd417c10ed84a21968cebed81a"} */
+/* BiliOshi JSX {"code_sha256":"4b32cb53db6583891f6a9d66a52323dff36c497afd97e679333b7d99f8b170ea","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"daceacdaf28bb578f9b078bd9c9fd983580b89c010cf9a8057db9ecd1ff12cd4"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -1371,7 +1371,6 @@ function App() {
         room: null
       });
       setDialog(null);
-      if (accountId !== activeId) toast(`正在查看「${target.name}」，后台运行账号未改变`);
       await refresh();
       return true;
     }

@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"cfacb75cd7b4f77d999ac0c749e81963858daf6b3cbecf4f7fbba8a40050bfdf","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"accounts.jsx","source_sha256":"f82199268ec8c347ad5b8f327d439bd17d367d3a1e71ff50cb3eddfda630e547"} */
+/* BiliOshi JSX {"code_sha256":"002506db433ac5d5257cbe1574d6b1305b2398a02573b73e969e27e30cd22d1e","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"accounts.jsx","source_sha256":"afd7d607efc81bc751aa8e7ba02635c0bf551dacdccd770e61d7dbe11434ccff"} */
 (function () {
 "use strict";
 /* Account tabs. Selecting a tab only changes which account is viewed;
@@ -122,7 +122,7 @@ const AccountTabs = ({
     const image = avatars[account.id];
     const live = account.live_room_count || 0;
     const liveText = live ? ` · ${live} 个开播` : "";
-    const actionText = selected ? "当前查看" : "点击查看";
+    const actionText = selected ? "当前查看" : "仅切换查看，不改变后台运行状态";
     return /*#__PURE__*/React.createElement("button", {
       type: "button",
       key: account.id,
@@ -133,6 +133,7 @@ const AccountTabs = ({
       tabIndex: selected ? 0 : -1,
       className: `account-tab ${selected ? "active" : ""}`,
       title: `${account.name} · ${state.label}${liveText}（${actionText}）`,
+      "aria-description": selected ? undefined : actionText,
       "aria-label": `${account.name} · ${state.label}${liveText}`,
       onClick: () => onSelect(account.id),
       onKeyDown: event => move(event, index)

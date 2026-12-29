@@ -64,11 +64,12 @@ const AccountTabs = ({ accounts, viewId, activeId, avatars = {}, onSelect, onAdd
           const image = avatars[account.id];
           const live = account.live_room_count || 0;
           const liveText = live ? ` · ${live} 个开播` : "";
-          const actionText = selected ? "当前查看" : "点击查看";
+          const actionText = selected ? "当前查看" : "仅切换查看，不改变后台运行状态";
           return <button type="button" key={account.id} id={`account-tab-${account.id}`} role="tab"
             aria-selected={selected} aria-controls="monitor-body" tabIndex={selected ? 0 : -1}
             className={`account-tab ${selected ? "active" : ""}`}
             title={`${account.name} · ${state.label}${liveText}（${actionText}）`}
+            aria-description={selected ? undefined : actionText}
             aria-label={`${account.name} · ${state.label}${liveText}`}
             onClick={() => onSelect(account.id)} onKeyDown={(event) => move(event, index)}>
             <span className="tab-avatar" style={{ background: accountColor(account.id) }} aria-hidden="true">

@@ -205,6 +205,8 @@ class _DiagnosticSession:
             "clicking stopped account tab stays read-only without starting watch",
             len(self.accounts_host.active_engine_ids()) == 1,
         )
+        self.check("view-only tab change leaves room controls unobscured",
+                   self.host._window.evaluate_js("!document.querySelector('.toast')"))
         self.click(".view-status-bar .btn.primary")
         self.wait("!document.querySelector('.view-status-bar')")
         self.check(
@@ -260,6 +262,7 @@ class _DiagnosticSession:
         self.check("sidebar reopens", True)
         self.wait("document.querySelector('.detail-name')?.textContent === '测试主播'")
         if self.screenshot:
+            self.wait("!document.querySelector('.toast')")
             _capture(self.host._window, self.screenshot)
             self.report["screenshot"] = Path(self.screenshot).name
 

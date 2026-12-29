@@ -1009,7 +1009,6 @@ function App() {
     if (result?.ok) {
       setGrowthSelection({ day: null, room: null });
       setDialog(null);
-      if (accountId !== activeId) toast(`正在查看「${target.name}」，后台运行账号未改变`);
       await refresh();
       return true;
     }

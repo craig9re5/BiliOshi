@@ -10,10 +10,19 @@ from . import http
 from . import runtime as _runtime
 from .check_auth import check_login_profile
 from .context import RuntimeContext, use_context
-from .runtime import data_dir, file_stat_signature, read_json, task_day, update_json
-from .members import load_members, validate_members
+from .runtime import (
+    EVENT_CONTEXT,
+    append_event,
+    data_dir,
+    file_stat_signature,
+    read_json,
+    task_day,
+    update_json,
+)
+from .members import load_account_members, load_members, validate_members, set_member_watch_mode
 from .session_headers import session_headers
 from .launch import watch_arguments
+from .services.account_plan import effective_member_config, member_watch_mode
 from .services.watch_progress import has_no_fans_medal
 from . import safety
 
@@ -64,10 +73,43 @@ class AppContext:
         return (saved["SESSDATA"], saved["bili_jct"])
 
     def run_watch(self, member, policy):
-        return self.call("main", watch_arguments(member, policy)) or 0
+        effective = effective_member_config(policy, member)
+        return self.call("main", watch_arguments(member, effective)) or 0
 
-    def redo(self, room, uid, task_type="all", *, auto_wear=None):
-        if task_type != "like" and auto_wear is not False:
+    def redo(
+        self,
+        room,
+        uid,
+        task_type="all",
+        *,
+        auto_wear=None,
+        auto_revive=None,
+        auto_danmaku_intimacy=None,
+        auto_like=None,
+    ):
+        flags = {}
+        for key, value in (
+            ("auto_revive", auto_revive),
+            ("auto_intimacy", auto_danmaku_intimacy),
+            ("auto_like", auto_like),
+        ):
+            if value is not None:
+                flags[key] = bool(value)
+        if task_type == "custom":
+            members = load_account_members(self.root) or load_members(self.root)
+            member = next(
+                (m for m in members if m["room"] == room or (uid and m["uid"] == uid)),
+                None,
+            )
+            if member_watch_mode(member) in ("notify", "watch"):
+                return {"success": False, "error": "此主播当前设为只提醒或只看播，已阻止公开互动。"}
+            flags.setdefault("auto_revive", False)
+            flags.setdefault("auto_intimacy", False)
+            flags.setdefault("auto_like", False)
+            needs_danmaku = flags["auto_revive"] or flags["auto_intimacy"]
+        else:
+            needs_danmaku = task_type != "like"
+        if needs_danmaku and auto_wear is not False:
             should_wear = auto_wear
             if should_wear is None:
                 try:
@@ -80,7 +122,30 @@ class AppContext:
                     self.wear(uid)
                 except Exception:
                     pass
-        return self.call("redo_member_tasks", room, uid, *self.credentials(), task_type)
+        token = EVENT_CONTEXT.set({"source": "manual", "room_id": room})
+        try:
+            result = self.call(
+                "redo_member_tasks", room, uid, *self.credentials(), task_type, **flags
+            )
+        finally:
+            EVENT_CONTEXT.reset(token)
+        append_event(
+            self.root / "logs" / "activity.jsonl",
+            {
+                "type": "manual_room_action",
+                "room": room,
+                "ok": bool(result.get("success")),
+                "summary": (
+                    f"手动补做已确认：{task_type}"
+                    if result.get("success")
+                    else f"手动补做未确认：{str(result.get('error') or '部分任务未完成')[:100]}"
+                ),
+            },
+        )
+        return result
+
+    def set_member_watch_mode(self, room, mode):
+        return set_member_watch_mode(self.root, room, mode)
 
     def resolve(self, query):
         saved = self._read_credentials()
@@ -115,6 +180,8 @@ class AppContext:
         only_task=None,
         members=None,
         manual=False,
+        candidate_videos=None,
+        coin_quota=None,
     ):
         from .services.daily_exp import run_daily_tasks
 
@@ -131,6 +198,37 @@ class AppContext:
                 only_task=only_task,
                 members=members,
                 manual=manual,
+                candidate_videos=candidate_videos,
+                coin_quota=coin_quota,
+            )
+
+    def preview_daily(self, *, only_task=None, members=None):
+        from .services.daily_preview import build_daily_preview
+
+        credentials = self.credentials()
+        if members is None:
+            members = load_members(self.root)
+        config = read_json(self.root / "settings.json", {}) or {}
+        with use_context(self.runtime):
+            return build_daily_preview(
+                self.root, credentials, config, members, only_task=only_task
+            )
+
+    def preview_coin(self, *, quantity=1, with_like=False, members=None):
+        from .services.daily_preview import build_coin_preview
+
+        credentials = self.credentials()
+        if members is None:
+            members = load_members(self.root)
+        config = read_json(self.root / "settings.json", {}) or {}
+        with use_context(self.runtime):
+            return build_coin_preview(
+                self.root,
+                credentials,
+                config,
+                members,
+                quantity=quantity,
+                with_like=with_like,
             )
 
     def validate_credentials_profile(self, sessdata, bili_jct):
@@ -404,7 +502,13 @@ class AppContext:
         }
 
     def add_members(self, additions):
-        additions = [{key: member[key] for key in ("name", "uid", "room")} for member in additions]
+        cleaned = []
+        for member in additions:
+            item = {key: member[key] for key in ("name", "uid", "room")}
+            if member_watch_mode(member) != "account":
+                item["watch_mode"] = member_watch_mode(member)
+            cleaned.append(item)
+        additions = cleaned
 
         def change(saved):
             members = list(saved or [])

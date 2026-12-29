@@ -7,6 +7,7 @@ properties so existing tests continue to work unchanged.
 
 import logging
 import threading
+import time
 
 
 class QrBridge:
@@ -166,10 +167,25 @@ class QrBridge:
             account_id = existing["id"]
         else:
             account_id = f"uid-{uid}"
+            settings_existed = api._store.path_for_id(account_id).joinpath("settings.json").exists()
             api._store.ensure_root(account_id, uid)
             api._store.restore_retained(account_id)
             initialize(api._store.path_for_id(account_id), [])
+            if not settings_existed:
+                from bilioshi.runtime import update_json
+                from bilioshi.services.account_plan import new_account_defaults
 
+                new_root = api._store.path_for_id(account_id)
+                update_json(
+                    new_root / "settings.json",
+                    lambda cfg: {**(cfg or {}), **new_account_defaults()},
+                    {},
+                )
+                update_json(
+                    new_root / "state" / "onboarding.json",
+                    lambda _old: {"completed": False, "created_at": time.time()},
+                    {},
+                )
         root = api._store.path_for_id(account_id)
         options = {"context": context} if context else {}
         api._store.save_credentials(account_id, sessdata, bili_jct, **options)

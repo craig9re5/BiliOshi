@@ -8,19 +8,37 @@ from ..task_window import task_window, TaskDeferred, check_window, remaining
 
 
 def redo_member_tasks(
-    room_id: int, anchor_uid: int, sessdata: str, bili_jct: str, task_type: str = "all", *, _gateway
+    room_id: int,
+    anchor_uid: int,
+    sessdata: str,
+    bili_jct: str,
+    task_type: str = "all",
+    *,
+    auto_revive=None,
+    auto_intimacy=None,
+    auto_like=None,
+    _gateway,
 ) -> Dict:
     """手动执行/补齐主播的任务（danmaku / like / all）"""
-    if task_type not in ("all", "danmaku", "like"):
+    if task_type not in ("all", "danmaku", "like", "custom"):
         return {"success": False, "error": "未知任务类型"}
+    defaults = {
+        "all": (True, True, True),
+        "danmaku": (True, True, False),
+        "like": (False, False, True),
+        "custom": (False, False, False),
+    }[task_type]
+    revive = defaults[0] if auto_revive is None else bool(auto_revive)
+    intimacy = defaults[1] if auto_intimacy is None else bool(auto_intimacy)
+    like = defaults[2] if auto_like is None else bool(auto_like)
     runner = _gateway.DailyTaskRunner(
         room_id,
         anchor_uid,
         sessdata,
         bili_jct,
-        auto_revive=task_type != "like",
-        auto_intimacy=task_type != "like",
-        auto_like=task_type != "danmaku",
+        auto_revive=revive,
+        auto_intimacy=intimacy,
+        auto_like=like,
     )
     token = _gateway.EVENT_CONTEXT.set(
         {

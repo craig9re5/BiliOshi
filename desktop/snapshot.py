@@ -10,6 +10,7 @@ from bilioshi.services.watch_progress import (
     parse_watch_task,
     room_daily_complete,
 )
+from bilioshi.services.account_plan import effective_member_config, member_watch_mode
 
 
 def project_snapshot(engine, states, now):
@@ -301,15 +302,16 @@ def project_row(engine, member, state, now):
         if isinstance(item, dict) and str(item.get("room")) == room_str
     ]
     active = room in engine.workers and engine.workers[room].poll() is None
+    room_policy = effective_member_config(engine.config, member)
     daily_complete = is_room_daily_complete(
-        engine.config,
+        room_policy,
         task_entry,
         state,
         task_day(),
         task_error=engine.task_errors.get(room_str, ""),
     )
-    auto_watch = bool(engine.config.get("auto_watch", True))
-    live_monitoring = auto_watch or bool(engine.config.get("notify_on_live", True))
+    auto_watch = bool(room_policy.get("auto_watch", True))
+    live_monitoring = auto_watch or bool(room_policy.get("notify_on_live", True))
     wake_grace = 0 < now - getattr(engine, "resumed_from_sleep_at", 0) < 90
     heartbeat_stale = active and not wake_grace and now - number(
         state.get("last_heartbeat"), number(state.get("started"), now)
@@ -367,7 +369,7 @@ def project_row(engine, member, state, now):
         watch_warning = ""
         watch_note = ""
     elif active and state.get("watch_only") and not watch_note:
-        watch_note = "手动重连后当前连接处于仅看播模式，如需补做互动任务可点击下方“补齐今日任务”。"
+        watch_note = "当前连接处于仅看播模式。如需公开互动，请先打开任务预览确认范围。"
     task_error = _row_task_error(
         state,
         room_blocks,
@@ -409,11 +411,10 @@ def project_row(engine, member, state, now):
         "session_id": state.get("session_id"),
         "task_error": task_error,
         "watch_warning": watch_warning,
-        "watch_note": watch_note,
+        "watch_note": watch_note, "watch_mode": member_watch_mode(member), "auto_watch": auto_watch,
         "watch_progress": watch,
         "started": state.get("started"),
-        "beats": state.get("beats", 0),
-        "last_heartbeat": state.get("last_heartbeat"),
+        "beats": state.get("beats", 0), "last_heartbeat": state.get("last_heartbeat"),
         "error": state.get("error", "") if active else "",
         "title": live_info.get("title", ""),
         "area_name": live_info.get("area_name", ""),

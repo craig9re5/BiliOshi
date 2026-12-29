@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"ebbe7dc038af585786645097e617c8550969d837e587acf9998e82c80507e0b5","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"0d5df057ea5c67a9088ac4a8c95a625cb76b7e38dfb9b01795c30f640a5ff28e"} */
+/* BiliOshi JSX {"code_sha256":"eae9fbad0683a390ed6f9a970392933fc2f51d09549d913a65023054e784889b","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"7aaf0455587b6d4cfffee7bd55f5c922fb1e36937e74d5ff9f75009e266e59a7"} */
 (function () {
 "use strict";
 /* Transport and presentation adapters. Business decisions stay in Python. */
@@ -65,9 +65,9 @@ function colorFor(room) {
 }
 function toRoom(row, snap) {
   const paused = Boolean(snap.paused);
-  const protectedAccount = Boolean(snap.safety?.blocked && snap.safety?.scope !== "interaction");
-  // A viewed account that is not running shows its last known state; it must
-  // never look like a live connection.
+  const hold = snap.safety || {};
+  const protectedAccount = Boolean(hold.blocked && hold.scope !== "interaction");
+  const interactionHold = Boolean(hold.blocked && hold.scope === "interaction");
   const inactive = Boolean(row.inactive || snap.inactive);
   const live = !inactive && row.live_status === 1;
   const healthy = Boolean(row.heartbeat_healthy && !paused && !protectedAccount && !inactive);
@@ -94,7 +94,7 @@ function toRoom(row, snap) {
   const hasRoomBlock = Array.isArray(row.room_blocks) && row.room_blocks.length > 0;
   let state = "未开播",
     tone = "muted";
-  if (inactive) state = "上次直播中";else if (snap.global_paused) state = "全部暂停";else if (paused) state = "已暂停";else if (protectedAccount) {
+  if (inactive) state = "未监控";else if (snap.global_paused) state = "全部暂停";else if (paused) state = "已暂停";else if (protectedAccount) {
     state = "保护暂停";
     tone = "warn";
   } else if (row.state_error) {
@@ -109,7 +109,7 @@ function toRoom(row, snap) {
   } else if (row.watch_warning) {
     state = "收益待确认";
     tone = "warn";
-  } else if (row.active && row.phase === "执行任务中") {
+  } else if (live && row.active && row.phase === "执行任务中") {
     state = "执行任务中";
     tone = "live";
   } else if (row.active && row.phase === "正在重试") {
@@ -122,15 +122,21 @@ function toRoom(row, snap) {
     } else if (hasRoomBlock) {
       state = "互动受限";
       tone = "warn";
+    } else if (interactionHold) {
+      state = "互动暂停";
+      tone = "warn";
     } else {
-      state = "挂机中";
+      state = "看播中";
       tone = "live";
     }
+  } else if (live && interactionHold) {
+    state = "互动暂停";
+    tone = "warn";
   } else if (row.active) state = "正在连接";else if (row.phase === "等待重试") {
     state = "等待重试";
     tone = "warn";
   } else if (live && row.phase === "直播中 · 已关挂机") {
-    state = "已关挂机";
+    state = "已关监控";
     tone = "muted";
   } else if (live) {
     if (row.task_error) {
@@ -139,12 +145,12 @@ function toRoom(row, snap) {
     } else if (row.daily_complete) {
       state = "今日已完成";
       tone = "";
-    } else state = "等待连接";
+    } else state = "直播中";
   } else if (row.task_error || hasRoomBlock) {
     state = row.task_error ? "任务异常" : "互动受限";
     tone = "warn";
   } else if (row.phase === "已关直播监控" || row.phase === "已关直播挂机") {
-    state = "已关挂机";
+    state = "未监控";
     tone = "muted";
   } else if (row.status_stale && row.status_updated) state = "状态已过期";else if (row.live_status == null) state = "等待检查";
   const fallback = "状态尚未确认，更新后可操作";
@@ -155,6 +161,8 @@ function toRoom(row, snap) {
     state,
     tone,
     tasks,
+    watchMode: row.watch_mode || "account",
+    interactionPaused: interactionHold,
     gain: !row.tasks_stale && Number.isFinite(row.intimacy_gain) ? row.intimacy_gain : null,
     minutes: row.started ? Math.max(0, Math.floor((Date.now() / 1000 - row.started) / 60)) : 0,
     initial: Array.from(String(row.name || "?").trim())[0],

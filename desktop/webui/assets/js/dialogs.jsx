@@ -3,7 +3,7 @@
 const { Icon } = window;
 const { useEffect, useLayoutEffect, useRef, useState } = React;
 
-function Modal({ title, desc, children, actions, onClose, wide }) {
+function Modal({ title, desc, children, actions, onClose, wide, className = "" }) {
   const element = useRef(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -25,11 +25,15 @@ function Modal({ title, desc, children, actions, onClose, wide }) {
       }
     };
     document.addEventListener("keydown", keydown);
-    return () => { document.removeEventListener("keydown", keydown); previous?.focus?.(); };
+    return () => {
+      document.removeEventListener("keydown", keydown);
+      if (previous && previous.isConnected) previous.focus();
+      else document.querySelector('.navitem[aria-current="page"]')?.focus?.();
+    };
   }, []);
   return (
     <div className="scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true"
+      <section className={`modal ${wide ? "wide" : ""}${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true"
         aria-label={title} ref={element} tabIndex={-1}>
         <h3>{title}</h3>{desc && <p>{desc}</p>}{children}
         {actions && <div className="modal-actions">{actions}</div>}
@@ -64,7 +68,7 @@ const QrModal = ({ qr, onClose, onRetry }) => {
   );
 };
 
-const AddMemberModal = ({ query, onQuery, result, loading, adding, onSearch, onAdd, onClose, onSyncMedals }) => {
+const AddMemberModal = ({ query, onQuery, result, loading, adding, onSearch, onAdd, onClose, onSyncMedals, accountLabel }) => {
   const [pickedUid, setPickedUid] = useState(null);
   const candidates = Array.isArray(result?.candidates) ? result.candidates : [];
   useEffect(() => {
@@ -104,6 +108,7 @@ const AddMemberModal = ({ query, onQuery, result, loading, adding, onSearch, onA
           aria-label="直播间号、UID、主播昵称或链接" placeholder="直播间号、UID、主播昵称或链接" autoFocus disabled={adding} />
         <button type="submit" className="btn" disabled={loading || adding || !query.trim()}>{loading ? "查找中…" : "查找"}</button>
       </form>
+      {accountLabel && <div className="field-note studio-add-target-note">目标账号：{accountLabel} · 添加后按该账号的运行计划执行</div>}
       {result?.ok && result.member && <div className="member-preview"><span className="account-avatar">{Array.from(result.member.name || "?")[0]}</span>
         <div><div className="account-name">{result.member.name}</div>
           <div className="account-meta">直播间 {result.member.room} · UID {result.member.uid}</div></div></div>}

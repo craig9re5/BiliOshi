@@ -26,7 +26,7 @@ class InteractionTests(unittest.TestCase):
     def test_account_failures_have_matching_routes_and_disabled_reasons(self):
         for kind, action, label in (("auth", "login", "重新扫码登录"),
                                    ("credentials", "login", "重新扫码登录"),
-                                   ("review", "safety", "解除异常暂停")):
+                                   ("review", "safety", "查看原因与恢复")):
             with self.subTest(kind=kind):
                 snap = {**self.snap, "safety": {"blocked": True, "kind": kind, "reason": "synthetic"}}
                 route = recovery_route(snap)

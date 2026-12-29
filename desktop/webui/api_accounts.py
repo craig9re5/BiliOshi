@@ -15,6 +15,7 @@ from bilioshi.growth import CHINA_TZ, load_history
 from bilioshi.members import load_account_members, load_members
 from bilioshi.runtime import read_json, task_day, update_json
 from bilioshi.safety import describe_hold, format_task_errors
+from bilioshi.services.account_plan import account_plan_summary, member_watch_mode
 from bilioshi.secret_store import is_envelope
 from desktop.interaction import recovery_route
 from desktop.webui.api_helpers import _SETTING_FLAGS, _positive_id, _public, _signature
@@ -28,7 +29,36 @@ class _ApiAccountsMixin:
             "signed_in", "engine_active", "running", "live_watching", "auto_watch",
             "auto_daily_exp", "paused", "global_paused", "state", "room_count",
             "live_room_count", "gain", "snapshot_at", "stale", "safety", "account",
+            "do_coin", "coin_target", "notify_on_live",
+            "plan",
         )}
+
+    def _inactive_rows(self, root, account_id, raw_rows):
+        members = load_account_members(root)
+        by_room = {item.get("room"): item for item in members}
+        rows = copy.deepcopy(raw_rows)
+        if not rows:
+            rows = [{"room": m["room"], "uid": m["uid"], "name": m.get("name", "")} for m in members]
+        for row in rows:
+            member = by_room.get(row.get("room"), {})
+            last_status = row.get("live_status")
+            row.update(
+                account_id=account_id, active=False, live_status=None,
+                status_stale=True, tasks_stale=True, inactive=True,
+                last_live_status=last_status,
+                last_checked_at=row.get("status_updated") or row.get("updated") or 0,
+                watch_mode=member_watch_mode(member), auto_watch=False,
+            )
+        return rows
+
+    @staticmethod
+    def _attach_plan(view, settings, *, running, paused):
+        view["plan"] = account_plan_summary(settings, running=running, paused=paused)
+        from bilioshi.services.daily_preview import summarize_daily_plan
+        from bilioshi.runtime import task_day
+
+        view["daily_plan"] = summarize_daily_plan(view.get("daily"), settings, view.get("today") or task_day())
+        return view
 
     def _summary_public(self, summary):
         return _public(self._summary_fields(summary))
@@ -136,6 +166,7 @@ class _ApiAccountsMixin:
                         for action in ("open", "redo", "reconnect", "wear", "remove")
                     }
                 view["recovery"] = recovery_route(view)
+                view = self._attach_plan(view, settings, running=True, paused=bool(view.get("paused")))
                 return view if raw else _public(view)
         root = self._store.account_root(account_id)
         try:
@@ -155,21 +186,7 @@ class _ApiAccountsMixin:
             settings["run_mode"] = "stable"
             settings["check_minutes"] = 5
         rows = copy.deepcopy(status.get("rows") or [])
-        if not rows:
-            rows = [
-                {"room": m["room"], "uid": m["uid"], "name": m.get("name", "")}
-                for m in load_account_members(root)
-                if m.get("room")
-            ]
-        for row in rows:
-            row.update(
-                account_id=account_id,
-                active=False,
-                live_status=None,
-                status_stale=True,
-                tasks_stale=True,
-                inactive=True,
-            )
+        rows = self._inactive_rows(root, account_id, rows)
         hold = status.get("safety")
         if not isinstance(hold, dict):
             hold = {"blocked": False}
@@ -236,7 +253,7 @@ class _ApiAccountsMixin:
                 for action in ("open", "redo", "reconnect", "wear", "remove")
             }
         view["recovery"] = recovery_route(view)
-        return view if raw else _public(view)
+        return self._attach_plan(view, settings, running=False, paused=bool(view.get("paused")))
 
     def _credentials_present(self):
         # Inspect only the protected envelope/presence. Refreshing a page must not
@@ -641,23 +658,16 @@ class _ApiAccountsMixin:
     def dismiss_watch_warning(self, room):
         return self._dismiss_room_notice(room, "dismiss_watch_warning", "dismiss_watch_warning")
 
-    def redo(self, room, task_type="all"):
+    def redo(self, room, task_type="all", preview_token=None, options=None):
         if task_type not in ("all", "danmaku", "like"):
             return {"ok": False, "error": "未知任务类型，请重新选择。"}
-
-        def redo(row):
-            result = self._engine.application.redo(row["room"], row.get("uid"), task_type) or {}
-            record_result = getattr(self._engine, "record_task_result", None)
-            if callable(record_result):
-                record_result(row["room"], result)
-            ok = bool(result.get("success"))
-            detail = format_task_errors(result) or "任务进度尚未确认完成"
-            message = f"【{row.get('name', room)}】" + ("所选任务已确认完成" if ok else "任务未完成：" + detail)
-            if ok or any(key in result for key in ("danmaku", "like")):
-                self._engine.check_now()
-            return {"ok": ok, "message" if ok else "error": message}
-
-        return self._room_action(room, "redo", redo)
+        if not preview_token:
+            return {
+                "ok": False,
+                "needs_preview": True,
+                "error": "请先预览并确认要执行的互动，避免未授权发言或点赞。",
+            }
+        return self.confirm_room_tasks(preview_token, options)
 
     def reconnect(self, room):
         def reconnect(row):
@@ -677,16 +687,10 @@ class _ApiAccountsMixin:
 
         return self._room_action(room, "wear", wear)
 
-    def remove_member(self, room):
-        def remove(row):
-            self._engine.application.remove_member(row["room"])
-            self._ui.apply_settings()
-            self._engine.check_now()
-            return {"ok": True}
+    def remove_member(self, room, account_id=None):
+        return self.remove_members([room], account_id)
 
-        return self._room_action(room, "remove", remove)
-
-    def remove_members(self, rooms):
+    def remove_members(self, rooms, account_id=None):
         if not isinstance(rooms, (list, tuple, set)):
             return {"ok": False, "error": "请选择要移除的主播。"}
         clean = []
@@ -697,28 +701,64 @@ class _ApiAccountsMixin:
                 pass
         if not clean:
             return {"ok": False, "error": "没有有效的主播房间号。"}
+        target = self._account_target(account_id)
+        if not target:
+            return {"ok": False, "error": "账号不存在。"}
 
         def remove_all():
-            batch_remove = getattr(self._engine.application, "remove_members", None)
+            root = Path(target["root"])
+            current_members = read_json(root / "members.json", [])
+            wanted = set(clean)
+            removed_items = [m for m in current_members if m.get("room") in wanted]
+            if not removed_items:
+                return {"ok": False, "error": "所选主播已不在此账号的关注列表中。"}
+            actual_rooms = [m["room"] for m in removed_items]
+            batch_remove = getattr(target["app"], "remove_members", None)
             if callable(batch_remove):
                 try:
-                    removed = int(batch_remove(clean))
+                    removed = int(batch_remove(actual_rooms))
                 except Exception:
                     logging.exception("Batch removing members failed")
                     removed = 0
             else:
                 removed = 0
-                for room in clean:
+                for room in actual_rooms:
                     try:
-                        self._engine.application.remove_member(room)
+                        target["app"].remove_member(room)
                         removed += 1
                     except Exception:
                         logging.exception("Removing member failed: %s", room)
-            self._ui.apply_settings()
-            self._engine.check_now()
-            return {"ok": True, "count": removed}
+            self._reload_target_members(target)
+            self._write_activity(root, {
+                "type": "members_changed", "source": "manual",
+                "summary": f"移除 {removed} 位主播：{'、'.join(m.get('name', '') for m in removed_items[:8])}",
+            })
+            undo_token = self._previews.issue("undo_remove", target["id"], {
+                "account_id": target["id"], "members": removed_items,
+            }, ttl=120) if removed else None
+            return {
+                "ok": True, "count": removed, "removed_members": removed_items,
+                "undo_token": undo_token, "account_id": target["id"],
+            }
 
-        return self._run("remove", remove_all)
+        return self._run("remove", remove_all, allow_without_engine=True)
+
+    def undo_remove_members(self, token, account_id=None):
+        payload = self._previews.peek(token, "undo_remove")
+        if not payload or (account_id and str(account_id) != str(payload["account_id"])):
+            return {"ok": False, "error": "撤销已过期或不属于当前账号。"}
+        target = self._account_target(payload["account_id"])
+        if not target:
+            return {"ok": False, "error": "原账号不存在或已被移除。"}
+
+        def undo():
+            if not self._previews.consume(token, "undo_remove"):
+                return {"ok": False, "error": "撤销已使用。"}
+            target["app"].add_members(payload["members"])
+            self._reload_target_members(target)
+            return {"ok": True, "count": len(payload["members"]), "message": f"已恢复 {len(payload['members'])} 位主播"}
+
+        return self._run("undo_remove", undo, allow_without_engine=True)
 
     def open_room(self, room):
         try:

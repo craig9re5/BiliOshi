@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"d7a7488e7fbe27193fde751838535503799797b85358b216d4834a685835ddcb","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"12f0480481b9014d1876224d386fceffdc3952cc6fb96ed2d1d21321cf2a5e70"} */
+/* BiliOshi JSX {"code_sha256":"7337d510c8364518b3200bf82b8f3e81dc8207fcbbc3632f7adca4fb76532646","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"68e0b3669f2f364d7a062afb57fda7956fcc43b8e4ca47ab2313ddb8ba08dfbe"} */
 (function () {
 "use strict";
 /* Dialogs keep focus inside the active view and restore it on close. */
@@ -18,7 +18,8 @@ function Modal({
   children,
   actions,
   onClose,
-  wide
+  wide,
+  className = ""
 }) {
   const element = useRef(null);
   const close = useRef(onClose);
@@ -52,14 +53,14 @@ function Modal({
     document.addEventListener("keydown", keydown);
     return () => {
       document.removeEventListener("keydown", keydown);
-      previous?.focus?.();
+      if (previous && previous.isConnected) previous.focus();else document.querySelector('.navitem[aria-current="page"]')?.focus?.();
     };
   }, []);
   return /*#__PURE__*/React.createElement("div", {
     className: "scrim",
     onMouseDown: event => event.target === event.currentTarget && onClose()
   }, /*#__PURE__*/React.createElement("section", {
-    className: `modal ${wide ? "wide" : ""}`,
+    className: `modal ${wide ? "wide" : ""}${className ? ` ${className}` : ""}`,
     role: "dialog",
     "aria-modal": "true",
     "aria-label": title,
@@ -122,7 +123,8 @@ const AddMemberModal = ({
   onSearch,
   onAdd,
   onClose,
-  onSyncMedals
+  onSyncMedals,
+  accountLabel
 }) => {
   const [pickedUid, setPickedUid] = useState(null);
   const candidates = Array.isArray(result?.candidates) ? result.candidates : [];
@@ -179,7 +181,9 @@ const AddMemberModal = ({
     type: "submit",
     className: "btn",
     disabled: loading || adding || !query.trim()
-  }, loading ? "查找中…" : "查找")), result?.ok && result.member && /*#__PURE__*/React.createElement("div", {
+  }, loading ? "查找中…" : "查找")), accountLabel && /*#__PURE__*/React.createElement("div", {
+    className: "field-note studio-add-target-note"
+  }, "\u76EE\u6807\u8D26\u53F7\uFF1A", accountLabel, " \xB7 \u6DFB\u52A0\u540E\u6309\u8BE5\u8D26\u53F7\u7684\u8FD0\u884C\u8BA1\u5212\u6267\u884C"), result?.ok && result.member && /*#__PURE__*/React.createElement("div", {
     className: "member-preview"
   }, /*#__PURE__*/React.createElement("span", {
     className: "account-avatar"

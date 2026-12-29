@@ -37,6 +37,7 @@ from desktop.interaction import action_reason, recovery_route
 from desktop.storage import load_config
 from desktop.webui.api_accounts import _ApiAccountsMixin
 from desktop.webui.api_daily import _ApiDailyMixin
+from desktop.webui.api_plans import _ApiPlanMixin
 from desktop.webui.api_helpers import (
     _EXCEPTION_NAME,
     _SECRET_FIELDS,
@@ -51,6 +52,7 @@ from desktop.webui.api_helpers import (
 )
 from desktop.webui.api_system import _ApiSystemMixin
 from desktop.webui.qr_bridge import QrBridge
+from desktop.webui.previews import PreviewStore
 
 _AUTOSTART_TTL = 30.0
 
@@ -76,13 +78,12 @@ _PENDING_MESSAGES = {
 # These operations always touch the active Engine. A view of another account
 # must stay read-only rather than silently mutating the running account.
 _ACTIVE_VIEW_ONLY = {
-    "add", "import", "resolve", "medals", "check", "pause",
-    "safety", "safety_check", "remove", "clear_room_block",
+    "check", "pause", "safety", "safety_check", "clear_room_block",
     "dismiss_task_error", "dismiss_watch_warning",
 }
 
 
-class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiSystemMixin):
+class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiPlanMixin, _ApiSystemMixin):
     """Exposed as window.pywebview.api; public members are endpoints only."""
 
     def __init__(self, engine, ui, *, updater=None, mobile_sync=None):
@@ -121,6 +122,7 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiSystemMixin):
         self._member_uids_cache = {}
         self._avatars = OrderedDict()
         self._qr = QrBridge(self, qr_data_uri_fn=lambda url: _qr_data_uri(url), public_fn=_public)
+        self._previews = PreviewStore()
 
     @property
     def _qr_lock(self):
@@ -323,6 +325,19 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiSystemMixin):
         snap["version"] = snap.get("version") or APP_VERSION
         snap["update"] = self._update_snapshot()
         snap["mobile_sync"] = self._mobile_sync_snapshot()
+        from bilioshi.services.account_plan import account_plan_summary
+
+        settings = snap.get("settings") if isinstance(snap.get("settings"), dict) else {}
+        snap["plan"] = account_plan_summary(
+            settings,
+            running=bool(snap.get("active") and not snap.get("inactive") and not snap.get("paused")),
+            paused=bool(snap.get("paused") or snap.get("global_paused")),
+        )
+        from bilioshi.services.daily_preview import summarize_daily_plan
+
+        snap["daily_plan"] = summarize_daily_plan(
+            snap.get("daily"), settings, snap.get("today") or task_day()
+        )
         return snap
 
     def snapshot(self):
@@ -442,11 +457,12 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiSystemMixin):
     # Room writes and controls have separate serial lanes. Reservations happen
     # first so duplicate room actions cannot queue behind a slow network call.
     def _run(self, kind, operation, *, room=None, policy=None, mutating=True,
-             allow_without_engine=False, sanitize_exceptions=True):
+             allow_without_engine=False, sanitize_exceptions=True, row_account_id=None):
         self._sync_active()
         if self._engine is None and not allow_without_engine:
             return {"ok": False, "error": "当前没有正在运行的账号。"}
-        if (room is not None and self._host is not None and not self._view_is_active()) or (
+        if (room is not None and self._host is not None and row_account_id is None
+                and not self._view_is_active()) or (
                 kind in _ACTIVE_VIEW_ONLY and not self._view_allows_active_action(kind)):
             return {"ok": False, "error": "此账号当前未运行，切换到该账号后才能执行操作。"}
         with self._state:
@@ -471,6 +487,7 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiSystemMixin):
                 "dismiss_task_error", "dismiss_watch_warning",
                 "reconnect", "remove", "logout", "check_update", "apply_update",
                 "save_mobile_sync", "sync_mobile_now",
+                "onboarding", "room_scope",
             }
             lock = self._control_mutations if control else self._mutations
             with lock if mutating else nullcontext():
@@ -480,7 +497,9 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiSystemMixin):
                     row = None
                     reason = ""
                     if room is not None:
-                        snap = self.snapshot()
+                        snap = (self._view_snapshot(row_account_id, raw=True)
+                                if row_account_id is not None and self._store is not None
+                                else self.snapshot())
                         row = next((item for item in snap.get("rows", []) if item.get("room") == room), {})
                         reason = self._room_reason(snap, row, policy or kind)
                     returned = ({"ok": False, "error": reason} if reason else

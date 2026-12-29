@@ -200,7 +200,16 @@ class _EngineDailyMixin:
             )
             self.daily_thread.start()
 
-    def execute_daily_sync(self, *, only_task=None, refresh_only=False, manual=True):
+    def execute_daily_sync(
+        self,
+        *,
+        only_task=None,
+        refresh_only=False,
+        manual=True,
+        candidate_videos=None,
+        coin_quota=None,
+        coin_with_like=None,
+    ):
         with self.daily_lock:
             with self.lock:
                 self.daily_running = True
@@ -212,19 +221,32 @@ class _EngineDailyMixin:
                 if refresh_only:
                     res = self.application.daily_status(do_coin=do_coin, coin_target=coin_target)
                 else:
-                    if only_task == "coin":
+                    if only_task == "coin" and coin_quota is None:
                         do_coin = True
                         if coin_target <= 0:
                             coin_target = 5
+                    elif coin_quota is not None:
+                        do_coin = True
+                    extra = {}
+                    if candidate_videos is not None:
+                        extra["candidate_videos"] = candidate_videos
+                    if coin_quota is not None:
+                        extra["coin_quota"] = coin_quota
+                    like_flag = (
+                        bool(coin_with_like)
+                        if coin_with_like is not None
+                        else bool(cfg.get("coin_with_like", False))
+                    )
                     res = call_run_daily(
                         self.application,
                         manual=bool(manual),
                         do_coin=do_coin,
                         coin_target=coin_target,
                         prefer_medals=bool(cfg.get("prefer_medals", True)),
-                        coin_with_like=bool(cfg.get("coin_with_like", False)),
+                        coin_with_like=like_flag,
                         only_task=only_task,
                         members=members,
+                        **extra,
                     )
                 with self.lock:
                     if isinstance(res, dict) and ("ledger" in res or "tasks" in res):

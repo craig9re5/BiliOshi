@@ -18,6 +18,7 @@ from bilioshi.application import AppContext
 from bilioshi.members import load_account_members
 from bilioshi.runtime import FileLock, file_stat_signature, read_json, task_day, update_json
 from bilioshi.safety import blocks_watch, describe_hold
+from bilioshi.services.account_plan import account_plan_summary
 from desktop.daily_scheduler import (
     DailyScheduleState,
     call_run_daily,
@@ -799,6 +800,13 @@ class AccountHost:
             if engine is not None and isinstance(getattr(engine, "config", None), dict)
             else bool(settings.get("notify_on_live", True))
         )
+        engine_config = (
+            engine.config
+            if engine is not None and isinstance(getattr(engine, "config", None), dict)
+            else settings
+        )
+        do_coin = bool(engine_config.get("do_coin", False))
+        coin_target = max(0, min(5, int(engine_config.get("coin_target", 5) or 0)))
         live_monitoring = auto_watch or notify_on_live
         rows = status.get("rows") if isinstance(status.get("rows"), list) else []
         live = (
@@ -820,12 +828,16 @@ class AccountHost:
             safety_data = {**safety_data, **describe_hold(safety_data, members)}
         return {
             **row,
+            "plan": account_plan_summary(engine_config, running=running, paused=paused or self.global_paused),
             "signed_in": signed_in,
             "engine_active": engine_active,
             "running": running,
             "live_watching": bool(running and auto_watch),
             "auto_watch": auto_watch,
             "auto_daily_exp": auto_daily_exp,
+            "do_coin": do_coin,
+            "coin_target": coin_target,
+            "notify_on_live": notify_on_live,
             "paused": paused,
             "global_paused": self.global_paused,
             "state": state,

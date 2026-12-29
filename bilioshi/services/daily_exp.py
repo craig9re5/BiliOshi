@@ -705,6 +705,84 @@ def _execute_coin_step(
     return (res_c, user)
 
 
+def _daily_candidate_plan(
+    sessdata,
+    bili_jct,
+    *,
+    prefer_medals,
+    members,
+    pace,
+    sleep_fn,
+    needs_video_action,
+    remaining_coins,
+    candidate_videos,
+):
+    if not needs_video_action:
+        return []
+    if candidate_videos is not None:
+        return [
+            dict(item)
+            for item in candidate_videos
+            if isinstance(item, dict) and type(item.get("aid")) is int and item["aid"] > 0
+        ]
+    _ensure_device_cookies(sessdata, bili_jct)
+    return collect_candidate_videos(
+        sessdata,
+        bili_jct,
+        prefer_medals=prefer_medals,
+        for_coin=remaining_coins > 0,
+        members=members,
+        needed=max(2, remaining_coins),
+        pace=pace,
+        sleep_fn=sleep_fn,
+    )
+
+
+def _effective_coin_budget(coin_target, coins_done, user_coins, effective_do_coin, coin_quota):
+    coin_target = max(0, min(5, int(coin_target)))
+    if coin_quota is not None:
+        if type(coin_quota) is not int or not 1 <= coin_quota <= 5:
+            raise ValueError("本次投币额度必须为 1–5 枚")
+        available = int(max(0.0, float(user_coins or 0)))
+        remaining = min(coin_quota, max(0, 5 - coins_done), available)
+        return remaining, coins_done + remaining
+    remaining = max(0, coin_target - coins_done) if effective_do_coin else 0
+    return remaining, coin_target
+
+
+def _run_share_step(candidates, warmed_aid, sessdata, bili_jct, *, root, will_run_share, only_task, pace, remaining_coins, sleep_fn):
+    if not will_run_share:
+        return {
+            "task": "share", "success": True, "skipped": True, "limited": True, "exp": 0,
+            "message": "分享接口冷却中，已自动跳过（不影响观看与投币）",
+        }, warmed_aid
+    if safety.status(sessdata, root)["blocked"]:
+        return {"task": "share", "success": False, "exp": 0, "error": "触发账号保护暂停，已中止"}, warmed_aid
+    if not candidates:
+        return {"task": "share", "success": False, "exp": 0, "error": "无法获取可用视频"}, warmed_aid
+    share_video = candidates[0]
+    if share_video["aid"] != warmed_aid:
+        _warm_video_view(share_video, sessdata, bili_jct)
+        warmed_aid = share_video["aid"]
+        sleep_fn(random.uniform(2.0, 5.0) * pace)
+    res_s = do_share_video(share_video, sessdata, bili_jct, root=root)
+    if res_s.get("success"):
+        safety.clear_daily_share_limit(sessdata, root)
+    if only_task is None and res_s.get("limited") and not safety.status(sessdata, root)["blocked"]:
+        res_s = {
+            "task": "share",
+            "success": True,
+            "skipped": True,
+            "limited": True,
+            "exp": 0,
+            "message": "分享接口触发平台限制（-403），已暂时跳过，不影响观看与投币",
+            "error": res_s.get("error"),
+        }
+    if remaining_coins > 0:
+        sleep_fn(random.uniform(3.0, 7.0) * pace)
+    return res_s, warmed_aid
+
+
 def run_daily_tasks(
     sessdata: str,
     bili_jct: str,
@@ -716,6 +794,8 @@ def run_daily_tasks(
     only_task: Optional[str] = None,
     members: Optional[List[dict]] = None,
     manual: bool = False,
+    candidate_videos: Optional[List[dict]] = None,
+    coin_quota: Optional[int] = None,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict:
     """Execute daily EXP tasks using the server progress as source of truth."""
@@ -749,7 +829,6 @@ def run_daily_tasks(
         if ledger_before.get("share"):
             safety.clear_daily_share_limit(sessdata, root)
 
-        coin_target = max(0, min(5, int(coin_target)))
         tasks_out: List[dict] = []
         want = {only_task} if only_task in {"watch", "share", "coin"} else {"login", "watch", "share", "coin"}
 
@@ -766,20 +845,25 @@ def run_daily_tasks(
             manual or only_task == "share" or not safety.daily_share_blocked(sessdata, root)
         )
         effective_do_coin = (do_coin or only_task == "coin") and "coin" in want
-        remaining_coins = max(0, coin_target - ledger_before["coins_count"]) if effective_do_coin else 0
+        remaining_coins, coin_target = _effective_coin_budget(
+            coin_target,
+            ledger_before["coins_count"],
+            user.get("coins"),
+            effective_do_coin,
+            coin_quota,
+        )
         pace = safety.pace_multiplier(sessdata, root)
         needs_video_action = need_watch or will_run_share or remaining_coins > 0
-        if needs_video_action:
-            _ensure_device_cookies(sessdata, bili_jct)
-
-        candidates = (
-            collect_candidate_videos(
-                sessdata, bili_jct, prefer_medals=prefer_medals,
-                for_coin=remaining_coins > 0, members=members, needed=max(2, remaining_coins),
-                pace=pace, sleep_fn=sleep_fn,
-            )
-            if needs_video_action
-            else []
+        candidates = _daily_candidate_plan(
+            sessdata,
+            bili_jct,
+            prefer_medals=prefer_medals,
+            members=members,
+            pace=pace,
+            sleep_fn=sleep_fn,
+            needs_video_action=needs_video_action,
+            remaining_coins=remaining_coins,
+            candidate_videos=candidate_videos,
         )
 
         warmed_aid = None
@@ -803,37 +887,13 @@ def run_daily_tasks(
         if "share" in want:
             if ledger_before["share"]:
                 tasks_out.append({"task": "share", "success": True, "already_done": True, "exp": 0, "message": "今日已完成"})
-            elif not will_run_share:
-                tasks_out.append({
-                    "task": "share", "success": True, "skipped": True, "limited": True, "exp": 0,
-                    "message": "分享接口冷却中，已自动跳过（不影响观看与投币）",
-                })
-            elif safety.status(sessdata, root)["blocked"]:
-                tasks_out.append({"task": "share", "success": False, "exp": 0, "error": "触发账号保护暂停，已中止"})
-            elif not candidates:
-                tasks_out.append({"task": "share", "success": False, "exp": 0, "error": "无法获取可用视频"})
             else:
-                share_video = candidates[0]
-                if share_video["aid"] != warmed_aid:
-                    _warm_video_view(share_video, sessdata, bili_jct)
-                    warmed_aid = share_video["aid"]
-                    sleep_fn(random.uniform(2.0, 5.0) * pace)
-                res_s = do_share_video(share_video, sessdata, bili_jct, root=root)
-                if res_s.get("success"):
-                    safety.clear_daily_share_limit(sessdata, root)
-                if only_task is None and res_s.get("limited") and not safety.status(sessdata, root)["blocked"]:
-                    res_s = {
-                        "task": "share",
-                        "success": True,
-                        "skipped": True,
-                        "limited": True,
-                        "exp": 0,
-                        "message": "分享接口触发平台限制（-403），已暂时跳过，不影响观看与投币",
-                        "error": res_s.get("error"),
-                    }
+                res_s, warmed_aid = _run_share_step(
+                    candidates, warmed_aid, sessdata, bili_jct, root=root,
+                    will_run_share=will_run_share, only_task=only_task, pace=pace,
+                    remaining_coins=remaining_coins, sleep_fn=sleep_fn,
+                )
                 tasks_out.append(res_s)
-                if remaining_coins > 0:
-                    sleep_fn(random.uniform(3.0, 7.0) * pace)
 
         if "coin" in want:
             coin_res, user = _execute_coin_step(

@@ -36,6 +36,12 @@ class WebUiTests(unittest.TestCase):
         self.engine.status_times["7"] = time.time()
         self.engine.application.redo = Mock(return_value={"success": True})
 
+    def confirm_redo(self, options=None):
+        preview = self.api.preview_room_tasks(7)
+        self.assertTrue(preview["ok"], preview)
+        opts = options or {item["key"]: True for item in preview["actions"] if item["allowed"]}
+        return self.api.redo(7, preview_token=preview["token"], options=opts)
+
     def test_snapshot_preserves_account_and_never_exposes_owned_objects_or_credentials(self):
         self.confirmed_room()
         write_json(self.root / "credentials.json", {"SESSDATA": "synthetic-session", "bili_jct": "synthetic-csrf"})
@@ -102,16 +108,20 @@ class WebUiTests(unittest.TestCase):
         self.confirmed_room()
         entered, release = threading.Event(), threading.Event()
         self.addCleanup(release.set)
-        def slow_redo(*_):
+        def slow_redo(*_, **__):
             entered.set()
             release.wait(4)
             return {"success": True}
         self.engine.application.redo.side_effect = slow_redo
-        worker = threading.Thread(target=lambda: self.api.redo(7))
+        first = self.api.preview_room_tasks(7)["token"]
+        second = self.api.preview_room_tasks(7)["token"]
+        worker = threading.Thread(
+            target=lambda: self.api.redo(7, preview_token=first, options={"like": True})
+        )
         worker.start()
         try:
             self.assertTrue(entered.wait(2))
-            self.assertFalse(self.api.redo(7)["ok"])
+            self.assertFalse(self.api.redo(7, preview_token=second, options={"like": True})["ok"])
             with patch.object(self.engine, "set_paused") as pause:
                 self.assertTrue(self.api.set_paused(True)["ok"])
                 pause.assert_called_once_with(True)
@@ -120,7 +130,7 @@ class WebUiTests(unittest.TestCase):
             worker.join(4)
         self.assertFalse(worker.is_alive())
         self.engine.application.redo = Mock(return_value={"success": False, "error": "任务尚未完成"})
-        self.assertFalse(self.api.redo(7)["ok"])
+        self.assertFalse(self.confirm_redo({"like": True})["ok"])
 
     def test_sync_import_uses_resolved_members_and_retains_existing(self):
         self.engine.application.medals = Mock(return_value=[
@@ -133,7 +143,8 @@ class WebUiTests(unittest.TestCase):
         self.assertEqual(self.api.import_medals([9, 10])["count"], 1)
         self.assertEqual({row["room"] for row in read_json(self.root / "members.json")}, {7, 8})
         removed = self.api.remove_members([7, 8])
-        self.assertEqual(removed, {"ok": True, "count": 2})
+        self.assertTrue(removed["ok"])
+        self.assertEqual(removed["count"], 2)
         self.assertEqual(read_json(self.root / "members.json"), [])
         self.assertTrue(self.api.check_now()["ok"])
         self.assertTrue(self.api.snapshot()["checking"])
@@ -451,7 +462,7 @@ class WebUiTests(unittest.TestCase):
                 "task_result": {"day": task_day(), "success": False, "error": "旧失败"},
             },
         )
-        res = self.api.redo(7)
+        res = self.confirm_redo({"like": True})
         self.assertTrue(res["ok"])
         self.assertEqual(self.api.snapshot()["rows"][0]["task_error"], "")
 
@@ -515,7 +526,7 @@ class WebUiTests(unittest.TestCase):
             "like": {"ok": True},
             "danmaku": {"done": False, "error": "发言过于频繁"},
         })
-        partial = self.api.redo(7)
+        partial = self.confirm_redo({"danmaku": True})
         self.assertFalse(partial["ok"])
         self.engine.check_now.assert_called_once()
 

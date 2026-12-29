@@ -185,13 +185,21 @@ def _acquire_inproc_room_lock(root, room):
 
 
 def watch(root, room, skip_actions=False, *, watch_only=False, stop_event=None, worker_pid=None):
+    from bilioshi.services.account_plan import effective_member_config
+
     config, members = load_config(root)
-    # The legacy skip_actions flag remains ignored for command compatibility.
+    member = next((m for m in members if m["room"] == room), None)
     if watch_only:
         config = {**config, "auto_revive": False, "auto_danmaku_intimacy": False, "auto_like": False}
-    member = next((m for m in members if m["room"] == room), None)
     if member is None:
         return 0
+    policy = effective_member_config(config, member)
+    pure_watch = not any(
+        policy.get(k) for k in ("auto_revive", "auto_danmaku_intimacy", "auto_like")
+    )
+    if watch_only:
+        policy.update(auto_revive=False, auto_danmaku_intimacy=False, auto_like=False, auto_wear=False)
+        pure_watch = True
     mutex = Mutex(instance_name(root) + f"-room-{room}") if stop_event is None else None
     if mutex is not None and not mutex.acquired:
         mutex.close()
@@ -209,13 +217,15 @@ def watch(root, room, skip_actions=False, *, watch_only=False, stop_event=None, 
     code = 1
     try:
         app = AppContext(root, observer=recorder)
-        if stop_event is not None or watch_only:
+        if stop_event is not None or pure_watch or watch_only:
             from dataclasses import is_dataclass, replace
 
             runtime = getattr(app, "runtime", None)
             if is_dataclass(runtime) and not isinstance(runtime, type):
-                app.runtime = replace(runtime, stop_event=stop_event, watch_only=bool(watch_only))
-        code = app.run_watch(member, config)
+                app.runtime = replace(
+                    runtime, stop_event=stop_event, watch_only=bool(pure_watch or watch_only)
+                )
+        code = app.run_watch(member, policy)
         return code
     except Exception as exc:
         logging.exception("Watch worker failed room=%s", room)

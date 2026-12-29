@@ -5,7 +5,6 @@ const { useState, useEffect, useRef } = React;
 const { Icon, call, colorFor, bridgeReady } = window;
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-const GROWTH_DAYS = 7;
 const GROWTH_REFRESH_MS = 60000;
 
 const pad2 = (value) => String(value).padStart(2, "0");
@@ -49,15 +48,17 @@ const GrowthState = ({ icon, title, text, action, onAction }) => (
   </section>
 );
 
-function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMonitor }) {
+function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMonitor, selection, onSelectionChange, onOpenActivity }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
-  const [selectedRoom, setSelectedRoom] = useState(null);
-  const [selectedDay, setSelectedDay] = useState(null);
+  const [rangeDays, setRangeDays] = useState(7);
+  const [selectedRoom, setSelectedRoom] = useState(selection?.room ?? null);
+  const [selectedDay, setSelectedDay] = useState(selection?.day ?? null);
   const [onlyGained, setOnlyGained] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const request = useRef(0);
+  const loadedAccount = useRef(null);
   const imagesRef = useRef(images);
   imagesRef.current = images;
 
@@ -74,18 +75,21 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     const generation = ++request.current;
     let lastLoadAt = Date.now();
     let skippedHidden = false;
-    setData(null);
+    if (loadedAccount.current !== viewId) {
+      loadedAccount.current = viewId;
+      setData(null);
+      setSelectedRoom(selection?.room ?? null);
+      setSelectedDay(selection?.day ?? null);
+      setOnlyGained(false);
+    }
     setError("");
-    setSelectedRoom(null);
-    setSelectedDay(null);
-    setOnlyGained(false);
 
     const load = async (silent) => {
       lastLoadAt = Date.now();
       skippedHidden = false;
       try {
         if (!(await bridgeReady())) throw new Error("bridge-unavailable");
-        const result = await call("growth", GROWTH_DAYS, viewId && viewId !== "all" ? viewId : "");
+        const result = await call("growth", rangeDays, viewId && viewId !== "all" ? viewId : "");
         if (!live || generation !== request.current) return;
         if (!result || result.available === false) {
           const message = result?.error || "成长记录暂时无法读取。";
@@ -130,7 +134,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [viewId, attempt]);
+  }, [viewId, attempt, rangeDays]);
 
   const retry = () => setAttempt((value) => value + 1);
   const accountName = data?.account_name || "";
@@ -162,14 +166,19 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const isViewingToday = activeDayIndex === todayIndex;
   const activeParts = dayParts(activeDay);
 
+  const updateSelection = (room, day) => {
+    setSelectedRoom(room);
+    setSelectedDay(day);
+    onSelectionChange?.({ room, day });
+  };
   const selectDay = (day, index) => {
     if (index === todayIndex || selectedDay === day) {
-      setSelectedDay(null);
+      updateSelection(selectedRoom, null);
       setAnnouncement("已切换回今天。");
       return;
     }
     const parts = dayParts(day);
-    setSelectedDay(day);
+    updateSelection(selectedRoom, day);
     setAnnouncement(`已切换查看 ${parts.md} ${parts.week}。`);
   };
 
@@ -182,6 +191,10 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const grandTotal = rooms.reduce((total, room) => (
     total + (Number.isFinite(room.recorded_total) ? room.recorded_total : 0)), 0);
   const average = recordedDays ? Math.round(grandTotal / recordedDays) : 0;
+  const partialDays = days.filter((_day, index) => {
+    const coverage = data.coverage?.[days[index]] || {};
+    return coverage.rooms_recorded > 0 && coverage.rooms_recorded < coverage.rooms_recordable;
+  }).length;
 
   let activeDayLast = 0;
   for (const room of rooms) {
@@ -222,13 +235,13 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     : days.map((_day, index) => (
       rooms.some((room) => cellAt(room, index).recorded) ? dayValue(index) : null));
   const chartTitle = selected
-    ? `${selected.name || `直播间 ${selected.room}`} · 近 7 日`
+    ? `${selected.name || `直播间 ${selected.room}`} · 近 ${rangeDays} 日`
     : "每日总成长";
   let maxChart = 1;
   for (const value of chartValues) {
     if (Number.isFinite(value) && value > maxChart) maxChart = value;
   }
-  const chartLabel = `近 7 日${selected ? selected.name || `直播间 ${selected.room}` : "每日总成长"}：` + days.map((day, index) => {
+  const chartLabel = `近 ${rangeDays} 日${selected ? selected.name || `直播间 ${selected.room}` : "每日总成长"}：` + days.map((day, index) => {
     const value = chartValues[index];
     const missing = !Number.isFinite(value);
     return `${index === todayIndex ? "今天" : dayParts(day).md} ${
@@ -282,13 +295,13 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     const todayMissing = !todayCell.recorded;
     const statusTag = !hasDays && todayMissing
       ? "尚无同步记录"
-      : (hasDays && totalGain === 0 && (todayMissing || todayCell.value === 0) ? "近7日无增量" : "");
+      : (hasDays && totalGain === 0 && (todayMissing || todayCell.value === 0) ? "近${rangeDays}日无增量" : "");
     const medalTag = room.medal_name ? `${room.medal_name}${room.level ? ` Lv.${room.level}` : ""}` : "";
     const subTag = [medalTag, statusTag].filter(Boolean).join(" · ");
     return (
       <button type="button" key={room.room} className="growth-row" aria-pressed={isSelected}
-        title={`${name}${room.tracked ? "" : " · 已移除"} · 查看近 7 日`}
-        onClick={() => setSelectedRoom((current) => (current === room.room ? null : room.room))}>
+        title={`${name}${room.tracked ? "" : " · 已移除"} · 查看近 ${rangeDays} 日`}
+        onClick={() => updateSelection(isSelected ? null : room.room, selectedDay)}>
         <span className="growth-room-id">
           <span className="growth-avatar" style={{ background: colorFor(room.room) }}>
             {image ? <img src={image} alt="" /> : Array.from(name.trim())[0] || "?"}
@@ -343,6 +356,15 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
             action={onOpenMonitor ? "去直播总览" : ""} onAction={onOpenMonitor} />
           : <>
             <section className="growth-panel card">
+              <div className="between growth-range-bar">
+                <div className="growth-filter" role="group" aria-label="时间范围">
+                  {[7, 30, 90].map((count) => (
+                    <button type="button" key={count} aria-pressed={rangeDays === count}
+                      className={`growth-filter-btn${rangeDays === count ? " active" : ""}`} onClick={() => setRangeDays(count)}>{count} 天</button>
+                  ))}
+                </div>
+                <span className="studio-muted-note">共 {days.length} 个日期 · {recordedDays} 天有记录{partialDays ? ` · ${partialDays} 天部分覆盖` : ""}</span>
+              </div>
               <div className="growth-kpis">
                 {selected ? (() => {
                   const selDay = cellAt(selected, activeDayIndex);
@@ -362,7 +384,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                       <span className="growth-kpi-sub">{selDaySub}</span>
                     </div>
                     <div className="growth-kpi">
-                      <span className="growth-kpi-label">近 7 日合计</span>
+                      <span className="growth-kpi-label">近 {rangeDays} 日合计</span>
                       <strong className="growth-kpi-value tnum">
                         {selHasDays ? `${selTotal > 0 ? "+" : ""}${numberText(selTotal)}` : "—"}
                       </strong>
@@ -371,9 +393,9 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                       </span>
                     </div>
                     <div className="growth-kpi">
-                      <span className="growth-kpi-label">有效记录</span>
-                      <strong className="growth-kpi-value tnum">{selected.recorded_days || 0}<small> / {days.length} 天</small></strong>
-                      <span className="growth-kpi-sub">未记录日期不补 0</span>
+                      <span className="growth-kpi-label">有记录日均</span>
+                      <strong className="growth-kpi-value tnum">{selected.recorded_days ? `+${numberText(Math.round(selTotal / selected.recorded_days))}` : "—"}</strong>
+                      <span className="growth-kpi-sub">{selected.recorded_days || 0} 个有记录日 · 未记录日期不补 0</span>
                     </div>
                   </>;
                 })() : <>
@@ -385,7 +407,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                     <span className="growth-kpi-sub">{activeDaySub}</span>
                   </div>
                   <div className="growth-kpi">
-                    <span className="growth-kpi-label">近 7 日累计</span>
+                    <span className="growth-kpi-label">近 {rangeDays} 日累计</span>
                     <strong className="growth-kpi-value tnum">
                       {recordedDays ? `${grandTotal > 0 ? "+" : ""}${numberText(grandTotal)}` : "—"}
                     </strong>
@@ -409,11 +431,12 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                     <button type="button" className="growth-link" onClick={() => setSelectedDay(null)}>回到今天</button>
                   )}
                   {selected && (
-                    <button type="button" className="growth-link" onClick={() => setSelectedRoom(null)}>查看全部</button>
+                    <button type="button" className="growth-link" onClick={() => updateSelection(null, selectedDay)}>查看全部</button>
                   )}
                 </div> : null}
               </div>
-              <div className="growth-chart" role="group" aria-label={chartLabel}>
+              <div className="growth-chart-scroll">
+              <div className={`growth-chart ${days.length > 14 ? "is-wide" : ""}`} role="group" aria-label={chartLabel}>
                 {days.map((day, index) => {
                   const value = chartValues[index];
                   const missing = !Number.isFinite(value);
@@ -467,13 +490,27 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                   );
                 })}
               </div>
+              </div>
+              {onOpenActivity && (
+                <div className="growth-event-links">
+                  <button type="button" className="btn sm" onClick={() => onOpenActivity({ day: activeDay, accountId: viewId })}>
+                    <Icon name="list" size={13} />查看当天事件
+                  </button>
+                  {selected && (
+                    <button type="button" className="btn sm" onClick={() => onOpenActivity({ room: selected.room, accountId: viewId })}>
+                      查看此房间事件
+                    </button>
+                  )}
+                  <span className="studio-muted-note">跳转「运行记录」后返回可恢复当前日期与房间选择</span>
+                </div>
+              )}
             </section>
 
             <section className="growth-rooms card">
               <div className="growth-rooms-bar">
                 <span className="growth-rooms-summary">
                   当前关注 {followedRooms.length} 位
-                  {activeRooms.length < followedRooms.length ? ` · ${activeRooms.length} 位近 7 日有增长` : ""}
+                  {activeRooms.length < followedRooms.length ? ` · ${activeRooms.length} 位近 ${rangeDays} 日有增长` : ""}
                 </span>
                 {showFilter && (
                   <div className="growth-filter" role="group" aria-label="直播间筛选">
@@ -486,13 +523,13 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
               </div>
               <div className="growth-cols">
                 <span>直播间</span>
-                <span>近 7 日</span>
+                <span>近 {rangeDays} 日</span>
                 <span>{isViewingToday ? "今日" : activeParts.md}</span>
                 <span>合计</span>
               </div>
               {rowNodes.length ? rowNodes : (
                 <div className="growth-filter-empty">
-                  <span>近 7 日暂无亲密度增长记录</span>
+                  <span>近 {rangeDays} 日暂无亲密度增长记录</span>
                   <button type="button" className="btn sm" onClick={() => setOnlyGained(false)}>显示全部关注</button>
                 </div>
               )}

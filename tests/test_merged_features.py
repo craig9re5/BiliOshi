@@ -469,7 +469,11 @@ class DesktopMergeIntegrationTests(unittest.TestCase):
             ui = Mock()
             api = Api(engine, ui)
 
-            saved = api.save_settings({"auto_daily_exp": False, "do_coin": True, "coin_target": 3, "auto_wear": False})
+            auth = api.preview_auto_coin({"auto_daily_exp": False, "do_coin": True, "coin_target": 3})
+            saved = api.save_settings(
+                {"auto_daily_exp": False, "do_coin": True, "coin_target": 3, "auto_wear": False},
+                authorization_token=auth["token"],
+            )
             self.assertTrue(saved["ok"])
             self.assertEqual(api.snapshot()["settings"]["coin_target"], 3)
             self.assertFalse(api.save_settings({"coin_target": 9})["ok"])
@@ -487,7 +491,12 @@ class DesktopMergeIntegrationTests(unittest.TestCase):
                     "submitted_gain": 10,
                 },
             ) as mocked_run_daily:
-                daily_res = api.run_daily()
+                engine.application.preview_daily = Mock(return_value={
+                    "ok": True, "only_task": None, "summary": {},
+                    "candidates": [{"aid": 1, "bvid": "BV1", "title": "候选"}],
+                })
+                preview = api.preview_daily()
+                daily_res = api.confirm_daily_preview(preview["token"])
             self.assertTrue(daily_res["ok"])
             self.assertTrue(mocked_run_daily.call_args.kwargs.get("manual"))
             snap = api.snapshot()
@@ -510,7 +519,7 @@ class DesktopMergeIntegrationTests(unittest.TestCase):
                     "submitted_gain": 0,
                 },
             ):
-                limited_res = api.run_daily()
+                limited_res = api.confirm_daily_preview(api.preview_daily()["token"])
             self.assertTrue(limited_res["ok"])
             self.assertEqual(limited_res["message"], "其余任务已完成，分享接口暂受限已跳过（可稍后重试）")
 

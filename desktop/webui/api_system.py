@@ -7,6 +7,7 @@ import sys
 from bilioshi.accounts import ALL_ACCOUNTS
 from bilioshi.diagnostics_bundle import collect_diagnostic_preview, export_diagnostic_bundle
 from bilioshi.operating_mode import PROFILES, profile_for
+from bilioshi.services.account_plan import coin_permission_expanded
 from bilioshi.redaction import redact, redact_paths
 from bilioshi.runtime import APP_VERSION, update_json
 from bilioshi.updater import save_updater_settings
@@ -15,7 +16,22 @@ from desktop.webui.api_helpers import _SETTING_FLAGS
 
 
 class _ApiSystemMixin:
-    def save_settings(self, changes, account_id=None):
+    def _auto_coin_ticket_error(self, token, target_id, merged):
+        entry = self._previews.peek(token, "auto_coin")
+        expected = {
+            key: bool(merged.get(key))
+            for key in ("auto_daily_exp", "do_coin", "prefer_medals", "coin_with_like")
+        }
+        expected["coin_target"] = int(merged.get("coin_target", 5) or 0)
+        if (
+            not entry
+            or str(entry.get("account_id")) != str(target_id)
+            or entry.get("settings") != expected
+        ):
+            return "开启或提高自动投币额度前，请先确认授权预览。"
+        return ""
+
+    def save_settings(self, changes, account_id=None, authorization_token=None):
         if not isinstance(changes, dict) or set(changes) - {*_SETTING_FLAGS, "coin_target", "run_mode", "check_minutes"}:
             return {"ok": False, "error": "设置格式无效，请重新打开设置。"}
         for key in _SETTING_FLAGS:
@@ -72,8 +88,28 @@ class _ApiSystemMixin:
                 return {**config, **payload}
 
             try:
+                current_config, _ = load_config(target_root)
+                merged_config = {**current_config, **payload}
+                if coin_permission_expanded(current_config, merged_config):
+                    ticket_error = self._auto_coin_ticket_error(
+                        authorization_token, target_id, merged_config
+                    )
+                    if ticket_error:
+                        return {
+                            "ok": False,
+                            "needs_authorization": True,
+                            "error": ticket_error,
+                        }
+                    if not self._previews.consume(authorization_token, "auto_coin"):
+                        return {"ok": False, "needs_authorization": True, "error": "授权预览已使用，请重新确认。"}
                 if payload or (target_root / "settings.json").exists():
                     update_json(target_root / "settings.json", change, {})
+                if {"auto_daily_exp", "do_coin", "coin_target", "auto_watch"} & set(payload):
+                    self._write_activity(target_root, {
+                        "type": "plan_changed",
+                        "source": "manual",
+                        "summary": "每日签到或直播运行设置已更新",
+                    })
                 if app_auto_update is not None:
                     if self._updater is not None:
                         self._updater.set_auto_update(app_auto_update)

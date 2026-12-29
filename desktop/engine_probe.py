@@ -7,6 +7,7 @@ import time
 from bilioshi.growth import record_samples
 from bilioshi.safety import blocks_watch
 from desktop.snapshot import is_room_daily_complete
+from bilioshi.services.account_plan import effective_member_config
 
 
 def _task_day():
@@ -99,7 +100,8 @@ class _EngineProbeMixin:
             if room not in self.known_live:
                 self.known_live.add(room)
                 logging.info("Room went live room=%s name=%s", room, member["name"])
-                if self.config.get("notify_on_live", True) and callable(self.notify_callback):
+                room_policy = effective_member_config(self.config, member)
+                if room_policy.get("notify_on_live", True) and callable(self.notify_callback):
                     try:
                         self.notify_callback(member["name"], status.get("title", ""))
                     except Exception:
@@ -108,9 +110,10 @@ class _EngineProbeMixin:
             if room in self.known_live:
                 logging.info("Room went offline room=%s name=%s", room, member["name"])
             self.known_live.discard(room)
-        if not self._live_watch_enabled():
+        room_policy = effective_member_config(self.config, member)
+        if not room_policy.get("auto_watch", True):
             if manual and request:
-                request.update(state="failed", message="已关闭此账号的直播自动挂机，请先开启后再重连。")
+                request.update(state="failed", message="此房间或账号未开启看播，请先调整运行范围。")
             return
         if (
             self.suspended
@@ -122,7 +125,7 @@ class _EngineProbeMixin:
         ):
             return
         if is_room_daily_complete(
-            self.config,
+            room_policy,
             self.tasks.get(key),
             self._read_room_state(room),
             _task_day(),

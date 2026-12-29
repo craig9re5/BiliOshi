@@ -205,8 +205,18 @@ class AccountWebUiTests(unittest.TestCase):
 
     def test_inactive_view_blocks_active_account_operations(self):
         self.api.set_view_account("uid-2")
+        from bilioshi.application import AppContext
+        from bilioshi.members import load_account_members
+
+        before_main = (self.store.account_root("uid-1") / "members.json").read_bytes()
         with patch.object(FakeEngine, "check_now") as check:
-            self.assertFalse(self.api.add_member("99")["ok"])
+            with patch.object(AppContext, "resolve", return_value={"name": "新主播", "uid": 99, "room": 990}):
+                added = self.api.add_member("99")
+            self.assertTrue(added["ok"])
+            self.assertEqual(added["account_id"], "uid-2")
+            self.assertEqual((self.store.account_root("uid-1") / "members.json").read_bytes(), before_main)
+            added_rooms = [m["room"] for m in load_account_members(self.store.account_root("uid-2"))]
+            self.assertIn(990, added_rooms)
             self.assertFalse(self.api.check_now()["ok"])
             self.assertFalse(self.api.set_paused(True)["ok"])
             check.assert_not_called()
@@ -305,6 +315,10 @@ class AccountWebUiTests(unittest.TestCase):
     def test_daily_checkin_works_for_stopped_viewed_account_without_starting_watch(self):
         self.api.set_view_account("uid-2")
         fake_ctx = Mock()
+        fake_ctx.preview_daily.return_value = {
+            "ok": True, "only_task": None, "summary": {},
+            "candidates": [{"aid": 11, "bvid": "BV1", "title": "预览视频"}],
+        }
         fake_ctx.daily_status.return_value = {"ok": True, "day": "2026-11-19", "ledger": {"earned_exp": 5}}
         fake_ctx.run_daily.return_value = {
             "ok": True,
@@ -314,7 +328,9 @@ class AccountWebUiTests(unittest.TestCase):
         }
         with patch("desktop.webui.api.AppContext", return_value=fake_ctx) as ctx_cls:
             refreshed = self.api.refresh_daily("uid-2")
-            ran = self.api.run_daily(None, "uid-2")
+            preview = self.api.preview_daily(None, "uid-2")
+            ran = self.api.confirm_daily_preview(preview["token"], "uid-2")
+            self.assertFalse(self.api.run_daily(None, "uid-2")["ok"])
         self.assertTrue(refreshed["ok"])
         self.assertTrue(ran["ok"])
         self.assertIn("+10", ran["message"])
@@ -335,6 +351,10 @@ class AccountWebUiTests(unittest.TestCase):
         result_box = {}
 
         fake_ctx = Mock()
+        fake_ctx.preview_daily.return_value = {
+            "ok": True, "only_task": None, "summary": {},
+            "candidates": [{"aid": 11, "bvid": "BV1", "title": "预览视频"}],
+        }
 
         def slow_run(**kwargs):
             started.set()
@@ -358,8 +378,9 @@ class AccountWebUiTests(unittest.TestCase):
         fake_ctx.daily_status.side_effect = settle_status
 
         with patch("desktop.webui.api.AppContext", return_value=fake_ctx):
+            preview = self.api.preview_daily(None, "uid-2")
             worker = threading.Thread(
-                target=lambda: result_box.setdefault("res", self.api.run_daily(None, "uid-2")),
+                target=lambda: result_box.setdefault("res", self.api.confirm_daily_preview(preview["token"], "uid-2")),
                 daemon=True,
             )
             worker.start()
@@ -377,6 +398,11 @@ class AccountWebUiTests(unittest.TestCase):
     def test_run_daily_honest_toast_when_share_limited_and_passes_manual_to_engine(self):
         self.api.set_view_account("uid-2")
         fake_ctx = Mock()
+        preview_return = {
+            "ok": True, "only_task": None, "summary": {},
+            "candidates": [{"aid": 11, "bvid": "BV1", "title": "预览视频"}],
+        }
+        fake_ctx.preview_daily.return_value = preview_return
         fake_ctx.run_daily.side_effect = [
             {
                 "ok": True,
@@ -398,8 +424,8 @@ class AccountWebUiTests(unittest.TestCase):
             },
         ]
         with patch("desktop.webui.api.AppContext", return_value=fake_ctx):
-            partial_res = self.api.run_daily(None, "uid-2")
-            skipped_res = self.api.run_daily(None, "uid-2")
+            partial_res = self.api.confirm_daily_preview(self.api.preview_daily(None, "uid-2")["token"], "uid-2")
+            skipped_res = self.api.confirm_daily_preview(self.api.preview_daily(None, "uid-2")["token"], "uid-2")
 
         self.assertTrue(partial_res["ok"])
         self.assertEqual(partial_res["message"], "已提交今日任务（分享接口受限已跳过，其余正常）")
@@ -412,10 +438,12 @@ class AccountWebUiTests(unittest.TestCase):
         active_engine.execute_daily_sync = Mock(
             return_value={"ok": True, "submitted_gain": 0, "tasks": []}
         )
-        active_res = self.api.run_daily(None, "uid-1")
+        active_engine.application = Mock()
+        active_engine.application.preview_daily.return_value = preview_return
+        active_res = self.api.confirm_daily_preview(self.api.preview_daily(None, "uid-1")["token"], "uid-1")
         self.assertTrue(active_res["ok"])
         active_engine.execute_daily_sync.assert_called_once_with(
-            only_task=None, refresh_only=False, manual=True
+            only_task=None, refresh_only=False, manual=True, candidate_videos=preview_return["candidates"]
         )
 
     def test_stopping_account_keeps_view_in_place(self):

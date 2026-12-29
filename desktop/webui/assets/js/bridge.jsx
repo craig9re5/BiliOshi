@@ -63,9 +63,9 @@ function colorFor(room) {
 
 function toRoom(row, snap) {
   const paused = Boolean(snap.paused);
-  const protectedAccount = Boolean(snap.safety?.blocked && snap.safety?.scope !== "interaction");
-  // A viewed account that is not running shows its last known state; it must
-  // never look like a live connection.
+  const hold = snap.safety || {};
+  const protectedAccount = Boolean(hold.blocked && hold.scope !== "interaction");
+  const interactionHold = Boolean(hold.blocked && hold.scope === "interaction");
   const inactive = Boolean(row.inactive || snap.inactive);
   const live = !inactive && row.live_status === 1;
   const healthy = Boolean(row.heartbeat_healthy && !paused && !protectedAccount && !inactive);
@@ -79,7 +79,7 @@ function toRoom(row, snap) {
     text: lightKnown ? row.is_lighted === 1 ? "已点亮" : "未点亮" : "待更新" });
   const hasRoomBlock = Array.isArray(row.room_blocks) && row.room_blocks.length > 0;
   let state = "未开播", tone = "muted";
-  if (inactive) state = "上次直播中";
+  if (inactive) state = "未监控";
   else if (snap.global_paused) state = "全部暂停";
   else if (paused) state = "已暂停";
   else if (protectedAccount) { state = "保护暂停"; tone = "warn"; }
@@ -88,34 +88,38 @@ function toRoom(row, snap) {
   else if (row.heartbeat_stale || row.connection_warning) { state = "连接异常"; tone = "warn"; }
   else if (row.status_error) { state = "查询失败"; tone = "warn"; }
   else if (row.watch_warning) { state = "收益待确认"; tone = "warn"; }
-  else if (row.active && row.phase === "执行任务中") { state = "执行任务中"; tone = "live"; }
+  else if (live && row.active && row.phase === "执行任务中") { state = "执行任务中"; tone = "live"; }
   else if (row.active && row.phase === "正在重试") { state = "连接重试中"; tone = "warn"; }
   else if (healthy) {
     if (row.task_error) { state = "任务待处理"; tone = "warn"; }
     else if (hasRoomBlock) { state = "互动受限"; tone = "warn"; }
-    else { state = "挂机中"; tone = "live"; }
+    else if (interactionHold) { state = "互动暂停"; tone = "warn"; }
+    else { state = "看播中"; tone = "live"; }
   }
+  else if (live && interactionHold) { state = "互动暂停"; tone = "warn"; }
   else if (row.active) state = "正在连接";
   else if (row.phase === "等待重试") { state = "等待重试"; tone = "warn"; }
   else if (live && row.phase === "直播中 · 已关挂机") {
-    state = "已关挂机";
+    state = "已关监控";
     tone = "muted";
   }
   else if (live) {
     if (row.task_error) { state = "任务待处理"; tone = "warn"; }
     else if (row.daily_complete) { state = "今日已完成"; tone = ""; }
-    else state = "等待连接";
+    else state = "直播中";
   }
   else if (row.task_error || hasRoomBlock) {
     state = row.task_error ? "任务异常" : "互动受限";
     tone = "warn";
   }
-  else if (row.phase === "已关直播监控" || row.phase === "已关直播挂机") { state = "已关挂机"; tone = "muted"; }
+  else if (row.phase === "已关直播监控" || row.phase === "已关直播挂机") { state = "未监控"; tone = "muted"; }
   else if (row.status_stale && row.status_updated) state = "状态已过期";
   else if (row.live_status == null) state = "等待检查";
   const fallback = "状态尚未确认，更新后可操作";
   return {
     ...row, live, healthy, state, tone, tasks,
+    watchMode: row.watch_mode || "account",
+    interactionPaused: interactionHold,
     gain: !row.tasks_stale && Number.isFinite(row.intimacy_gain) ? row.intimacy_gain : null,
     minutes: row.started ? Math.max(0, Math.floor((Date.now() / 1000 - row.started) / 60)) : 0,
     initial: Array.from(String(row.name || "?").trim())[0],

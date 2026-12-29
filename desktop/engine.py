@@ -23,6 +23,7 @@ from desktop.snapshot import (
     is_room_daily_complete,
     project_snapshot,
 )
+from bilioshi.services.account_plan import effective_member_config
 from bilioshi.application import AppContext
 from datetime import datetime, timedelta, timezone
 import logging
@@ -281,7 +282,13 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
             self.manual_reconnects = {room: request for room, request in self.manual_reconnects.items() if room in keep}
             self.worker_retries = {room: retry for room, retry in self.worker_retries.items() if room in keep}
             for room in list(self.workers):
-                if room not in keep:
+                member = next((m for m in members if m["room"] == room), None)
+                room_watch = (
+                    bool(effective_member_config(config, member).get("auto_watch"))
+                    if member
+                    else False
+                )
+                if room not in keep or not room_watch:
                     proc = self.workers.pop(room)
                     proc.terminate()
                     try:
@@ -519,15 +526,16 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
         with self.lock:
             if self.suspended:
                 return False, "账号当前未运行，请先切换到此账号。"
-            if not any(member["room"] == room for member in self.members):
+            member = next((m for m in self.members if m["room"] == room), None)
+            if member is None:
                 return False, "该直播间已不在关注列表中。"
             self.safety = self.application.safety_status()
             if blocks_watch(self.safety):
                 return False, "账号保护暂停中，请先处理账号异常。"
             if self.paused:
                 return False, "挂机已暂停，请先点击恢复挂机。"
-            if not self._live_watch_enabled():
-                return False, "已关闭此账号的直播自动挂机，请先在设置中开启后再重连。"
+            if not effective_member_config(self.config, member).get("auto_watch", True):
+                return False, "此房间或账号未开启看播，请先调整运行范围后再重连。"
             previous = self.manual_reconnects.get(room, {})
             now = time.time()
             if previous.get("cooldown_until", 0) > now:

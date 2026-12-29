@@ -98,6 +98,13 @@ const Icon = ({ name, size = 15, stroke = 1.6, className = "" }) => {
         <path d="M12 7.4V12l3.2 1.9" />
       </>
     ),
+    eye: (
+      <>
+        <path d="M2.5 12Q12 4 21.5 12Q12 20 2.5 12Z" />
+        <circle cx="12" cy="12" r="2.7" />
+      </>
+    ),
+    list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
     qr: (
       <>
         <rect x="4" y="4" width="6" height="6" rx="1.2" />
@@ -196,7 +203,7 @@ const Pulse = ({ size = 18, className = "" }) => {
     <svg
       width={size}
       height={size}
-      viewBox="0 0 120 120"
+      viewBox="6 11 110 98"
       fill="none"
       className={className}
       aria-hidden="true"

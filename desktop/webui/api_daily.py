@@ -14,25 +14,32 @@ from desktop.webui.api_helpers import _png_bytes_uri, _png_uri, _positive_id, _s
 
 
 class _ApiDailyMixin:
-    def resolve_member(self, query):
+    def resolve_member(self, query, account_id=None):
         if not isinstance(query, str) or not query.strip():
             return {"ok": False, "error": "请输入房间号、UID、主播昵称或链接。"}
+        target = self._account_target(account_id)
+        if not target:
+            return {"ok": False, "error": "账号不存在或已被移除。"}
 
         def resolve():
-            res = self._engine.application.resolve_candidates(query.strip())
+            app = target["app"]
+            res = app.resolve_candidates(query.strip())
             if isinstance(res, dict) and "type" in res:
                 if res["type"] == "found":
                     return {"ok": True, "member": res["data"]}
                 if res["type"] == "multiple":
                     return {"ok": True, "candidates": res["data"]}
                 return {"ok": False, "error": res.get("message") or "没有找到对应主播。"}
-            info = res if isinstance(res, dict) else self._engine.application.resolve(query.strip())
+            info = res if isinstance(res, dict) else app.resolve(query.strip())
             return {"ok": True, "member": info} if info else {
                 "ok": False, "error": "没有找到对应主播，请核对房间号、昵称或链接。"}
 
-        return self._run("resolve", resolve, mutating=False)
+        return self._run("resolve", resolve, mutating=False, allow_without_engine=True)
 
-    def add_member(self, query):
+    def add_member(self, query, account_id=None):
+        target = self._account_target(account_id)
+        if not target:
+            return {"ok": False, "error": "账号不存在或已被移除。"}
         if isinstance(query, dict):
             try:
                 uid = _positive_id(query.get("uid"))
@@ -43,26 +50,32 @@ class _ApiDailyMixin:
             candidate = {"uid": uid, "room": room, "name": name}
 
             def add_selected():
-                self._engine.application.add_members([candidate])
-                self._ui.apply_settings()
-                self._engine.check_now()
-                return {"ok": True, "member": candidate}
+                target["app"].add_members([candidate])
+                self._reload_target_members(target)
+                self._write_activity(target["root"], {
+                    "type": "members_changed", "source": "manual",
+                    "summary": f"添加主播 {candidate['name']}（房间 {candidate['room']}）",
+                })
+                return {"ok": True, "member": candidate, "account_id": target["id"]}
 
-            return self._run("add", add_selected)
+            return self._run("add", add_selected, allow_without_engine=True)
 
         if not isinstance(query, str) or not query.strip():
             return {"ok": False, "error": "请输入房间号、UID、主播昵称或链接。"}
 
         def add():
-            info = self._engine.application.resolve(query.strip())
+            info = target["app"].resolve(query.strip())
             if not info:
                 return {"ok": False, "error": "没有找到对应主播，请核对房间号、昵称或链接。"}
-            self._engine.application.add_members([info])
-            self._ui.apply_settings()
-            self._engine.check_now()
-            return {"ok": True, "member": info}
+            target["app"].add_members([info])
+            self._reload_target_members(target)
+            self._write_activity(target["root"], {
+                "type": "members_changed", "source": "manual",
+                "summary": f"添加主播 {info.get('name', '')}（房间 {info.get('room', '')}）",
+            })
+            return {"ok": True, "member": info, "account_id": target["id"]}
 
-        return self._run("add", add)
+        return self._run("add", add, allow_without_engine=True)
 
     def _cancel_settle_timers(self):
         with self._state:
@@ -118,7 +131,10 @@ class _ApiDailyMixin:
             previous.cancel()
         timer.start()
 
-    def _execute_daily_for_target(self, account_id=None, *, only_task=None, refresh_only=False, manual=True):
+    def _execute_daily_for_target(
+        self, account_id=None, *, only_task=None, refresh_only=False, manual=True,
+        candidate_videos=None, coin_quota=None, coin_with_like=None,
+    ):
         target_id = account_id or self._view_account_id() or self._active_account_id()
         if target_id == ALL_ACCOUNTS:
             target_id = self._active_account_id()
@@ -132,10 +148,19 @@ class _ApiDailyMixin:
         elif self._engine is not None:
             engine = self._engine
         if engine is not None:
+            if candidate_videos is None and coin_quota is None:
+                return engine.execute_daily_sync(
+                    only_task=only_task, refresh_only=refresh_only, manual=manual,
+                ), ""
+            extra = {}
+            if candidate_videos is not None:
+                extra["candidate_videos"] = candidate_videos
+            if coin_quota is not None:
+                extra["coin_quota"] = coin_quota
+            if coin_with_like is not None:
+                extra["coin_with_like"] = bool(coin_with_like)
             return engine.execute_daily_sync(
-                only_task=only_task,
-                refresh_only=refresh_only,
-                manual=manual,
+                only_task=only_task, refresh_only=refresh_only, manual=manual, **extra,
             ), ""
         if self._store is not None:
             if not target_id or not self._store.has(target_id):
@@ -164,19 +189,25 @@ class _ApiDailyMixin:
             if refresh_only:
                 res = app.daily_status(do_coin=do_coin, coin_target=coin_target)
             else:
-                if only_task == "coin":
+                extra = {}
+                if candidate_videos is not None and coin_quota is None:
+                    do_coin = False
+                    coin_target = 0
+                    extra["candidate_videos"] = candidate_videos
+                elif coin_quota is not None:
                     do_coin = True
-                    if coin_target <= 0:
-                        coin_target = 5
-                res = app.run_daily(
-                    do_coin=do_coin,
-                    coin_target=coin_target,
-                    prefer_medals=bool(config.get("prefer_medals", True)),
-                    coin_with_like=bool(config.get("coin_with_like", False)),
-                    only_task=only_task,
-                    members=members,
-                    manual=manual,
-                )
+                    extra["candidate_videos"] = candidate_videos or []
+                    extra["coin_quota"] = coin_quota
+                run_kwargs = {
+                    "do_coin": do_coin, "coin_target": coin_target,
+                    "prefer_medals": bool(config.get("prefer_medals", True)),
+                    "coin_with_like": (
+                        bool(coin_with_like) if coin_with_like is not None
+                        else bool(config.get("coin_with_like", False))
+                    ),
+                    "only_task": only_task, "members": members, "manual": manual,
+                }
+                res = app.run_daily(**run_kwargs, **extra)
         finally:
             if running_key:
                 with self._state:
@@ -201,104 +232,81 @@ class _ApiDailyMixin:
 
         return self._run("refresh_daily", refresh, mutating=False, allow_without_engine=True)
 
-    def run_daily(self, only_task=None, account_id=None):
-        if only_task not in (None, "", "watch", "share", "coin"):
-            return {"ok": False, "error": "未知签到任务类型。"}
-        task = only_task or None
-
-        def execute():
-            res, err = self._execute_daily_for_target(
-                account_id,
-                only_task=task,
-                refresh_only=False,
-                manual=True,
-            )
-            if err:
-                return {"ok": False, "error": err}
-            if not isinstance(res, dict):
-                return {"ok": False, "error": "每日签到执行失败，稍后重试。"}
-            ok = bool(res.get("ok"))
-            tasks = res.get("tasks") or []
-            failed = [
-                str(t.get("error") or t.get("message") or "未完成")
-                for t in tasks
-                if isinstance(t, dict) and not t.get("success")
-            ]
-            share_limited = any(
-                isinstance(t, dict)
-                and t.get("task") == "share"
-                and bool(t.get("limited"))
-                and bool(t.get("skipped"))
-                for t in tasks
-            )
-            gain = int(res.get("submitted_gain") or 0)
-            if ok and share_limited:
-                msg = (
-                    "已提交今日任务（分享接口受限已跳过，其余正常）"
-                    if gain > 0
-                    else "其余任务已完成，分享接口暂受限已跳过（可稍后重试）"
-                )
-            elif ok and gain > 0:
-                msg = f"已完成今日签到（本次 +{gain} 经验）"
-            elif ok:
-                msg = "今日经验任务已全部完成"
-            else:
-                msg = failed[0] if failed else (res.get("error") or "部分任务未完成")
+    def run_daily(self, only_task=None, account_id=None, preview_token=None):
+        if not preview_token:
             return {
-                "ok": ok,
-                "daily": res,
-                **({"message": msg} if ok else {"error": msg}),
+                "ok": False,
+                "needs_preview": True,
+                "error": "请先预览并确认本次签到内容；投币请使用投币预览。",
             }
+        return self.confirm_daily_preview(preview_token, account_id)
 
-        return self._run("run_daily", execute, allow_without_engine=True)
-
-    def _fetch_medals(self):
-        signature = _signature(self._root / "credentials.json")
-        medals = self._engine.application.medals()
-        if signature != _signature(self._root / "credentials.json"):
+    def _fetch_medals(self, account_id=None):
+        target = self._account_target(account_id)
+        if not target:
+            raise ValueError("账号不存在")
+        root = Path(target["root"])
+        signature = _signature(root / "credentials.json")
+        medals = target["app"].medals()
+        if signature != _signature(root / "credentials.json"):
             raise ValueError("Login changed while fetching medals")
-        members = read_json(self._root / "members.json", [])
+        members = read_json(root / "members.json", [])
         watched = {member["room"] for member in members}
         rows = [{**member, "watched": member["room"] in watched} for member in medals]
         rows.sort(key=lambda row: (row["watched"], -int(row.get("level") or 0), row["room"]))
         with self._cache_lock:
-            self._medals_cache = signature, rows
+            caches = getattr(self, "_medals_caches", None)
+            if caches is None:
+                caches = self._medals_caches = {}
+            caches[(str(root), signature)] = rows
         return rows
 
-    def medals(self):
+    def medals(self, account_id=None):
+        target = self._account_target(account_id)
+        if not target:
+            return {"ok": False, "error": "账号不存在。"}
+
         def fetch():
             try:
-                return {"ok": True, "medals": self._fetch_medals()}
+                return {"ok": True, "medals": self._fetch_medals(target["id"])}
             except (ValueError, RuntimeError):
                 logging.exception("Fetching medal list failed")
                 return {"ok": False, "need_login": True, "error": "粉丝牌读取失败，请检查登录和网络后重试。"}
 
-        return self._run("medals", fetch, mutating=False)
+        return self._run(f"medals:{target['id']}", fetch, mutating=False, allow_without_engine=True)
 
-    def import_medals(self, uids):
+    def import_medals(self, uids, account_id=None):
         try:
             if not isinstance(uids, list) or not uids:
                 raise ValueError("No selection")
             selected = {_positive_id(uid) for uid in uids}
         except ValueError:
             return {"ok": False, "error": "请选择有效的粉丝牌主播。"}
+        target = self._account_target(account_id)
+        if not target:
+            return {"ok": False, "error": "账号不存在。"}
 
         def import_selected():
+            root = Path(target["root"])
+            signature = _signature(root / "credentials.json")
             with self._cache_lock:
-                cached = self._medals_cache
-            rows = (cached[1] if cached and cached[0] == _signature(self._root / "credentials.json")
-                    else self._fetch_medals())
-            members = read_json(self._root / "members.json", [])
+                rows = getattr(self, "_medals_caches", {}).get((str(root), signature))
+            if rows is None:
+                rows = self._fetch_medals(target["id"])
+            members = read_json(root / "members.json", [])
             watched = {member["room"] for member in members}
             additions = [member for member in rows if member["uid"] in selected and member["room"] not in watched]
             if not additions:
                 return {"ok": False, "error": "没有可导入的新主播。"}
-            self._engine.application.add_members(additions)
-            self._ui.apply_settings()
-            self._engine.check_now()
-            return {"ok": True, "count": len(additions)}
+            target["app"].add_members(additions)
+            self._reload_target_members(target)
+            self._write_activity(root, {
+                "type": "members_changed", "source": "manual",
+                "summary": f"从粉丝牌同步导入 {len(additions)} 位主播",
+            })
+            return {"ok": True, "count": len(additions), "account_id": target["id"]}
 
-        return self._run("import", import_selected)
+        return self._run("import", import_selected, allow_without_engine=True)
 
     def _member_uids(self, root):
         key = str(root)

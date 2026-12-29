@@ -21,6 +21,22 @@ function accountStateLabel(account) {
   if (account.status === "blocked") return { label: "保护暂停", tone: "warn" };
   if (!account.signed_in || account.status === "needs_login") return { label: "登录失效", tone: "warn" };
   if (account.global_paused) return { label: "全局暂停", tone: "muted" };
+  if (account.paused || account.plan?.paused) return { label: "全部已暂停", tone: "muted" };
+  if (account.plan?.mode_label) {
+    const running = Boolean(account.engine_active || account.running);
+    if (account.plan.raw_mode === "off" || account.auto_watch === false) {
+      return { label: account.auto_daily_exp === false ? "仅在线提醒" : "仅签到与提醒", tone: "muted" };
+    }
+    if (!running) {
+      return account.plan.mode === "notify"
+        ? { label: "仅开播提醒（未运行）", tone: "muted" }
+        : { label: `${account.plan.mode_label}（未运行）`, tone: "muted" };
+    }
+    return {
+      label: account.plan.mode === "notify" ? "监控中 · 仅提醒" : account.plan.mode === "interact" ? "观看与互动中" : "自动观看中",
+      tone: account.plan.mode === "notify" ? "muted" : "live",
+    };
+  }
   if (account.running) {
     if (account.auto_watch === false) {
       return account.auto_daily_exp === false

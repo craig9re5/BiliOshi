@@ -21,16 +21,16 @@ def action_reason(snap, row, action, pending=False, now=None):
         return "界面状态异常，请先点击“重试界面”。"
     if hold.get("blocked"):
         if hold.get("kind") in ("auth", "credentials"):
-            return "登录已失效，请点击上方“重新扫码登录”。"
+            return "登录已失效，请点击“重新扫码登录”。"
         if hold.get("scope") == "interaction":
             if action != "reconnect":
                 if hold.get("until"):
                     return "互动保护冷却中（看播正常继续），到时自动恢复。"
-                return "互动操作保护暂停（看播正常继续），请先点击上方“解除异常暂停”。"
+                return "互动操作保护暂停（看播正常继续），请先点击本房间的“查看原因与恢复”完成核对。"
         elif hold.get("until"):
             return "账号冷却中，到时自动恢复；可打开直播间核对。"
         else:
-            return "账号保护暂停，请先点击上方“解除异常暂停”。"
+            return "账号保护暂停，请先点击“查看原因与恢复”完成核对。"
     if snap.get("global_paused"):
         return "全部挂机已暂停，请先点击“恢复全部挂机”。"
     if snap.get("paused"):
@@ -57,6 +57,8 @@ def action_reason(snap, row, action, pending=False, now=None):
         return "主播已下播，开播后可以操作。"
     if action == "redo" and row.get("no_medal"):
         return "尚未拥有该主播粉丝牌，加入粉丝团后即可操作。"
+    if action in ("redo", "reconnect") and row.get("auto_watch") is False:
+        return "此房间或账号未开启看播，请先调整运行范围。"
     if action == "wear" and not row.get("medal_name"):
         return "没有可佩戴的粉丝牌，可先同步粉丝牌。"
     return "" if action != "reconnect" else "连接尚未就绪，请立即检查后重试。"
@@ -83,7 +85,7 @@ def recovery_route(snap):
         if hold.get("next_probe_at"):
             probe_at = time.strftime("%H:%M:%S", time.localtime(hold["next_probe_at"]))
             msg = f"{msg} 下次自动复检 {probe_at}。"
-        return {"action": "safety", "label": "解除异常暂停", "message": msg}
+        return {"action": "safety", "label": "查看原因与恢复", "message": msg}
     if snap.get("global_paused"):
         return {"action": "resume_global", "label": "恢复全部挂机", "message": "全部挂机已暂停，点击“恢复全部挂机”继续运行。"}
     if snap.get("paused"):

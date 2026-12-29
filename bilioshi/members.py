@@ -55,9 +55,35 @@ def validate_members(members):
             raise ValueError("成员需要名称、正整数 UID 和房间号，名称不能包含逗号")
         if member["room"] in rooms or member["name"] in names:
             raise ValueError("成员名称和直播间号不能重复")
+        if "watch_mode" in member and member["watch_mode"] not in ("account", "notify", "watch"):
+            raise ValueError("主播运行范围必须为 account、notify 或 watch")
         rooms.add(member["room"])
         names.add(member["name"])
     return members
+
+
+def set_member_watch_mode(root, room, mode):
+    from .runtime import update_json
+
+    if mode not in ("account", "notify", "watch"):
+        raise ValueError("未知的主播运行范围")
+    changed = [False]
+
+    def update(saved):
+        members = [dict(item) for item in (saved or [])]
+        for item in members:
+            if item.get("room") == room:
+                changed[0] = True
+                if mode == "account":
+                    item.pop("watch_mode", None)
+                else:
+                    item["watch_mode"] = mode
+        return validate_members(members)
+
+    result = update_json(root / "members.json", update, [])
+    if not changed[0]:
+        raise ValueError("该主播已不在关注列表中")
+    return result
 
 
 MEMBERS = DEFAULT_MEMBERS

@@ -22,7 +22,7 @@ def _is_stopping():
     return bool(event is not None and event.is_set())
 
 
-def _sync_live_policy(task_runner, tasks_schedule, root, state_cache):
+def _sync_live_policy(task_runner, tasks_schedule, root, state_cache, member=None):
     """Hot-reload reaction switches when settings.json changes mid-stream."""
     settings_path = root / "settings.json"
     sig = file_stat_signature(settings_path)
@@ -35,6 +35,10 @@ def _sync_live_policy(task_runner, tasks_schedule, root, state_cache):
         return
     if not isinstance(saved, dict):
         return
+    if member is not None:
+        from .account_plan import effective_member_config
+
+        saved = effective_member_config(saved, member)
     revive = bool(saved.get("auto_revive", getattr(task_runner, "auto_revive", True)))
     intimacy = bool(saved.get("auto_danmaku_intimacy", getattr(task_runner, "auto_intimacy", True)))
     like = bool(saved.get("auto_like", getattr(task_runner, "auto_like", False)))
@@ -296,6 +300,7 @@ def watch_room(
             auto_revive=auto_revive,
             auto_intimacy=auto_intimacy,
             watch_only=effective_watch_only,
+            policy_member=member,
         )
     return _watch_duration(
         chain,
@@ -330,7 +335,7 @@ def _watch_until_offline(
     progress_monitor=None,
     auto_revive=None,
     auto_intimacy=None,
-    watch_only=False,
+    watch_only=False, policy_member=None,
 ):
     title_str = f"「{title}」" if title else ""
     start_clock = time.strftime("%H:%M")
@@ -478,7 +483,7 @@ def _watch_until_offline(
         if result and progress_monitor:
             progress_monitor.maybe_recover(chain)
         if not watch_only and policy_root is not None:
-            _sync_live_policy(task_runner, tasks, policy_root, policy_cache)
+            _sync_live_policy(task_runner, tasks, policy_root, policy_cache, policy_member)
             auto_revive = getattr(task_runner, "auto_revive", auto_revive)
             auto_intimacy = getattr(task_runner, "auto_intimacy", auto_intimacy)
             send_danmaku = bool(

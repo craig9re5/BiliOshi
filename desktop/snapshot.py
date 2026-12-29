@@ -14,6 +14,65 @@ from bilioshi.services.watch_progress import (
 from bilioshi.services.account_plan import effective_member_config, member_watch_mode
 
 
+def project_inactive_rows(account_id, members, saved_rows):
+    """Use the current follow list and only stable details from the same room owner."""
+    previous = {
+        (row["room"], row["uid"]): row
+        for row in (saved_rows if isinstance(saved_rows, list) else [])
+        if isinstance(row, dict) and type(row.get("room")) is int and type(row.get("uid")) is int
+    }
+    rows = []
+    for member in members:
+        room, uid = member["room"], member["uid"]
+        old = previous.get((room, uid), {})
+        rows.append({
+            "room": room, "uid": uid, "name": member["name"], "account_id": account_id,
+            "avatar_url": old.get("avatar_url", ""),
+            "medal_name": old.get("medal_name", ""), "medal_level": old.get("medal_level", 0),
+            "last_live_status": old.get("live_status"),
+            "last_checked_at": old.get("status_updated") or old.get("updated") or 0,
+            "watch_mode": member_watch_mode(member), "auto_watch": False,
+            "inactive": True, "active": False, "live_status": None, "phase": "未监控",
+            "status_stale": True, "tasks_stale": True, "tasks_updated": 0,
+            "heartbeat_healthy": False, "heartbeat_stale": False, "last_heartbeat": None,
+            "reconnecting": False, "reconnect_allowed": False, "reconnect_message": "",
+            "worker_retry": {}, "connection_warning": "", "wake_grace": False,
+            "watch_progress": {}, "watch_note": "", "watch_warning": "", "task_error": "",
+            "intimacy_gain": None, "medals_at": 0, "daily_complete": False,
+            "no_medal": False, "tasks": [], "reach_free_intimacy_limit": False,
+        })
+    return rows
+
+
+def _observation_ttl(config):
+    return max(180, number(config.get("check_minutes"), 30) * 60 + 180)
+
+
+def saved_room_totals(status, members, config, *, now, running, live_monitoring):
+    """Account tabs read saved status without waiting for the room engine lock."""
+    ttl = _observation_ttl(config)
+    if (not running or status.get("stale") or status.get("exited") or status.get("suspended")
+            or not 0 <= now - number(status.get("updated")) <= ttl):
+        return 0, None, True
+    if not live_monitoring or not isinstance(status.get("rows"), list):
+        return 0, None, False
+    owners = {m["room"]: m["uid"] for m in members}
+    same_day = status.get("today") == task_day()
+    live, gain = 0, None
+    for item in status["rows"]:
+        if (not isinstance(item, dict) or type(item.get("room")) is not int
+                or type(item.get("uid")) is not int or owners.get(item["room"]) != item["uid"]):
+            continue
+        if (item.get("live_status") == 1 and not item.get("status_stale")
+                and 0 <= now - number(item.get("status_updated")) <= ttl):
+            live += 1
+        value = item.get("intimacy_gain")
+        if (same_day and type(value) is int and value >= 0
+                and 0 <= now - number(item.get("medals_at")) <= ttl):
+            gain = (gain or 0) + value
+    return live, gain, False
+
+
 def project_snapshot(engine, states, now):
     import datetime
 
@@ -26,11 +85,8 @@ def project_snapshot(engine, states, now):
     auto_watch = bool(engine.config.get("auto_watch", True))
     notify_on_live = bool(engine.config.get("notify_on_live", True))
     live_monitoring = auto_watch or notify_on_live
-    confirm_window = (
-        max(180, engine.config.get("check_minutes", 30) * 60 + 180)
-        if live_monitoring
-        else max(86400, engine.config.get("check_minutes", 30) * 60 + 180)
-    )
+    ttl = _observation_ttl(engine.config)
+    confirm_window = ttl if live_monitoring else max(86400, ttl)
     return {
         "paused": engine.paused,
         "safety": safety_state,
@@ -304,7 +360,7 @@ def project_row(engine, member, state, now):
     medal = engine.medals.get(uid) or engine.medals.get(str(uid)) or {}
     task_entry = engine.tasks.get(room_str, {})
     live_info = engine.statuses.get(room_str, {})
-    ttl = max(180, engine.config.get("check_minutes", 30) * 60 + 180)
+    ttl = _observation_ttl(engine.config)
     observed = engine.status_times.get(room_str, 0)
     status_stale = not observed or now - observed > ttl
     query_error = engine.status_errors.get(room_str, "")

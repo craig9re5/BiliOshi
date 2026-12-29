@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from bilioshi.accounts import AccountStore
 from bilioshi.qr_login import PollResult
-from bilioshi.runtime import save_login
+from bilioshi.runtime import save_login, task_day, write_json
 from bilioshi.secret_store import FORMAT
 from desktop.host import AccountHost
 from desktop.webui.api import Api
@@ -120,10 +120,15 @@ class AccountWebUiTests(unittest.TestCase):
 
     def test_snapshot_keeps_active_top_level_and_adds_inactive_view(self):
         view_root = self.store.account_root("uid-2")
+        write_json(view_root / "members.json", [
+            {"room": 2, "uid": 1, "name": "新名称"},
+            {"room": 3, "uid": 4, "name": "新房主"},
+        ])
         (view_root / "status.json").write_text(json.dumps({
             "account": "账号2", "updated": time.time(), "safety": {"blocked": False},
             "rows": [{"room": 2, "uid": 1, "name": "A", "live_status": 1, "heartbeat_healthy": True,
-                      "watch_warning": "上一次的提醒", "intimacy_gain": 75}],
+                      "watch_warning": "上一次的提醒", "medal_name": "保留", "intimacy_gain": 75},
+                     {"room": 3, "uid": 3, "name": "旧房主", "medal_name": "旧粉丝牌"}],
         }))
         self.api.set_view_account("uid-2")
 
@@ -134,8 +139,14 @@ class AccountWebUiTests(unittest.TestCase):
         self.assertEqual(snap["view_account_id"], "uid-2")
         self.assertEqual(snap["account"], "账号1")
         self.assertEqual(len(snap["accounts"]), 2)
+        stopped = next(a for a in snap["accounts"] if a["id"] == "uid-2")
+        self.assertEqual(stopped["live_room_count"], 0)
+        self.assertIsNone(stopped["gain"])
         self.assertTrue(snap["view"]["inactive"])
         self.assertEqual(snap["view"]["account_id"], "uid-2")
+        self.assertEqual([r["name"] for r in snap["view"]["rows"]], ["新名称", "新房主"])
+        self.assertEqual(snap["view"]["rows"][0]["medal_name"], "保留")
+        self.assertFalse(snap["view"]["rows"][1].get("medal_name"))
         self.assertIsNone(snap["view"]["rows"][0]["live_status"])
         self.assertTrue(snap["view"]["rows"][0]["status_stale"])
         self.assertFalse(snap["view"]["rows"][0]["heartbeat_healthy"])
@@ -230,6 +241,9 @@ class AccountWebUiTests(unittest.TestCase):
         from bilioshi.members import load_account_members
 
         before_main = (self.store.account_root("uid-1") / "members.json").read_bytes()
+        write_json(self.store.account_root("uid-2") / "state/last-snapshot.json", {
+            "rows": [{"room": 123, "uid": 456, "name": "已移除"}],
+        })
         with patch.object(FakeEngine, "check_now") as check:
             with patch.object(AppContext, "resolve", return_value={"name": "新主播", "uid": 99, "room": 990}):
                 added = self.api.add_member("99")
@@ -238,6 +252,11 @@ class AccountWebUiTests(unittest.TestCase):
             self.assertEqual((self.store.account_root("uid-1") / "members.json").read_bytes(), before_main)
             added_rooms = [m["room"] for m in load_account_members(self.store.account_root("uid-2"))]
             self.assertIn(990, added_rooms)
+            self.assertEqual([r["room"] for r in self.api.snapshot()["view"]["rows"]], [990])
+            removed = self.api.remove_members([990], "uid-2")
+            self.assertEqual(self.api.snapshot()["view"]["rows"], [])
+            self.assertTrue(self.api.undo_remove_members(removed["undo_token"], "uid-2")["ok"])
+            self.assertEqual([r["room"] for r in self.api.snapshot()["view"]["rows"]], [990])
             self.assertFalse(self.api.check_now()["ok"])
             self.assertFalse(self.api.set_paused(True)["ok"])
             check.assert_not_called()
@@ -468,14 +487,31 @@ class AccountWebUiTests(unittest.TestCase):
         )
 
     def test_stopping_account_keeps_view_in_place(self):
+        root = self.store.account_root("uid-2")
+        members = [{"room": 2, "uid": 1, "name": "甲"}, {"room": 3, "uid": 4, "name": "乙"}]
+        write_json(root / "members.json", members)
         self.api.set_account_running("uid-2", True)
         self.api.switch_account("uid-2")
         self.assertEqual(self.host.view_id, "uid-2")
+        now = time.time()
+        write_json(root / "status.json", {
+            "updated": now, "today": task_day(),
+            "rows": [
+                {**members[0], "live_status": 1, "status_updated": now,
+                 "intimacy_gain": 19, "medals_at": now - 86400},
+                {**members[1], "live_status": 1, "status_updated": now - 86400,
+                 "intimacy_gain": 23, "medals_at": now},
+            ],
+        })
+        summary = self.host.account_summary("uid-2")
+        self.assertEqual((summary["live_room_count"], summary["gain"]), (1, 23))
         res = self.api.set_account_running("uid-2", False)
         self.assertTrue(res["ok"])
         self.assertEqual(self.host.view_id, "uid-2")
         self.assertEqual(self.host.active_id, "uid-1")
         self.assertIsNone(self.host.engine_for("uid-2"))
+        stopped = self.host.account_summary("uid-2")
+        self.assertEqual((stopped["live_room_count"], stopped["gain"]), (0, None))
 
     def test_daily_only_account_does_not_report_live_watching_or_concurrent_tray(self):
         from types import SimpleNamespace

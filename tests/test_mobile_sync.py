@@ -196,6 +196,15 @@ class MobileSyncTests(unittest.TestCase):
         self.assertEqual(anon_acct["rooms"][0]["name"], "主播 1")
         self.assertEqual(anon_acct["rooms"][0]["medal_name"], "")
 
+        write_json(acc_root / "status.json", host.engine_for(row["id"]).snapshot())
+        host.set_account_running(row["id"], False)
+        stopped = build_readonly_snapshot(host, now=now)["accounts"][0]
+        self.assertEqual(stopped["live_room_count"], 0)
+        self.assertIsNone(stopped["today_gain"])
+        self.assertTrue(stopped["rooms"][0]["inactive"])
+        self.assertFalse(stopped["rooms"][0]["heartbeat_healthy"])
+        self.assertEqual(stopped["rooms"][0]["tasks"], [])
+
     def test_syncer_deduplicates_unchanged_snapshots_and_masks_auth_errors(self):
         token = "synthetic-mobile-write-token-abcdef"
         save_mobile_sync_settings(

@@ -22,6 +22,7 @@ from bilioshi.redaction import _SECRET_KEYS, forget_secrets, redact, redact_path
 from bilioshi.runtime import APP_VERSION, file_stat_signature, read_json, task_day, write_json
 from bilioshi.safety import blocks_watch, describe_hold
 from bilioshi.secret_store import discard, is_envelope, seal, unseal
+from desktop.snapshot import project_inactive_rows
 from desktop.storage import load_config, resolve_auto_watch
 
 _DEFAULT_READ_JSON = read_json
@@ -545,18 +546,13 @@ def _project_one_account(
         cfg = {}
 
     raw_rows = snap_src.get("rows") if isinstance(snap_src.get("rows"), list) else []
-    if not raw_rows and members:
-        raw_rows = [
-            {"room": m.get("room"), "uid": m.get("uid"), "name": m.get("name", ""), "inactive": True, "status_stale": True, "tasks_stale": True}
-            for m in members
-            if m.get("room")
-        ]
+    stale = not isinstance(live_snap, dict) or bool(snap_src.get("stale") or snap_src.get("suspended"))
+    if stale or not raw_rows:
+        raw_rows = project_inactive_rows(account_id, members, raw_rows)
     rooms = _project_rooms(raw_rows, anonymous=anonymous)
 
-    gain = summary.get("gain")
-    if gain is None:
-        gains = [r["intimacy_gain"] for r in rooms if type(r.get("intimacy_gain")) is int]
-        gain = sum(gains) if gains else None
+    gains = [r["intimacy_gain"] for r in rooms if type(r.get("intimacy_gain")) is int]
+    gain = sum(gains) if gains else None
 
     display_name = str(
         summary.get("name")
@@ -591,7 +587,7 @@ def _project_one_account(
             (live_snap or {}).get("updated") or summary.get("snapshot_at") or disk_snap.get("updated"),
             0,
         ),
-        "stale": bool(summary.get("stale")) if live_snap is None else False,
+        "stale": stale,
         "safety": safety,
         "profile": _project_profile(live_snap, daily_obj, profile_cache),
         "daily": _project_daily(daily_obj, today),

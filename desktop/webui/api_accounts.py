@@ -15,10 +15,11 @@ from bilioshi.growth import CHINA_TZ, load_history
 from bilioshi.members import load_account_members, load_members
 from bilioshi.runtime import read_json, task_day, update_json
 from bilioshi.safety import describe_hold, format_task_errors
-from bilioshi.services.account_plan import account_plan_summary, member_watch_mode
+from bilioshi.services.account_plan import account_plan_summary
 from bilioshi.services.support_summary import build_support_summary
 from bilioshi.secret_store import is_envelope
 from desktop.interaction import recovery_route
+from desktop.snapshot import project_inactive_rows
 from desktop.webui.api_helpers import _SETTING_FLAGS, _positive_id, _public, _signature
 
 
@@ -33,30 +34,6 @@ class _ApiAccountsMixin:
             "do_coin", "coin_target", "notify_on_live",
             "plan",
         )}
-
-    def _inactive_rows(self, root, account_id, raw_rows):
-        members = load_account_members(root)
-        by_room = {item.get("room"): item for item in members}
-        rows = copy.deepcopy(raw_rows)
-        if not rows:
-            rows = [{"room": m["room"], "uid": m["uid"], "name": m.get("name", "")} for m in members]
-        for row in rows:
-            member = by_room.get(row.get("room"), {})
-            last_status = row.get("live_status")
-            row.update(
-                account_id=account_id, active=False, live_status=None,
-                status_stale=True, tasks_stale=True, inactive=True,
-                last_live_status=last_status,
-                last_checked_at=row.get("status_updated") or row.get("updated") or 0,
-                watch_mode=member_watch_mode(member), auto_watch=False,
-                heartbeat_healthy=False, heartbeat_stale=False, last_heartbeat=None,
-                reconnecting=False, reconnect_allowed=False, reconnect_message="",
-                worker_retry={}, connection_warning="", wake_grace=False,
-                watch_progress={}, watch_note="", watch_warning="", task_error="",
-                intimacy_gain=None, medals_at=0, tasks_updated=0, daily_complete=False,
-                no_medal=False, tasks=[], reach_free_intimacy_limit=False,
-            )
-        return rows
 
     @staticmethod
     def _attach_plan(view, settings, *, running, paused):
@@ -188,8 +165,8 @@ class _ApiAccountsMixin:
             settings["coin_target"] = 5
             settings["run_mode"] = "stable"
             settings["check_minutes"] = 5
-        rows = copy.deepcopy(status.get("rows") or [])
-        rows = self._inactive_rows(root, account_id, rows)
+        members = load_account_members(root)
+        rows = project_inactive_rows(account_id, members, status.get("rows"))
         hold = status.get("safety")
         if not isinstance(hold, dict):
             hold = {"blocked": False}
@@ -198,7 +175,7 @@ class _ApiAccountsMixin:
         if summary.get("state") == "protection" and not hold.get("blocked"):
             hold = {"blocked": True, "kind": "review", "reason": "账号保护暂停"}
         if hold.get("blocked") and "steps" not in hold:
-            hold = {**hold, **describe_hold(hold, load_account_members(root))}
+            hold = {**hold, **describe_hold(hold, members)}
         daily, profile = self._load_daily_cache(root)
         signed_in = bool(summary.get("signed_in", False))
         daily_user_name = str(profile.get("name") or "").strip() if isinstance(profile, dict) else ""
@@ -244,7 +221,14 @@ class _ApiAccountsMixin:
             "operations": {"controls": {}, "rooms": {}},
             "active": False,
             "inactive": True,
-            "engine_busy": False,
+            "running": False,
+            "stale": True,
+            "checking": False,
+            "error": "",
+            "tasks": {},
+            "medals": {},
+            "medals_at": 0,
+            "engine_busy": bool(live_engine is not None and not live_engine.suspended),
             "closing": self._closing.is_set(),
             "ui_error": "",
             "notifications": {"available": False},

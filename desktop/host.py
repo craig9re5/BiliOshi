@@ -30,6 +30,7 @@ from desktop.daily_scheduler import (
     next_daily_action,
 )
 from desktop.engine import Engine
+from desktop.snapshot import saved_room_totals
 from desktop.storage import initialize, resolve_auto_watch
 from desktop.windows import Job
 
@@ -751,7 +752,7 @@ class AccountHost:
             status = {}
         if not isinstance(status, dict):
             status = {}
-        if engine is not None and isinstance(getattr(engine, "members", None), list):
+        if engine is not None and not engine.suspended and isinstance(getattr(engine, "members", None), list):
             members = engine.members
         else:
             members = self._cached_account_members(root)
@@ -808,22 +809,9 @@ class AccountHost:
         do_coin = bool(engine_config.get("do_coin", False))
         coin_target = max(0, min(5, int(engine_config.get("coin_target", 5) or 0)))
         live_monitoring = auto_watch or notify_on_live
-        rows = status.get("rows") if isinstance(status.get("rows"), list) else []
-        live = (
-            sum(
-                1 for item in rows
-                if isinstance(item, dict) and item.get("live_status") == 1
-            )
-            if live_monitoring
-            else 0
+        live, gain, stale = saved_room_totals(
+            status, members, engine_config, now=time.time(), running=running, live_monitoring=live_monitoring,
         )
-        gain = None
-        for item in rows:
-            if not isinstance(item, dict):
-                continue
-            value = item.get("intimacy_gain")
-            if isinstance(value, (int, float)):
-                gain = value if gain is None else gain + value
         if safety_data.get("blocked") and "steps" not in safety_data:
             safety_data = {**safety_data, **describe_hold(safety_data, members)}
         return {
@@ -845,7 +833,7 @@ class AccountHost:
             "live_room_count": live,
             "gain": gain,
             "snapshot_at": status.get("updated", 0),
-            "stale": bool(status.get("stale") or status.get("exited")),
+            "stale": stale,
             "safety": safety_data,
             "account": status.get("account", ""),
         }

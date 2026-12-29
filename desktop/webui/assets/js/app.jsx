@@ -634,9 +634,18 @@ function App() {
     }
     if (!members && targetId === viewId) members = (viewed.rows || []).map((row) => ({ name: row.name, uid: row.uid, room: row.room }));
     const targetAccount = accounts.find((item) => item.id === targetId);
+    let initialMode = (targetId === viewId ? viewed.plan?.mode : targetAccount?.plan?.mode) || "notify";
+    let initialDaily = targetId === viewId ? viewedSettings.auto_daily_exp !== false : Boolean(targetAccount?.plan?.auto_daily_exp ?? targetAccount?.auto_daily_exp);
+    try {
+      const state = await call("onboarding_state", targetId);
+      if (state?.ok) {
+        if (state.mode) initialMode = state.mode;
+        if (typeof state.auto_daily_exp === "boolean") initialDaily = state.auto_daily_exp;
+      }
+    } catch {}
     setOnboarding({
       accountId: targetId, accountName: targetAccount?.name || targetAccount?.account || "当前账号",
-      initialMembers: members || [], auto,
+      initialMembers: members || [], initialMode, initialDaily, auto,
     });
   };
 
@@ -1166,7 +1175,7 @@ function App() {
 
       {onboarding && (
         <window.OnboardingModal accountId={onboarding.accountId} accountName={onboarding.accountName}
-          initialMembers={onboarding.initialMembers} busy={onboardingBusy}
+          initialMembers={onboarding.initialMembers} initialMode={onboarding.initialMode} initialDaily={onboarding.initialDaily} busy={onboardingBusy}
           onCancel={cancelOnboarding} onComplete={completeOnboarding} />
       )}
       {qr && <window.QrModal qr={qr} onClose={closeQr} onRetry={() => openQr(qr.account_id || "")} />}

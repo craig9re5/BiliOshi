@@ -395,7 +395,7 @@
     onboarding_state(accountId) {
       const a = getAcc(accountId);
       const needed = location.hash === "#onboarding" && !onboardingCheckedSession.has(a.id);
-      return { ok: true, needed, account_id: a.id, account_name: a.name, members: a.rows.map((r) => ({ name: r.name, uid: r.uid, room: r.room })) };
+      return { ok: true, needed, account_id: a.id, account_name: a.name, mode: a.settings.auto_watch ? ((a.settings.auto_revive || a.settings.auto_danmaku_intimacy) ? "interact" : "watch") : "notify", auto_daily_exp: a.settings.auto_daily_exp, members: a.rows.map((r) => ({ name: r.name, uid: r.uid, room: r.room })) };
     },
     complete_onboarding(payload, accountId) {
       const a = getAcc(accountId);

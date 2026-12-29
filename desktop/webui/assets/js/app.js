@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"23d77079d94c02294fe6bf920838ff203a037a1fd553bc7d4253fb035d43a394","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"28634e63afe4ae01d26f2f1a06d030e4a29489bba7c848ac73fd9beae5b61791"} */
+/* BiliOshi JSX {"code_sha256":"8434727ac9b0ae517a50a9e71e6d66a8f4f0255de844b72c06d551142e655186","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"08dee7ff87e35af2c3ace3448a69e01ac3d454be1a7979693bf5e01768e18d27"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -905,10 +905,21 @@ function App() {
       room: row.room
     }));
     const targetAccount = accounts.find(item => item.id === targetId);
+    let initialMode = (targetId === viewId ? viewed.plan?.mode : targetAccount?.plan?.mode) || "notify";
+    let initialDaily = targetId === viewId ? viewedSettings.auto_daily_exp !== false : Boolean(targetAccount?.plan?.auto_daily_exp ?? targetAccount?.auto_daily_exp);
+    try {
+      const state = await call("onboarding_state", targetId);
+      if (state?.ok) {
+        if (state.mode) initialMode = state.mode;
+        if (typeof state.auto_daily_exp === "boolean") initialDaily = state.auto_daily_exp;
+      }
+    } catch {}
     setOnboarding({
       accountId: targetId,
       accountName: targetAccount?.name || targetAccount?.account || "当前账号",
       initialMembers: members || [],
+      initialMode,
+      initialDaily,
       auto
     });
   };
@@ -1822,6 +1833,8 @@ function App() {
     accountId: onboarding.accountId,
     accountName: onboarding.accountName,
     initialMembers: onboarding.initialMembers,
+    initialMode: onboarding.initialMode,
+    initialDaily: onboarding.initialDaily,
     busy: onboardingBusy,
     onCancel: cancelOnboarding,
     onComplete: completeOnboarding

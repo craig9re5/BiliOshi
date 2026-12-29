@@ -129,13 +129,17 @@ class _ApiPlanMixin(_ApiPreviewMixin):
         target = self._account_target(account_id)
         if not target:
             return {"ok": True, "needed": False}
-        saved = read_json(self._onboarding_path(target), {})
+        marker_path = self._onboarding_path(target)
+        saved = read_json(marker_path, {})
         completed = bool(isinstance(saved, dict) and saved.get("completed"))
         signed = bool(self._store.has_credentials(target["id"])) if self._store is not None else True
+        config, _ = load_config(target["root"])
         return {
             "ok": True,
-            "needed": bool(signed and not completed),
+            "needed": bool(signed and marker_path.is_file() and not completed),
             "account_id": target["id"], "account_name": target["name"],
+            "mode": account_plan_summary(config)["mode"],
+            "auto_daily_exp": bool(config.get("auto_daily_exp", False)),
             "members": load_account_members(target["root"]),
         }
 

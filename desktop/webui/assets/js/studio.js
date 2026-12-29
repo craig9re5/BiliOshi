@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"799ba5fd807387046cb5ff38ab5c5240a204e5a9ac28ebb9baddd76e630e8e95","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"studio.jsx","source_sha256":"46e898a3307019a50fa8bbc2caf328fd70b7414116c255c32ae50df8d95ab70c"} */
+/* BiliOshi JSX {"code_sha256":"fe0737d698660fcb91dae5fe1e9d6cf39781da17d69d915da2bcecd6220b1981","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"studio.jsx","source_sha256":"d75ededea7df18c629bd9c96756ab8b9b5a8a35c614e508c688766e92c958a10"} */
 (function () {
 "use strict";
 /* Studio shell, explicit-action previews, onboarding and activity history. */
@@ -720,13 +720,15 @@ function OnboardingModal({
   accountId,
   accountName,
   initialMembers = [],
+  initialMode = "notify",
+  initialDaily = false,
   onCancel,
   onComplete,
   busy
 }) {
   const [step, setStep] = useState(0);
-  const [mode, setMode] = useState("notify");
-  const [daily, setDaily] = useState(false);
+  const [mode, setMode] = useState(initialMode === "off" ? "notify" : initialMode);
+  const [daily, setDaily] = useState(Boolean(initialDaily));
   const [confirmed, setConfirmed] = useState(false);
   const [startNow, setStartNow] = useState(true);
   const [draft, setDraft] = useState(() => {

@@ -268,6 +268,13 @@ class Phase12Contracts(unittest.TestCase):
         self.assertFalse(cfg["auto_watch"])
         self.assertFalse(cfg["do_coin"])
 
+        # Legacy signed-in accounts without a first-run marker must not auto-prompt.
+        marker = target_root / "state" / "onboarding.json"
+        marker.unlink()
+        legacy = api.onboarding_state(account_id)
+        self.assertFalse(legacy["needed"])
+        self.assertFalse(legacy["auto_daily_exp"])
+
     def test_cross_account_ticket_and_undo_rejected(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

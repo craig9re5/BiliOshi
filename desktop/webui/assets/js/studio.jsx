@@ -406,10 +406,10 @@ function AutoCoinAuthModal({ preview, onClose, onConfirm, busy }) {
   );
 }
 
-function OnboardingModal({ accountId, accountName, initialMembers = [], onCancel, onComplete, busy }) {
+function OnboardingModal({ accountId, accountName, initialMembers = [], initialMode = "notify", initialDaily = false, onCancel, onComplete, busy }) {
   const [step, setStep] = useState(0);
-  const [mode, setMode] = useState("notify");
-  const [daily, setDaily] = useState(false);
+  const [mode, setMode] = useState(initialMode === "off" ? "notify" : initialMode);
+  const [daily, setDaily] = useState(Boolean(initialDaily));
   const [confirmed, setConfirmed] = useState(false);
   const [startNow, setStartNow] = useState(true);
   const [draft, setDraft] = useState(() => {

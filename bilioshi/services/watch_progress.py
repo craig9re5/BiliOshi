@@ -156,19 +156,20 @@ class ProgressTracker:
         if self.baseline != key:
             self.baseline, self.baseline_at, self.accepted_at = key, now, accepted_seconds
         unchanged = max(0, now - self.baseline_at)
-        beat_ready = accepted_seconds - self.accepted_at >= progress["threshold"]
+        accepted = max(0, accepted_seconds - self.accepted_at)
         # With an account view, a single room staying flat only matters once the
         # whole account has gone quiet too. Without one, keep the local baseline.
         since = (account or {}).get("seconds_since_credit")
         account_quiet = account is None or since is None or since >= ACCOUNT_STALL_SECONDS
-        stalled = unchanged >= progress["threshold"] * (2 if account is not None else 1) \
-            and (beat_ready if account is None else account_quiet)
-        warning = (f"看播进度已约 {int(unchanged / 60)} 分钟未增长（{progress['current']}/{progress['limit']}），"
-                   + ("整个账号同期也没有到账，" if account_quiet or since >= ROTATION_GRACE_SECONDS
-                      else "但账号仍在其他直播间到账，")
-                   + "虽有成功心跳，奖励尚未确认；可能延迟结算，请在 B 站核对。" if stalled else "")
+        # Sleep and long request gaps advance the clock without accepting beats.
+        # A quiet account only extends the observation window, never replaces it.
+        stalled = (unchanged >= progress["threshold"] * (2 if account is not None else 1)
+                   and accepted >= progress["threshold"] and account_quiet)
+        warning = (f"看播进度约 {int(unchanged / 60)} 分钟未增长（{progress['current']}/{progress['limit']}）。"
+                   "已收到心跳，奖励仍待确认，请在 B 站核对。" if stalled else "")
         return {"status": "stalled" if stalled else "tracking", "warning": warning,
-                "progress": progress, "unchanged_minutes": int(unchanged / 60)}
+                "progress": progress, "unchanged_minutes": int(unchanged / 60),
+                "accepted_minutes": int(accepted / 60)}
 
 
 class WatchProgressMonitor:
@@ -225,8 +226,13 @@ class WatchProgressMonitor:
         self.result.update(day=self.tracker.day, checked_at=time.time())
         if account is not None:
             self.result["account"] = account
-            self.result["rotation"] = account.get("seconds_since_credit") is not None and \
-                account["seconds_since_credit"] < ACCOUNT_STALL_SECONDS
+            since = account.get("seconds_since_credit")
+            other = account.get("last_credit_room")
+            self.result["rotation"] = bool(
+                other and str(other) != str(self.room) and account.get("pass_overs", 0) > 0
+                and since is not None and 0 <= since < ACCOUNT_STALL_SECONDS
+                and since <= now - self.tracker.baseline_at
+            )
         if self.verified.get("day") != self.tracker.day:
             self.verified = {}
         if progress is not None:

@@ -1,4 +1,4 @@
-from desktop.health import number, heartbeat_timeout
+from desktop.health import number, heartbeat_timeout, in_wake_grace
 from datetime import datetime, timezone, timedelta
 import os
 import time
@@ -48,6 +48,7 @@ def project_snapshot(engine, states, now):
         ),
         "account_checked_at": engine.account_checked_at,
         "medals": engine.medals,
+        "medals_at": getattr(engine, "medals_at", 0),
         "tasks": engine.tasks,
         "daily": dict(getattr(engine, "daily", {}) or {}),
         "daily_running": bool(getattr(engine, "daily_running", False)),
@@ -79,6 +80,10 @@ def watch_warning_signature(watch, warning, *, expired=False):
     }
     if expired:
         signature["checked_at"] = checked
+    elif signature["status"] == "stalled" and signature["warning_since"]:
+        # Elapsed minutes change on every observation of the same episode.
+        signature.pop("warning")
+        signature["recovery"] = (watch.get("recovery") or {}).get("status", "none")
     return signature
 
 
@@ -203,7 +208,7 @@ def _resolve_row_phase(
         return "状态已过期"
     if live_status == 1 and daily_complete:
         return "今日已完成"
-    if state.get("phase") == "运行失败":
+    if state.get("phase") == "运行失败" and live_status == 1:
         return "等待重试"
     if live_status == 1:
         return "直播中，等待检查"
@@ -230,6 +235,7 @@ def _row_connection_state(
     heartbeat_healthy = bool(
         active
         and state.get("last_heartbeat")
+        and number(state.get("last_heartbeat")) >= getattr(engine, "resumed_from_sleep_at", 0)
         and not heartbeat_stale
         and not safety_blocked
         and not engine.paused
@@ -253,24 +259,40 @@ def _row_connection_state(
     return heartbeat_healthy, connection_warning, reconnect_allowed
 
 
-def _row_intimacy_gain(engine, medal, medals_stale):
-    """Return today's intimacy gain only when both medal and timestamp are fresh."""
+def _row_intimacy_gain(medal, checked, now, ttl):
+    """A successful login or watch task read cannot refresh the medal counter."""
+    if checked <= 0 or not 0 <= now - checked <= ttl:
+        return None
     today_value = medal.get("today_intimacy")
-    checked = engine.account_checked_at
-    medal_day = (
-        datetime.fromtimestamp(checked, timezone(timedelta(hours=8))).date().isoformat()
-        if checked
-        else ""
-    )
+    medal_day = datetime.fromtimestamp(checked, timezone(timedelta(hours=8))).date().isoformat()
     if (
-        not medals_stale
-        and medal_day == task_day()
+        medal_day == task_day()
         and isinstance(today_value, int)
         and not isinstance(today_value, bool)
         and today_value >= 0
     ):
         return today_value
     return None
+
+
+def _worker_retry(engine, room, now):
+    retry = getattr(engine, "worker_retries", {}).get(room)
+    if not retry:
+        return {}
+    remaining = retry["until"] - time.monotonic()
+    return {
+        "attempt": retry["attempt"], "reason": retry.get("reason", ""),
+        "retry_at": round(now + remaining) if remaining > 0 else 0,
+    }
+
+
+def _reconnect_message(recovery, live_status, heartbeat_healthy, now):
+    if recovery.get("state") == "offline" and live_status == 1:
+        return ""
+    if recovery.get("state") == "starting" and heartbeat_healthy:
+        settled_at = number(recovery.get("settled_at"), now)
+        return "重连成功，已收到服务端心跳。" if now - settled_at <= 15 else ""
+    return recovery.get("message", "")
 
 
 def project_row(engine, member, state, now):
@@ -312,7 +334,9 @@ def project_row(engine, member, state, now):
     )
     auto_watch = bool(room_policy.get("auto_watch", True))
     live_monitoring = auto_watch or bool(room_policy.get("notify_on_live", True))
-    wake_grace = 0 < now - getattr(engine, "resumed_from_sleep_at", 0) < 90
+    resumed_at = getattr(engine, "resumed_from_sleep_at", 0)
+    wake_grace = (active and in_wake_grace(resumed_at, now)
+                  and number(state.get("last_heartbeat")) < resumed_at)
     heartbeat_stale = active and not wake_grace and now - number(
         state.get("last_heartbeat"), number(state.get("started"), now)
     ) > heartbeat_timeout(state)
@@ -330,9 +354,15 @@ def project_row(engine, member, state, now):
         live_monitoring=live_monitoring,
     )
     recovery = getattr(engine, "manual_reconnects", {}).get(room, {})
+    can_retry = auto_watch and not daily_complete and not engine.paused and not safety_blocked
+    retry = _worker_retry(engine, room, now) if can_retry else {}
     recovering = recovery.get("state") == "checking"
     if recovering and not safety_blocked and not engine.paused:
         phase = "重连中，正在确认直播"
+    elif wake_grace:
+        phase = "唤醒后正在确认连接"
+    elif retry and not active and not query_error:
+        phase = "等待重试"
     heartbeat_healthy, connection_warning, reconnect_allowed = _row_connection_state(
         engine,
         state,
@@ -365,7 +395,7 @@ def project_row(engine, member, state, now):
             or (isinstance(task_entry, dict) and task_entry.get("has_medal") is False)
         )
     )
-    if safety_blocked or engine.paused or heartbeat_stale:
+    if safety_blocked or engine.paused or heartbeat_stale or wake_grace:
         watch_warning = ""
         watch_note = ""
     elif active and state.get("watch_only") and not watch_note:
@@ -383,13 +413,8 @@ def project_row(engine, member, state, now):
     if safety_blocked:
         phase = "账号保护暂停"
         task_error = safety.get("reason", "需要处理账号异常")
-    gain = _row_intimacy_gain(engine, medal, tasks_stale)
-    reconnect_message = recovery.get("message", "")
-    if recovery.get("state") == "offline" and live_status == 1:
-        reconnect_message = ""
-    elif recovery.get("state") == "starting" and heartbeat_healthy:
-        settled_at = number(recovery.get("settled_at"), now)
-        reconnect_message = "重连成功，已收到服务端心跳。" if now - settled_at <= 15 else ""
+    medals_at = number(getattr(engine, "medals_at", 0))
+    gain = None if tasks_stale else _row_intimacy_gain(medal, medals_at, now, ttl)
     return {
         **member,
         "phase": phase,
@@ -406,8 +431,12 @@ def project_row(engine, member, state, now):
         "reconnect_allowed": reconnect_allowed,
         "reconnect_cooldown_until": recovery.get("cooldown_until", 0),
         "reconnecting": recovering or (recovery.get("state") == "starting" and not heartbeat_healthy and active),
-        "reconnect_message": reconnect_message,
+        "reconnect_message": _reconnect_message(recovery, live_status, heartbeat_healthy, now),
+        "worker_retry": retry, "wake_grace": wake_grace,
         "tasks_stale": tasks_stale,
+        "tasks_updated": number(task_entry.get("updated")) if not tasks_stale else 0,
+        "medals_at": medals_at if gain is not None else 0,
+        "reach_free_intimacy_limit": bool(not tasks_stale and task_entry.get("reach_free_intimacy_limit")),
         "session_id": state.get("session_id"),
         "task_error": task_error,
         "watch_warning": watch_warning,
@@ -417,16 +446,23 @@ def project_row(engine, member, state, now):
         "beats": state.get("beats", 0), "last_heartbeat": state.get("last_heartbeat"),
         "error": state.get("error", "") if active else "",
         "title": live_info.get("title", ""),
+        "avatar_url": live_info.get("face", ""),
         "area_name": live_info.get("area_name", ""),
         "live_status": live_status,
         "live_time": live_time_val or "",
         "live_duration": live_duration,
+        **_medal_details(medal, task_entry, tasks_stale, gain),
+    }
+
+
+def _medal_details(medal, task_entry, tasks_stale, gain):
+    return {
         "medal_name": medal.get("medal_name", ""),
         "medal_level": medal.get("level", 0),
-        "is_lighted": medal.get("is_lighted", 0),
+        "is_lighted": (int(task_entry["is_lighted"]) if not tasks_stale
+                       and isinstance(task_entry.get("is_lighted"), bool) else medal.get("is_lighted", 0)),
         "today_intimacy": medal.get("today_intimacy", 0),
         "intimacy_gain": gain,
-        "avatar_url": live_info.get("face", ""),
         "day_limit": medal.get("day_limit", 0),
         "tasks": [] if tasks_stale else (task_entry.get("tasks") or []),
         "intimacy": task_entry.get("intimacy", 0),
@@ -463,28 +499,25 @@ def watch_observation(
             or (isinstance(task_entry, dict) and task_entry.get("has_medal") is False)
         )
     )
-    if no_medal_entry or watch.get("status") == "no_medal":
-        note = "尚未拥有该主播粉丝牌，看播不会累计粉丝牌亲密度；加入粉丝团后即可统计进度。"
-        if not tasks_stale and not has_medal:
-            return watch, "", note, task_entry, False
-        return watch, "", note, task_entry, tasks_stale
-    note = ""
-    minutes = int(watch.get("unchanged_minutes") or 0)
-    if watch.get("rotation") and minutes >= 30:
-        # The account is being credited elsewhere, so this room is simply queued.
-        note = ("收益轮转中：多个直播间同时挂机时，账号收益按房间依次结算，"
-                f"本房间已等待约 {minutes} 分钟，心跳正常。")
-    warning = ""
-    expired = False
     ttl = CHECK_INTERVAL * 2 + 180
     checked_at = number(watch.get("checked_at"))
+    current = 0 <= now - checked_at <= ttl
+    status = watch.get("status")
+    if no_medal_entry or (status == "no_medal" and current and not has_medal):
+        note = "尚未拥有该主播粉丝牌，看播不会累计粉丝牌亲密度。"
+        if tasks_stale and watch.get("verified_at") and 0 <= now - number(watch.get("verified_at")) <= ttl:
+            task_entry = {"has_medal": False, "tasks": [], "updated": watch["verified_at"]}
+            tasks_stale = False
+        return {**watch, "effective_status": "no_medal"}, "", note, task_entry, tasks_stale
+    note = warning = ""
+    expired = False
     fresh_probe = (
         not tasks_stale
         and task_entry.get("day") == task_day()
         and number(task_entry.get("updated")) > checked_at
         and parse_watch_task({"task_info": task_entry.get("tasks", [])}) is not None
     )
-    if 0 <= now - checked_at <= ttl:
+    if current:
         warning = watch.get("warning", "")
         if (number(watch.get("verified_at")) >= task_entry.get("updated", 0)
                 and 0 <= now - number(watch.get("verified_at")) <= ttl
@@ -516,10 +549,10 @@ def watch_observation(
         if not manual_fresh:
             warning = "看播进度核验已过期，无法确认亲密度是否到账，请点击立即检查。"
             expired = True
-    if fresh_probe and warning and not expired:
-        status = watch.get("status")
-        if status == "unavailable":
+    if fresh_probe and not expired:
+        if status in ("unavailable", "no_medal") or not current:
             warning = ""
+            status = "tracking"
         elif status == "limited":
             limit_cleared = (
                 "reach_free_intimacy_limit" in task_entry
@@ -531,17 +564,29 @@ def watch_observation(
             )
             if limit_cleared or lighted_after:
                 warning = ""
+                status = "tracking"
     progress = parse_watch_task({"task_info": task_entry.get("tasks", [])})
-    if (not tasks_stale and progress and (progress.get("done")
-            or progress.get("current", -1) > (watch.get("progress") or {}).get("current", -1))):
-        warning = ""
-        expired = False
+    previous = watch.get("progress") or {}
+    if not tasks_stale and progress:
+        if progress.get("done"):
+            status, warning, expired = "complete", "", False
+        elif fresh_probe and previous and (
+            progress.get("current") != previous.get("current") or progress.get("limit") != previous.get("limit")
+        ):
+            status, warning, expired = "tracking", "", False
+    if expired:
+        status = "expired"
+    minutes = int(number(watch.get("unchanged_minutes")))
+    if (current and status == "tracking" and watch.get("rotation") and minutes >= 30
+            and not tasks_stale and progress and progress.get("current") == previous.get("current")
+            and progress.get("limit") == previous.get("limit")):
+        note = f"本房间看播进度约 {minutes} 分钟未变，同账号其他直播间有进展。可先等待下次核对。"
     dismissed = state.get("watch_warning_dismissed")
     if warning and isinstance(dismissed, dict) and dismissed == watch_warning_signature(
         watch, warning, expired=expired
     ):
         warning = ""
-    return watch, warning, note, task_entry, tasks_stale
+    return {**watch, "effective_status": status}, warning, note, task_entry, tasks_stale
 
 
 def current_watch_warning_signature(engine, member, state, now):

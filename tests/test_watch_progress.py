@@ -203,10 +203,13 @@ class AccountRotationTests(unittest.TestCase):
                                    {"seconds_since_credit": 300, "pass_overs": 1})
         self.assertEqual(rotating["status"], "tracking")
         self.assertFalse(rotating["warning"])
+        # The account clock advances while the computer sleeps, without any beats.
+        sleeping = tracker.observe(club(), "day", 3700, 60, {"seconds_since_credit": 3700})
+        self.assertFalse(sleeping["warning"])
         quiet = tracker.observe(club(), "day", 3700, 3700,
                                 {"seconds_since_credit": 3700, "pass_overs": 4})
         self.assertEqual(quiet["status"], "stalled")
-        self.assertIn("整个账号同期也没有到账", quiet["warning"])
+        self.assertIn("奖励仍待确认", quiet["warning"])
         gateway = Mock()
         gateway.task_day.return_value = "day"
         gateway.get_fans_club_task_info.return_value = club()
@@ -225,18 +228,32 @@ class AccountRotationTests(unittest.TestCase):
         chain.restart.assert_called_once()
         self.assertEqual(monitor.result["recovery"]["status"], "reconnected")
 
-    def test_desktop_explains_rotation_without_a_warning(self):
+    def test_desktop_only_mentions_other_rooms_when_they_progressed_during_this_wait(self):
         from desktop.snapshot import watch_observation
-        watch = {"day": task_day(), "status": "tracking", "warning": "", "rotation": True,
-                 "unchanged_minutes": 35, "checked_at": time.time(), "verified_at": time.time(),
-                 "progress": {"current": 3, "limit": 10}}
-        _, warning, note, _, _ = watch_observation(
-            {"watch_progress": watch}, {}, True, False, time.time())
-        self.assertFalse(warning)
-        self.assertIn("收益轮转中", note)
-        watch["unchanged_minutes"] = 5
-        self.assertFalse(watch_observation({"watch_progress": watch}, {}, True, False,
-                                           time.time())[2])
+        gateway = Mock()
+        day = task_day()
+        gateway.task_day.return_value = day
+        gateway.get_fans_club_task_info.return_value = club(3)
+        self.clock.observe(1, day, 2)
+        self.clock.observe(2, day, 0)
+        monitor = WatchProgressMonitor(1, 2, "test", "fake", "fake", gateway, self.clock)
+
+        def observe():
+            monitor.check(force=True)
+            return watch_observation({"watch_progress": monitor.result}, {}, True, True, time.time())
+
+        with patch("bilioshi.services.watch_progress.time.monotonic", side_effect=lambda: self.now):
+            observe()
+            self.now += 1900
+            self.assertFalse(observe()[2])  # This room's own progress.
+            self.clock.observe(2, day, 1)
+            self.now += 60
+            _, warning, note, _, _ = observe()
+            self.assertFalse(warning)
+            self.assertIn("其他直播间有进展", note)
+            _, _, note, _, _ = watch_observation(
+                {"watch_progress": monitor.result}, {}, True, True, time.time() + 5000)
+            self.assertFalse(note)
 
 
 class RewardRecoveryTests(unittest.TestCase):
@@ -698,6 +715,10 @@ class DesktopRewardWarningTests(unittest.TestCase):
         snap = self.engine.snapshot()
         self.assertEqual(snap["rows"][0]["task_error"], "")
         self.assertEqual(snap["rows"][0]["watch_warning"], "")
+        self.recorder({**self.event, "warning": "看播进度约 70 分钟未增长"})
+        self.assertFalse(self.engine.snapshot()["rows"][0]["watch_warning"])
+        self.recorder({**self.event, "warning": "重连未成功", "recovery": {"status": "failed"}})
+        self.assertEqual(self.engine.snapshot()["rows"][0]["watch_warning"], "重连未成功")
 
         # A newer worker task failure overwrites old dismissal cleanly.
         self.recorder({

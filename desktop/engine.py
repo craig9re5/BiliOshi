@@ -17,7 +17,7 @@ from desktop.daily_scheduler import (
 from desktop.engine_daily import _EngineDailyMixin
 from desktop.engine_probe import _EngineProbeMixin
 from desktop.inproc_worker import spawn_inproc
-from desktop.health import check_progress, heartbeat_timeout, number, recovery_delay
+from desktop.health import check_progress, heartbeat_timeout, in_wake_grace, number, recovery_delay
 from desktop.snapshot import (
     current_watch_warning_signature,
     is_room_daily_complete,
@@ -120,6 +120,7 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
         self.task_errors = {}
         status = read_status(root)
         self.medals = status.get("medals", {})
+        self.medals_at = number(status.get("medals_at"))
         self.tasks = status.get("tasks", {})
         self.daily_lock = threading.Lock()
         self.daily_running = False
@@ -271,6 +272,8 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
 
                 clear_account_profile(self.root)
                 self.medals, self.tasks, self.statuses = ({}, {}, {})
+                self.medals_at = 0
+                self.worker_retries.clear()
                 self.status_times, self.status_errors, self.task_errors = ({}, {}, {})
                 self.daily = {}
                 self.profile = {}
@@ -280,7 +283,10 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
                 self._daily_state.reset()
             keep = {m["room"] for m in members}
             self.manual_reconnects = {room: request for room, request in self.manual_reconnects.items() if room in keep}
-            self.worker_retries = {room: retry for room, retry in self.worker_retries.items() if room in keep}
+            self.worker_retries = {
+                m["room"]: self.worker_retries[m["room"]] for m in members
+                if m["room"] in self.worker_retries and effective_member_config(config, m).get("auto_watch")
+            }
             for room in list(self.workers):
                 member = next((m for m in members if m["room"] == room), None)
                 room_watch = (
@@ -399,6 +405,12 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
         if rooms or processes:
             self._bump_rev()
 
+    def _record_worker_event(self, event):
+        try:
+            append_event(self.root / "logs/activity.jsonl", event)
+        except (OSError, ValueError, TimeoutError):
+            logging.exception("Cannot record worker event room=%s", event.get("room"))
+
     def _record_interruption(self, room, reason, expected_pid=None):
         try:
             state = read_json(self.root / "state" / f"{room}.json", {})
@@ -409,8 +421,7 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
             return
         session_id = state.get("session_id")
         if session_id and (not state.get("result")):
-            append_event(
-                self.root / "logs" / "activity.jsonl",
+            self._record_worker_event(
                 {
                     "type": "watch_interrupted",
                     "session_id": session_id,
@@ -854,12 +865,30 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
             except OSError:
                 logging.warning("Cannot publish monitor health")
 
+    def _schedule_worker_recovery(self, room, reason, now, *, minimum=0):
+        """Back off per room. A fresh live probe still gates every restart."""
+        attempt = self.worker_retries.get(room, {}).get("attempt", 0) + 1
+        profile = profile_for(self.config.get("run_mode", "stable"))
+        delay = max(minimum, recovery_delay(attempt) * profile.recovery_base_seconds // 60)
+        logging.warning("Room worker recovery room=%s reason=%s attempt=%s retry_seconds=%s",
+                        room, reason, attempt, delay)
+        self.worker_retries[room] = {
+            "attempt": attempt, "until": time.monotonic() + delay, "reason": reason,
+        }
+        self.next_check = min(self.next_check, now + delay)
+        self._record_worker_event({
+            "type": "worker_recovery", "room": room, "attempt": attempt,
+            "delay": delay, "reason": reason,
+        })
+
     def _watch_workers(self, now):
         clock = time.monotonic()
+        waking = in_wake_grace(self.resumed_from_sleep_at, now)
         for room, proc in list(self.workers.items()):
             if proc.poll() is not None:
                 state = self._read_room_state(room)
-                completed = (state.get("result") or {}).get("stopped_reason") == "completed"
+                reason = (state.get("result") or {}).get("stopped_reason")
+                completed = reason == "completed"
                 if completed:
                     logging.info("Room worker completed daily tasks room=%s", room)
                     self.worker_retries.pop(room, None)
@@ -868,7 +897,7 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
                     still_done = bool(
                         member
                         and is_room_daily_complete(
-                            self.config,
+                            effective_member_config(self.config, member),
                             self.tasks.get(str(room)),
                             state,
                             task_day(),
@@ -882,8 +911,14 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
                         logging.warning("Room worker exited unexpectedly room=%s code=%s", room, proc.returncode)
                     else:
                         logging.info("Room worker exited room=%s code=%s", room, proc.returncode)
-                    self._record_interruption(room, "worker_exited")
-                    self.next_check = min(self.next_check, now + 300)
+                    self._record_interruption(room, "worker_exited", expected_pid=proc.pid)
+                    if reason not in ("offline", "safety", "stopped") and (
+                        proc.returncode or reason in ("error", "session")
+                    ):
+                        self._schedule_worker_recovery(room, "worker_exited", now, minimum=300)
+                    else:
+                        self.worker_retries.pop(room, None)
+                        self.next_check = min(self.next_check, now + 300)
                 del self.workers[room]
                 self.worker_health.pop(room, None)
                 if completed:
@@ -895,6 +930,7 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
             if request and request.get("state") == "starting":
                 heartbeat_healthy = bool(
                     state.get("last_heartbeat")
+                    and number(state.get("last_heartbeat")) >= self.resumed_from_sleep_at
                     and now - number(state.get("last_heartbeat"), number(state.get("started"), now))
                     <= heartbeat_timeout(state)
                 )
@@ -911,8 +947,16 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
                 record.setdefault("beat_signature", record["signature"][0])
             record.setdefault("beat_progress", record.get("progress", record["started"]))
             if not check_progress(state, record, clock):
-                if state.get("pid") == proc.pid and number(state.get("beats")) >= 5:
-                    self.worker_retries.pop(room, None)
+                if (room in self.worker_retries and state.get("pid") == proc.pid
+                        and number(state.get("beats")) >= 5
+                        and number(state.get("last_heartbeat"))
+                        and number(state.get("last_heartbeat")) >= self.resumed_from_sleep_at):
+                    retry = self.worker_retries.pop(room)
+                    self._record_worker_event({
+                        "type": "worker_recovered", "room": room, "attempt": retry["attempt"],
+                    })
+                continue
+            if waking:
                 continue
             proc.terminate()
             try:
@@ -922,17 +966,9 @@ class Engine(_EngineDailyMixin, _EngineProbeMixin):
                 proc.wait(timeout=5)
             del self.workers[room]
             self.worker_health.pop(room, None)
-            attempt = self.worker_retries.get(room, {}).get("attempt", 0) + 1
-            profile = profile_for(self.config.get("run_mode", "stable"))
-            delay = recovery_delay(attempt) * profile.recovery_base_seconds // 60
-            logging.warning("Room worker stalled room=%s attempt=%s retry_minutes=%s", room, attempt, delay)
-            self.worker_retries[room] = {"attempt": attempt, "until": clock + delay}
             self._record_interruption(room, "worker_timeout", expected_pid=proc.pid)
-            append_event(self.root / "logs/activity.jsonl", {
-                "type": "worker_recovery", "room": room, "attempt": attempt,
-                "delay": delay, "reason": "progress_timeout",
-            })
-            self.next_check = min(self.next_check, now + delay)
+            self._schedule_worker_recovery(room, "progress_timeout", now)
+            self._bump_rev()
         for room, retry in self.worker_retries.items():
             if room not in self.workers and self.probe is None:
                 self.next_check = min(self.next_check, now + max(0, retry["until"] - clock))

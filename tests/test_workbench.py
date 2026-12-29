@@ -35,6 +35,7 @@ class WorkbenchTests(unittest.TestCase):
             engine.statuses = {"2": {"live_status": 1, "face": "https://i0.hdslb.com/bfs/face/test.jpg"}}
             engine.status_times = {"2": now}
             engine.medals = {1: {"today_intimacy": 9, "level": 9}}
+            engine.medals_at = now
             engine.tasks = {"2": {"day": task_day(), "updated": now}}
             row = engine.snapshot()["rows"][0]
             self.assertEqual(row["intimacy_gain"], 9)
@@ -42,6 +43,11 @@ class WorkbenchTests(unittest.TestCase):
             engine.tasks["2"]["day"] = "2000-01-01"
             self.assertIsNone(engine.snapshot()["rows"][0]["intimacy_gain"])
             engine.tasks["2"]["day"] = task_day()
+            engine.medals_at = now - 86400
+            self.assertIsNone(engine.snapshot()["rows"][0]["intimacy_gain"])
+            engine.medals_at = now
+            engine.medals[1]["today_intimacy"] = 0
+            self.assertEqual(engine.snapshot()["rows"][0]["intimacy_gain"], 0)
             engine.medals[1].pop("today_intimacy")
             self.assertIsNone(engine.snapshot()["rows"][0]["intimacy_gain"])
 

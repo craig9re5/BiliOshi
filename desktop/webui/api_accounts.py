@@ -48,6 +48,12 @@ class _ApiAccountsMixin:
                 last_live_status=last_status,
                 last_checked_at=row.get("status_updated") or row.get("updated") or 0,
                 watch_mode=member_watch_mode(member), auto_watch=False,
+                heartbeat_healthy=False, heartbeat_stale=False, last_heartbeat=None,
+                reconnecting=False, reconnect_allowed=False, reconnect_message="",
+                worker_retry={}, connection_warning="", wake_grace=False,
+                watch_progress={}, watch_note="", watch_warning="", task_error="",
+                intimacy_gain=None, medals_at=0, tasks_updated=0, daily_complete=False,
+                no_medal=False, tasks=[], reach_free_intimacy_limit=False,
             )
         return rows
 

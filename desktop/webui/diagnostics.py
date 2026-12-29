@@ -95,6 +95,7 @@ def _seed_first_engine_state(engine, account_root: Path, worker) -> None:
         "8": {"live_status": 0},
     }
     engine.status_times = {"7": now, "8": now}
+    engine.medals_at = now
     engine.medals = {
         9: {
             "medal_name": "同行者",

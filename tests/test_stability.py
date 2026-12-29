@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from desktop.engine import Engine
 from desktop.storage import initialize, read_json, write_json
 from desktop.view import TrayUI
-from desktop.health import check_progress, recovery_delay, CONNECT_TIMEOUT, TASK_TIMEOUT
+from desktop.health import check_progress, CONNECT_TIMEOUT, TASK_TIMEOUT
 from desktop.worker import RoomStateRecorder
 
 
@@ -108,6 +108,13 @@ class StabilityTests(unittest.TestCase):
             "signature": (100, 0), "had_beat": True,
         }
         write_json(self.root / "state/1.json", {"pid": 99, "last_heartbeat": 100, "beats": 1})
+        self.engine.resumed_from_sleep_at = 900
+        with patch("desktop.engine.time.monotonic", return_value=400), patch("desktop.engine.time.time", return_value=900):
+            self.engine._watch_workers(900)
+            row = self.engine.snapshot()["rows"][0]
+            self.assertTrue(row["active"])
+            self.assertFalse(row["heartbeat_healthy"])
+            self.assertFalse(row["connection_warning"])
         with patch("desktop.engine.time.monotonic", return_value=500):
             self.engine._watch_workers(1000)
             proc.terminate.assert_called_once()
@@ -120,9 +127,10 @@ class StabilityTests(unittest.TestCase):
                 self.engine._apply_probe({"statuses": {"1": {"live_status": 1}}}, 1061)
             spawn.assert_called_once()
         self.assertEqual(self.engine.worker_health[1]["pid"], 100)
-        self.assertEqual(recovery_delay(1), 60)
-        self.assertEqual(recovery_delay(2), 120)
-        self.assertEqual(recovery_delay(100), 900)
+        write_json(self.root / "state/1.json", {"pid": 100, "last_heartbeat": 1300, "beats": 5})
+        self.engine.workers[1].poll.return_value = None
+        self.engine._watch_workers(1300)
+        self.assertFalse(self.engine.snapshot()["rows"][0]["worker_retry"])
 
     def test_retry_probe_does_not_spin_when_offline_or_query_fails(self):
         self.engine.worker_retries[1] = {"attempt": 1, "until": 0}

@@ -15,6 +15,11 @@ def heartbeat_timeout(state):
     return max(180, min(300, max(5, number(state.get("interval"), 60))) * 2 + 90)
 
 
+def in_wake_grace(resumed_at, now):
+    """Let the worker publish a new beat before treating a sleep gap as a timeout."""
+    return bool(resumed_at and 0 <= now - resumed_at < 90)
+
+
 def check_progress(state, record, now):
     """Use monotonic deadlines, ignoring files left by another worker generation."""
     if state.get("pid") != record["pid"]:

@@ -6,6 +6,7 @@ import time
 
 from bilioshi.growth import record_samples
 from bilioshi.safety import blocks_watch
+from desktop.health import number
 from desktop.snapshot import is_room_daily_complete
 from bilioshi.services.account_plan import effective_member_config
 
@@ -53,13 +54,14 @@ class _EngineProbeMixin:
             logging.warning("Probe missing live_status for rooms=%s", failed_rooms)
         if "medals" in result and isinstance(result["medals"], dict):
             self.medals = result["medals"]
+            self.medals_at = number(result.get("medals_at") or self.probe_started or now)
             try:
                 record_samples(
                     self.root,
                     self.account_id,
                     self.members,
                     self.medals,
-                    result.get("medals_at") or self.probe_started,
+                    self.medals_at,
                     now=now,
                 )
             except Exception:
@@ -112,6 +114,7 @@ class _EngineProbeMixin:
             self.known_live.discard(room)
         room_policy = effective_member_config(self.config, member)
         if not room_policy.get("auto_watch", True):
+            self.worker_retries.pop(room, None)
             if manual and request:
                 request.update(state="failed", message="此房间或账号未开启看播，请先调整运行范围。")
             return
@@ -131,6 +134,7 @@ class _EngineProbeMixin:
             _task_day(),
             task_error=self.task_errors.get(key, ""),
         ):
+            self.worker_retries.pop(room, None)
             if request and request.get("state") == "checking":
                 request.update(
                     state="done",
@@ -147,7 +151,7 @@ class _EngineProbeMixin:
         except OSError:
             if request:
                 request.update(state="failed", message="无法启动看播连接，请检查程序安装后重试。")
-            self.worker_retries[room] = {"attempt": 1, "until": time.monotonic() + 60}
+            self._schedule_worker_recovery(room, "start_failed", time.time(), minimum=60)
             logging.exception("Cannot start room worker room=%s", room)
             return
         self.workers[room] = proc

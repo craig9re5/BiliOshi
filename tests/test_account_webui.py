@@ -122,7 +122,8 @@ class AccountWebUiTests(unittest.TestCase):
         view_root = self.store.account_root("uid-2")
         (view_root / "status.json").write_text(json.dumps({
             "account": "账号2", "updated": time.time(), "safety": {"blocked": False},
-            "rows": [{"room": 2, "uid": 1, "name": "A", "live_status": 1}],
+            "rows": [{"room": 2, "uid": 1, "name": "A", "live_status": 1, "heartbeat_healthy": True,
+                      "watch_warning": "上一次的提醒", "intimacy_gain": 75}],
         }))
         self.api.set_view_account("uid-2")
 
@@ -137,6 +138,9 @@ class AccountWebUiTests(unittest.TestCase):
         self.assertEqual(snap["view"]["account_id"], "uid-2")
         self.assertIsNone(snap["view"]["rows"][0]["live_status"])
         self.assertTrue(snap["view"]["rows"][0]["status_stale"])
+        self.assertFalse(snap["view"]["rows"][0]["heartbeat_healthy"])
+        self.assertFalse(snap["view"]["rows"][0]["watch_warning"])
+        self.assertIsNone(snap["view"]["rows"][0]["intimacy_gain"])
 
     def test_switch_endpoint_updates_active_and_clears_old_snapshot(self):
         self.api.snapshot()

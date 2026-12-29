@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 from bilioshi.accounts import AccountStore
 from bilioshi.application import AppContext
-from bilioshi.runtime import save_login, task_day
+from bilioshi.runtime import save_login, task_day, update_json
 from bilioshi.services.account_plan import (
     effective_member_config, new_account_defaults, preset_settings, validate_onboarding,
 )
@@ -131,6 +131,27 @@ class Phase12Contracts(unittest.TestCase):
         self.assertFalse(changed["ok"])
         self.assertTrue(changed["needs_preview"])
         self.assertEqual(self.engine.execute_daily_sync.call_count, 1)
+
+    def test_manual_daily_preview_never_coins_even_when_auto_coin_enabled(self):
+        update_json(
+            self.root / "settings.json",
+            lambda cfg: {**(cfg or {}), "do_coin": True, "coin_target": 3},
+            {},
+        )
+        self.engine.reload_settings()
+        candidates = [{"aid": 5001, "bvid": "BV1", "title": "基础任务视频", "author": "甲", "source": "popular"}]
+        self.engine.application.preview_daily = Mock(return_value={
+            "ok": True, "only_task": None, "summary": {}, "candidates": candidates,
+            "will_login": True, "will_watch": True, "will_share": False, "do_coin": False,
+        })
+        self.engine.application.run_daily = Mock(return_value={"ok": True, "submitted_gain": 15, "tasks": []})
+        preview = self.api.preview_daily(None, "uid-main")
+        self.assertTrue(preview["ok"], preview)
+        confirmed = self.api.confirm_daily_preview(preview["token"], "uid-main")
+        self.assertTrue(confirmed["ok"], confirmed)
+        kwargs = self.engine.application.run_daily.call_args.kwargs
+        self.assertFalse(kwargs["do_coin"])
+        self.assertEqual(kwargs["coin_target"], 0)
 
     def test_room_redo_only_runs_checked_public_actions_and_respects_room_override(self):
         self.engine.application.redo = Mock(return_value={"success": True})

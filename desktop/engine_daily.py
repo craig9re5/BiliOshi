@@ -227,6 +227,9 @@ class _EngineDailyMixin:
                             coin_target = 5
                     elif coin_quota is not None:
                         do_coin = True
+                    elif candidate_videos is not None:
+                        do_coin = False
+                        coin_target = 0
                     extra = {}
                     if candidate_videos is not None:
                         extra["candidate_videos"] = candidate_videos

@@ -185,13 +185,16 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
           <span className={`state-label ${room.tone === "warn" ? "warn" : ""}`}>
             {room.state}
             <span className="state-sub" title={absoluteTime(room.last_heartbeat)}>
-              {room.interactionPaused ? "看播正常继续 · 公开互动已暂停"
-                : room.inactive ? "此账号未运行直播监控 · 显示最近快照"
+              {room.inactive ? "此账号未运行直播监控 · 显示最近快照"
+                : room.wake_grace ? "唤醒后正在确认连接"
+                : room.worker_retry && !room.active ? (room.worker_retry.retry_at
+                  ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查")
+                : room.interactionPaused && room.healthy ? "看播继续 · 公开互动已暂停"
                 : room.healthy ? `已连接 ${durationLabel(room.minutes)}`
-                : room.daily_complete && !room.active ? "已自动结束看播，让出结算名额"
+                : room.daily_complete && !room.active ? "今日计划已完成，已结束看播"
                 : !autoWatch ? "已关闭此账号直播自动挂机"
                 : room.live ? "开播后自动建立连接" : "等待恢复正常"}
-              {room.last_heartbeat && room.active ? ` · ${relativeTime(room.last_heartbeat)}同步` : ""}
+              {room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}心跳` : ""}
             </span>
           </span>
           {/* A status line reads better with a quiet link than a button that
@@ -245,8 +248,8 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
           <div className="notice notice-action warn" role="status">
             <Icon name="shield" size={14} />
             <div className="notice-body">
-              <strong>{room.protectedAccount ? "保护暂停中" : "互动暂停（看播正常继续）"}</strong>
-              <span>{safetyHold?.reason || (room.interactionPaused ? "公开互动已暂停以保护账号，观看与亲密度结算不受影响。" : "账号自动化操作已暂停。")}</span>
+              <strong>{room.protectedAccount ? "保护暂停中" : (room.healthy ? "互动暂停（看播继续）" : "互动暂停")}</strong>
+              <span>{safetyHold?.reason || (room.interactionPaused ? "公开互动已暂停，仍可按计划看播。" : "账号自动化操作已暂停。")}</span>
             </div>
             {onOpenSafety && <button type="button" className="btn sm" onClick={() => onOpenSafety()} disabled={pending}>查看原因与恢复</button>}
           </div>
@@ -293,7 +296,7 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
           <div className="block-head"><span className="block-title">今日任务</span>
             <span className="block-head-right">
               {onCheckOnly && <button type="button" className="link-btn" disabled={pending}
-                title="只读核对进度，不执行任何互动任务"
+                title="只读查看看播连接、任务进度和今日亲密度"
                 onClick={() => onCheckOnly(room.room)}>仅核对进度</button>}
               <span className="block-note tnum">
                 {room.no_medal ? "未持有粉丝牌" : room.tasks_stale ? "等待更新" : `${taskCount} / ${room.tasks.length} 已完成`}

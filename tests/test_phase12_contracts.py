@@ -80,7 +80,7 @@ class Phase12Contracts(unittest.TestCase):
         self.engine.tasks["101"] = {
             "day": task_day(), "updated": time.time(), "has_medal": True, "is_lighted": False,
             "tasks": [
-                {"title": "观看直播", "sub_title": "5 / 30", "is_done": False},
+                {"jump_type": "watchLive", "title": "观看直播", "sub_title": "5 / 30", "is_done": False},
                 {"title": "发送弹幕", "sub_title": "1 / 5", "is_done": False},
                 {"title": "直播点赞", "sub_title": "0 / 10", "is_done": False},
             ],
@@ -300,6 +300,42 @@ class Phase12Contracts(unittest.TestCase):
         self.assertFalse(rejected["ok"])
         self.assertIn("账号已切换", rejected["error"])
 
+    def test_watch_check_tracks_real_progress_independently_of_heartbeat_and_medal(self):
+        from desktop.worker import RoomStateRecorder
+
+        engine = self.engine
+        engine.workers[101] = Mock()
+        engine.workers[101].poll.return_value = None
+        recorder = RoomStateRecorder(self.root / "state/101.json", engine.members[0])
+        recorder({"type": "x25kn_x_success", "interval": 60})
+        now = time.time()
+        event = {"type": "watch_progress", "status": "stalled", "day": task_day(),
+                 "checked_at": now, "verified_at": now, "tasks": engine.tasks["101"]["tasks"],
+                 "progress": {"current": 5, "limit": 30}, "warning": "等待平台更新",
+                 "unchanged_minutes": 65, "recovery": {"status": "reconnected", "attempts": 1,
+                                                        "max_attempts": 2, "attempted_at": now}}
+        recorder(event)
+
+        def check():
+            return self.api.snapshot()["rows"][0]["watch_diagnosis"]
+
+        result = check()
+        self.assertEqual(result["code"], "reconnected")
+        self.assertEqual([f["value"] for f in result["facts"][:3]], ["已收到心跳", "5 / 30", "待更新"])
+        recorder({**event, "recovery": {"status": "pending_rewards"}})
+        self.assertEqual(check()["tone"], "attention")
+        engine.medals[11]["today_intimacy"] = 0
+        engine.medals_at = time.time()
+        engine.tasks["101"].update(updated=time.time(), tasks=[
+            {"jump_type": "watchLive", "title": "观看直播", "sub_title": "6 / 30"}])
+        result = check()
+        self.assertEqual(result["code"], "tracking")
+        self.assertEqual([f["value"] for f in result["facts"]], ["已收到心跳", "6 / 30", "+0"])
+        engine.safety = {"blocked": True, "scope": "interaction", "kind": "review"}
+        self.assertEqual(check()["code"], "tracking")
+        engine.safety["scope"] = "account"
+        self.assertEqual(check()["code"], "protected")
+
     def test_activity_history_separates_submitted_waiting_and_human_attention(self):
         logs = self.root / "logs"
         logs.mkdir(exist_ok=True)
@@ -323,3 +359,32 @@ class Phase12Contracts(unittest.TestCase):
         self.assertTrue(any("等待到账确认" in item["title"] for item in waiting["events"]))
         attention = self.api.activity_log({"status": "attention"}, "")
         self.assertTrue(attention["events"] and all(item["attention"] for item in attention["events"]))
+
+    def test_activity_explains_recovery_across_log_rotation_without_claiming_payout(self):
+        logs = self.root / "logs"
+        logs.mkdir(exist_ok=True)
+        now = time.time()
+        retry = [
+            {"ts": now - 81, "room": 101, "type": "watch_interrupted", "stopped_reason": "worker_timeout"},
+            {"ts": now - 80, "room": 101, "type": "worker_recovery", "reason": "progress_timeout",
+             "attempt": 1, "delay": 60},
+        ]
+        (logs / "activity-20261201-100000.jsonl").write_text("\n".join(json.dumps(e) for e in retry), encoding="utf-8")
+        events = [
+            {"type": "worker_recovered", "ts": now - 10},
+            {"type": "watch_progress_warning", "ts": "invalid"},
+            {"type": "watch_reward_reconnect", "success": True, "ts": now - 5},
+            {"type": "watch_progress_recovered", "status": "tracking", "ts": now},
+        ]
+        (logs / "activity.jsonl").write_text("\n".join(json.dumps({**e, "room_id": 101}) for e in events),
+                                              encoding="utf-8")
+        history = self.api.activity_log({"room": 101}, "")["events"]
+        self.assertEqual([e["status"] for e in history], ["confirmed", "waiting", "confirmed", "waiting"])
+        self.assertIn("提醒已解除", history[0]["title"])
+        self.assertIn("心跳超时", history[-1]["title"])
+        self.assertNotIn("到账", "".join(e["title"] for e in history))
+        (logs / "activity-20200102-100000.jsonl").write_text(json.dumps({
+            "ts": 1577894400, "room": 101, "type": "manual_reconnect",
+        }), encoding="utf-8")
+        archived = self.api.activity_log({"day": "2020-01-02", "source": "manual"}, "")["events"]
+        self.assertEqual([e["room"] for e in archived], [101])

@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"60ae4a9c5e69704c1ba335a281af0c2c11545cf62ea9d580ee621b8646e7a964","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"6cf4585814d74ceba4a727d5bf5e38e231795c616ece603c65c7d4466da18b47"} */
+/* BiliOshi JSX {"code_sha256":"e3dc498b5267a9b0da00738085f762b38838c00225177693d24ca0356ec1e36e","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"9f1feac60375531030135a8280639961c0e1a83f87174e04495a366176d8d48d"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -857,17 +857,14 @@ function App() {
       if (alive.current) setScopeBusy(false);
     }
   };
-  const checkOnlyRoom = async roomId => {
-    try {
-      const res = await call("preview_room_tasks", roomId, "all", viewId);
-      await refresh();
-      if (res?.ok) {
-        const n = (res.actions || []).filter(a => a.allowed).length;
-        toast(res.blocked_reason ? `已核对：${res.blocked_reason}` : `进度已核对（只读），当前可补做 ${n} 项互动`);
-      } else toast(res?.error || "核对失败", "warn");
-    } catch {
-      toast("核对请求失败", "error");
-    }
+  const checkOnlyRoom = roomId => {
+    const room = rooms.find(item => item.room === roomId);
+    if (room) setDialog({
+      type: "watchCheck",
+      roomId,
+      uid: room.uid,
+      accountId: viewId
+    });
   };
   const flushSettingsBatch = useCallback(() => {
     window.clearTimeout(settingsTimer.current);
@@ -1949,6 +1946,17 @@ function App() {
     onRefresh: refresh,
     toast: toast,
     onOpenOnboarding: (id, preset) => openOnboarding(id || dialog.accountId, preset)
+  }), dialog?.type === "watchCheck" && dialog.accountId === viewId && /*#__PURE__*/React.createElement(window.WatchCheckModal, {
+    room: rooms.find(item => item.room === dialog.roomId && item.uid === dialog.uid),
+    accountName: accountNameForId(dialog.accountId) || account.name,
+    onClose: closeDialog,
+    onActivity: () => {
+      closeDialog();
+      openActivity({
+        room: dialog.roomId,
+        accountId: dialog.accountId
+      });
+    }
   }), dialog?.type === "roomPreview" && /*#__PURE__*/React.createElement(window.RoomTaskPreviewModal, {
     roomId: dialog.roomId,
     taskType: dialog.taskType,

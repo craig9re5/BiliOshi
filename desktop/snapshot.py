@@ -586,7 +586,7 @@ def watch_observation(
         watch, warning, expired=expired
     ):
         warning = ""
-    return {**watch, "effective_status": status}, warning, note, task_entry, tasks_stale
+    return {**watch, "effective_status": status, "other_room_progress": bool(note)}, warning, note, task_entry, tasks_stale
 
 
 def current_watch_warning_signature(engine, member, state, now):

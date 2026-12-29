@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"12fed7bbcf6d32e318861d0a1ee6732a0c163561c0d444d7e7f9cf7e6ad73c5a","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"aa076a8987a3e5379d5db10bcf290eeddebaf2a6211cad7875d15641f5d0b565"} */
+/* BiliOshi JSX {"code_sha256":"ba8f603e7ebf30a1ab07224c335a38a398de794e98f9f407fef14a372a0821c3","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"481999f51bb376a540d5506a3fc9b690084a2bb0fb2bd0d88659b0162db77d94"} */
 (function () {
 "use strict";
 /* Account plans, action previews, setup and activity history. */
@@ -247,6 +247,50 @@ function AccountPlanModal({
     className: "field-error",
     role: "alert"
   }, error));
+}
+function WatchCheckModal({
+  room,
+  accountName,
+  onClose,
+  onActivity
+}) {
+  const check = room?.watch_diagnosis;
+  const formatTime = at => new Date(at * 1000).toTimeString().slice(0, 8);
+  return /*#__PURE__*/React.createElement(Modal, {
+    title: "\u770B\u64AD\u8FDB\u5EA6\u6838\u5BF9",
+    className: "workflow-modal watch-check",
+    onClose: onClose,
+    desc: room ? `${accountName || "当前账号"} · ${room.name} · 房间 ${room.room}` : "当前账号已无该直播间的记录。",
+    actions: /*#__PURE__*/React.createElement(React.Fragment, null, room && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn",
+      onClick: onActivity
+    }, "\u67E5\u770B\u8FD0\u884C\u8BB0\u5F55"), /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn primary",
+      onClick: onClose
+    }, "\u5173\u95ED"))
+  }, check ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "watch-check-result",
+    role: "status"
+  }, /*#__PURE__*/React.createElement("strong", {
+    className: check.tone === "attention" ? "warn" : ""
+  }, check.title), /*#__PURE__*/React.createElement("p", null, check.advice)), /*#__PURE__*/React.createElement("dl", {
+    className: "workflow-receipt"
+  }, check.facts.map(({
+    label,
+    value,
+    at
+  }) => /*#__PURE__*/React.createElement("div", {
+    key: label,
+    className: "workflow-receipt-row tnum"
+  }, /*#__PURE__*/React.createElement("dt", null, label), /*#__PURE__*/React.createElement("dd", null, value), /*#__PURE__*/React.createElement("dd", null, at > 0 && /*#__PURE__*/React.createElement("time", {
+    title: window.absoluteTime(at)
+  }, formatTime(at)))))), /*#__PURE__*/React.createElement("div", {
+    className: "workflow-inline-note"
+  }, "\u53EA\u8BFB\u67E5\u770B\uFF0C\u968F\u76D1\u63A7\u66F4\u65B0\u3002\u5404\u9879\u65F6\u95F4\u53EF\u80FD\u4E0D\u540C\uFF0C\u5FC3\u8DF3\u6210\u529F\u4E0D\u4EE3\u8868\u4EB2\u5BC6\u5EA6\u5DF2\u5230\u8D26\u3002")) : room && /*#__PURE__*/React.createElement("p", {
+    role: "status"
+  }, "\u7B49\u5F85\u76D1\u63A7\u63D0\u4F9B\u6838\u5BF9\u6570\u636E\u3002"));
 }
 function RoomTaskPreviewModal({
   roomId,
@@ -1338,9 +1382,10 @@ function ActivityPanel({
   const accountName = id => accounts.find(a => a.id === id)?.name || (accounts.length === 1 ? accounts[0].name : "当前账号");
   const formatTs = ts => {
     if (!ts) return "—";
-    const d = new Date(ts * 1000);
-    const time = d.toTimeString().slice(0, 5);
-    return d.toDateString() === new Date().toDateString() ? `今天 ${time}` : `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${time}`;
+    const china = ms => new Date(ms + 8 * 3600000).toISOString();
+    const stamp = china(ts * 1000);
+    const day = stamp.slice(0, 10) === china(Date.now()).slice(0, 10) ? "今天" : stamp.slice(5, 10);
+    return day + " " + stamp.slice(11, 16);
   };
   return /*#__PURE__*/React.createElement("div", {
     className: "activity-panel"
@@ -1371,7 +1416,7 @@ function ActivityPanel({
     onChange: e => setRoomFilter(e.target.value),
     placeholder: "\u5168\u90E8\u623F\u95F4",
     inputMode: "numeric"
-  })), /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, "\u65E5\u671F"), /*#__PURE__*/React.createElement("input", {
+  })), /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, "\u65E5\u671F\uFF08\u5317\u4EAC\u65F6\u95F4\uFF09"), /*#__PURE__*/React.createElement("input", {
     type: "date",
     className: "input",
     value: dayFilter,
@@ -1400,7 +1445,7 @@ function ActivityPanel({
     value: "confirmed"
   }, "\u5DF2\u786E\u8BA4"))))), /*#__PURE__*/React.createElement("div", {
     className: "workflow-activity-summary"
-  }, /*#__PURE__*/React.createElement("span", null, "\u300C\u5DF2\u786E\u8BA4\u300D\u8868\u793A\u5DF2\u4E0E\u5E73\u53F0\u7ED3\u679C\u6838\u5BF9\uFF1B\u300C\u5F85\u786E\u8BA4\u300D\u4EC5\u8868\u793A\u8BF7\u6C42\u5DF2\u63D0\u4EA4\uFF0C\u4E0D\u4EE3\u8868\u7ECF\u9A8C\u6216\u4EB2\u5BC6\u5EA6\u5DF2\u5230\u8D26\u3002"), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("span", null, "\u300C\u5DF2\u786E\u8BA4\u300D\u8868\u793A\u8BE5\u64CD\u4F5C\u6216\u72B6\u6001\u5DF2\u6838\u5B9E\u3002\u8FDE\u63A5\u6062\u590D\u540E\uFF0C\u7ECF\u9A8C\u548C\u4EB2\u5BC6\u5EA6\u4ECD\u9700\u5355\u72EC\u6838\u5BF9\u3002"), /*#__PURE__*/React.createElement("span", {
     className: "spacer"
   }), /*#__PURE__*/React.createElement("span", {
     className: "tnum"
@@ -1489,6 +1534,7 @@ Object.assign(window, {
   roomScopeLabel,
   ScopeSegment,
   AccountPlanModal,
+  WatchCheckModal,
   RoomTaskPreviewModal,
   DailyPreviewModal,
   CoinPreviewModal,

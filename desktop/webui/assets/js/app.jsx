@@ -592,15 +592,9 @@ function App() {
       if (result?.ok !== false) await refresh();
     } finally { if (alive.current) setScopeBusy(false); }
   };
-  const checkOnlyRoom = async (roomId) => {
-    try {
-      const res = await call("preview_room_tasks", roomId, "all", viewId);
-      await refresh();
-      if (res?.ok) {
-        const n = (res.actions || []).filter((a) => a.allowed).length;
-        toast(res.blocked_reason ? `已核对：${res.blocked_reason}` : `进度已核对（只读），当前可补做 ${n} 项互动`);
-      } else toast(res?.error || "核对失败", "warn");
-    } catch { toast("核对请求失败", "error"); }
+  const checkOnlyRoom = (roomId) => {
+    const room = rooms.find((item) => item.room === roomId);
+    if (room) setDialog({ type: "watchCheck", roomId, uid: room.uid, accountId: viewId });
   };
 
   const flushSettingsBatch = useCallback(() => {
@@ -1378,6 +1372,13 @@ function App() {
       {dialog?.type === "plan" && planAccountForDialog && <window.AccountPlanModal account={planAccountForDialog}
         onClose={closeDialog} onRefresh={refresh} toast={toast}
         onOpenOnboarding={(id, preset) => openOnboarding(id || dialog.accountId, preset)} />}
+      {dialog?.type === "watchCheck" && dialog.accountId === viewId && <window.WatchCheckModal
+        room={rooms.find((item) => item.room === dialog.roomId && item.uid === dialog.uid)}
+        accountName={accountNameForId(dialog.accountId) || account.name}
+        onClose={closeDialog} onActivity={() => {
+          closeDialog();
+          openActivity({ room: dialog.roomId, accountId: dialog.accountId });
+        }} />}
       {dialog?.type === "roomPreview" && <window.RoomTaskPreviewModal roomId={dialog.roomId} taskType={dialog.taskType}
         accountId={dialog.accountId} accountName={accountNameForId(dialog.accountId)}
         onClose={closeDialog} onRefresh={refresh} toast={toast}

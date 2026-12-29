@@ -128,7 +128,17 @@
         : "";
       const redo = inactive ? "此账号当前未监控" : safetyReason || (a.paused ? "挂机已暂停" : r.live_status !== 1 ? "主播未开播" : "");
       const reconnect = (inactive || a.paused || r.live_status !== 1 || a.settings.auto_watch === false) ? "当前不可重连" : "";
-      return { ...r, watch_mode: r.watch_mode || "account", actions: { open: "", redo, reconnect, wear: "" } };
+      const check = {
+        title: inactive ? "此账号未运行" : a.paused ? "看播已暂停" : r.active ? "看播任务进度已更新" : "主播暂未开播",
+        tone: "quiet", advice: "查看最近一次采集的任务与粉丝牌数据。",
+        facts: [
+          { label: "看播连接", value: inactive || a.paused ? "未运行" : r.active ? "已收到心跳" : "未开播",
+            at: r.active && !inactive && !a.paused ? r.last_heartbeat : 0 },
+          { label: "看播任务", value: inactive ? "待更新" : r.tasks[2]?.sub_title || "待更新", at: !inactive && r.tasks[2] ? now - 123 : 0 },
+          { label: "今日亲密度", value: inactive ? "待更新" : `+${r.intimacy_gain}`, at: inactive ? 0 : now - 90 },
+        ],
+      };
+      return { ...r, watch_diagnosis: check, watch_mode: r.watch_mode || "account", actions: { open: "", redo, reconnect, wear: "" } };
     });
     return {
       schema: 2, account_id: a.id, account: a.name, account_confirmed: true, account_checked_at: now - 120,

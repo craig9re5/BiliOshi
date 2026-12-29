@@ -32,6 +32,7 @@ from bilioshi.redaction import _SECRET_KEYS, redact, redact_paths
 from bilioshi.runtime import APP_VERSION, file_stat_signature, read_json, task_day, update_json
 from bilioshi.safety import describe_hold, format_task_errors
 from bilioshi.secret_store import is_envelope
+from bilioshi.services.watch_diagnosis import diagnose_watch
 from bilioshi.updater import load_updater_settings, save_updater_settings, updater_settings_path
 from desktop.interaction import action_reason, recovery_route
 from desktop.storage import load_config
@@ -305,6 +306,14 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiPlanMixin, _ApiSystemMixin):
                 self._snapshot_lock.release()
         return busy, failed
 
+    def _prepare_room(self, snap, row, operation):
+        row["operation"] = operation
+        row["actions"] = {
+            action: self._room_reason(snap, row, action, operation.get("pending", False))
+            for action in ("open", "redo", "reconnect", "wear", "remove")
+        }
+        row["watch_diagnosis"] = diagnose_watch(snap, row)
+
     def _finalize_snapshot(self, snap, controls, rooms, *, row_account_id=None):
         snap["accountInfo"] = self._account_info(snap)
         snap["operations"] = {
@@ -314,12 +323,7 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiPlanMixin, _ApiSystemMixin):
         for row in snap.get("rows", []):
             if row_account_id is not None:
                 row["account_id"] = row_account_id
-            operation = rooms.get(row.get("room"), {})
-            row["operation"] = operation
-            row["actions"] = {
-                action: self._room_reason(snap, row, action, operation.get("pending", False))
-                for action in ("open", "redo", "reconnect", "wear", "remove")
-            }
+            self._prepare_room(snap, row, rooms.get(row.get("room"), {}))
         snap["recovery"] = recovery_route(snap)
         snap["notifications"] = {"available": False}
         snap["version"] = snap.get("version") or APP_VERSION

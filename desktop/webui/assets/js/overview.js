@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"9c6a176fdf3eb62dd5d05b8139cdddc739dc4f1bcf3ec3b77faacfdfb581730c","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"4809c8a00b58aac6935bcd36e8487a36326bb7fa242d8067bcbd427dc46fc7b7"} */
+/* BiliOshi JSX {"code_sha256":"823749a25b5e75d543c866a0f10aa1e058fa95183400d1149bdc5cc58ff7b37d","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"985df152c0aea0af5a1befe531b951cdef709812b1b58646920c4c8ac9bccf5d"} */
 (function () {
 "use strict";
 /* Overview and room detail. Labels describe verified state from the engine. */
@@ -284,7 +284,7 @@ const DetailPanel = ({
   }, room.state, /*#__PURE__*/React.createElement("span", {
     className: "state-sub",
     title: absoluteTime(room.last_heartbeat)
-  }, room.interactionPaused ? "看播正常继续 · 公开互动已暂停" : room.inactive ? "此账号未运行直播监控 · 显示最近快照" : room.healthy ? `已连接 ${durationLabel(room.minutes)}` : room.daily_complete && !room.active ? "已自动结束看播，让出结算名额" : !autoWatch ? "已关闭此账号直播自动挂机" : room.live ? "开播后自动建立连接" : "等待恢复正常", room.last_heartbeat && room.active ? ` · ${relativeTime(room.last_heartbeat)}同步` : "")), /*#__PURE__*/React.createElement("button", {
+  }, room.inactive ? "此账号未运行直播监控 · 显示最近快照" : room.wake_grace ? "唤醒后正在确认连接" : room.worker_retry && !room.active ? room.worker_retry.retry_at ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查" : room.interactionPaused && room.healthy ? "看播继续 · 公开互动已暂停" : room.healthy ? `已连接 ${durationLabel(room.minutes)}` : room.daily_complete && !room.active ? "今日计划已完成，已结束看播" : !autoWatch ? "已关闭此账号直播自动挂机" : room.live ? "开播后自动建立连接" : "等待恢复正常", room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}心跳` : "")), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "link-btn state-action",
     onClick: () => onAction("reconnect", room.room),
@@ -358,7 +358,7 @@ const DetailPanel = ({
     size: 14
   }), /*#__PURE__*/React.createElement("div", {
     className: "notice-body"
-  }, /*#__PURE__*/React.createElement("strong", null, room.protectedAccount ? "保护暂停中" : "互动暂停（看播正常继续）"), /*#__PURE__*/React.createElement("span", null, safetyHold?.reason || (room.interactionPaused ? "公开互动已暂停以保护账号，观看与亲密度结算不受影响。" : "账号自动化操作已暂停。"))), onOpenSafety && /*#__PURE__*/React.createElement("button", {
+  }, /*#__PURE__*/React.createElement("strong", null, room.protectedAccount ? "保护暂停中" : room.healthy ? "互动暂停（看播继续）" : "互动暂停"), /*#__PURE__*/React.createElement("span", null, safetyHold?.reason || (room.interactionPaused ? "公开互动已暂停，仍可按计划看播。" : "账号自动化操作已暂停。"))), onOpenSafety && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: () => onOpenSafety(),
@@ -414,7 +414,7 @@ const DetailPanel = ({
     type: "button",
     className: "link-btn",
     disabled: pending,
-    title: "\u53EA\u8BFB\u6838\u5BF9\u8FDB\u5EA6\uFF0C\u4E0D\u6267\u884C\u4EFB\u4F55\u4E92\u52A8\u4EFB\u52A1",
+    title: "\u53EA\u8BFB\u67E5\u770B\u770B\u64AD\u8FDE\u63A5\u3001\u4EFB\u52A1\u8FDB\u5EA6\u548C\u4ECA\u65E5\u4EB2\u5BC6\u5EA6",
     onClick: () => onCheckOnly(room.room)
   }, "\u4EC5\u6838\u5BF9\u8FDB\u5EA6"), /*#__PURE__*/React.createElement("span", {
     className: "block-note tnum"

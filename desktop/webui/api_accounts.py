@@ -166,11 +166,7 @@ class _ApiAccountsMixin:
                 }
                 for row in view["rows"]:
                     row["account_id"] = account_id
-                    row["operation"] = {}
-                    row["actions"] = {
-                        action: self._room_reason(view, row, action, False)
-                        for action in ("open", "redo", "reconnect", "wear", "remove")
-                    }
+                    self._prepare_room(view, row, {})
                 view["recovery"] = recovery_route(view)
                 view = self._attach_plan(view, settings, running=True, paused=bool(view.get("paused")))
                 return view if raw else _public(view)
@@ -253,11 +249,7 @@ class _ApiAccountsMixin:
             "notifications": {"available": False},
         }
         for row in view["rows"]:
-            row["operation"] = {}
-            row["actions"] = {
-                action: self._room_reason(view, row, action, False)
-                for action in ("open", "redo", "reconnect", "wear", "remove")
-            }
+            self._prepare_room(view, row, {})
         view["recovery"] = recovery_route(view)
         return self._attach_plan(view, settings, running=False, paused=bool(view.get("paused")))
 

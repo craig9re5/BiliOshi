@@ -165,6 +165,35 @@ function AccountPlanModal({ account, onClose, onRefresh, onOpenOnboarding, toast
   );
 }
 
+function WatchCheckModal({ room, accountName, onClose, onActivity }) {
+  const check = room?.watch_diagnosis;
+  const formatTime = (at) => new Date(at * 1000).toTimeString().slice(0, 8);
+  return (
+    <Modal title="看播进度核对" className="workflow-modal watch-check" onClose={onClose}
+      desc={room ? `${accountName || "当前账号"} · ${room.name} · 房间 ${room.room}` : "当前账号已无该直播间的记录。"}
+      actions={<>
+        {room && <button type="button" className="btn" onClick={onActivity}>查看运行记录</button>}
+        <button type="button" className="btn primary" onClick={onClose}>关闭</button>
+      </>}>
+      {check ? <>
+        <div className="watch-check-result" role="status">
+          <strong className={check.tone === "attention" ? "warn" : ""}>{check.title}</strong>
+          <p>{check.advice}</p>
+        </div>
+        <dl className="workflow-receipt">
+          {check.facts.map(({ label, value, at }) => (
+            <div key={label} className="workflow-receipt-row tnum">
+              <dt>{label}</dt><dd>{value}</dd>
+              <dd>{at > 0 && <time title={window.absoluteTime(at)}>{formatTime(at)}</time>}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="workflow-inline-note">只读查看，随监控更新。各项时间可能不同，心跳成功不代表亲密度已到账。</div>
+      </> : room && <p role="status">等待监控提供核对数据。</p>}
+    </Modal>
+  );
+}
+
 function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName, onClose, onOpenSafety, onRefresh, toast }) {
   const [preview, setPreview] = useState(null);
   const [chosen, setChosen] = useState({});
@@ -900,9 +929,10 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
   const accountName = (id) => accounts.find((a) => a.id === id)?.name || (accounts.length === 1 ? accounts[0].name : "当前账号");
   const formatTs = (ts) => {
     if (!ts) return "—";
-    const d = new Date(ts * 1000);
-    const time = d.toTimeString().slice(0, 5);
-    return d.toDateString() === new Date().toDateString() ? `今天 ${time}` : `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${time}`;
+    const china = (ms) => new Date(ms + 8 * 3600000).toISOString();
+    const stamp = china(ts * 1000);
+    const day = stamp.slice(0, 10) === china(Date.now()).slice(0, 10) ? "今天" : stamp.slice(5, 10);
+    return day + " " + stamp.slice(11, 16);
   };
 
   return (
@@ -922,7 +952,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
           <label><span>房间号</span>
             <input className="input" value={roomFilter} onChange={(e) => setRoomFilter(e.target.value)} placeholder="全部房间" inputMode="numeric" />
           </label>
-          <label><span>日期</span>
+          <label><span>日期（北京时间）</span>
             <input type="date" className="input" value={dayFilter} onChange={(e) => setDayFilter(e.target.value)} />
           </label>
           <label><span>来源</span>
@@ -938,7 +968,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
         </div>
       </section>
       <div className="workflow-activity-summary">
-        <span>「已确认」表示已与平台结果核对；「待确认」仅表示请求已提交，不代表经验或亲密度已到账。</span>
+        <span>「已确认」表示该操作或状态已核实。连接恢复后，经验和亲密度仍需单独核对。</span>
         <span className="spacer" />
         <span className="tnum">{loading ? "读取中…" : `显示 ${events.length} 条`}</span>
         <button type="button" className="link-btn" disabled={loading} onClick={() => setReload((n) => n + 1)}>刷新</button>
@@ -997,6 +1027,6 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
 
 Object.assign(window, {
   PLAN_MODES, planModeLabel, ROOM_SCOPE_OPTIONS, roomScopeLabel,
-  ScopeSegment, AccountPlanModal, RoomTaskPreviewModal, DailyPreviewModal,
+  ScopeSegment, AccountPlanModal, WatchCheckModal, RoomTaskPreviewModal, DailyPreviewModal,
   CoinPreviewModal, AutoCoinAuthModal, OnboardingModal, ActivityPanel,
 });

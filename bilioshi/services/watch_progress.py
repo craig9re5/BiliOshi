@@ -183,6 +183,7 @@ class WatchProgressMonitor:
         self.check_interval = current_profile().watch_check_seconds
         self.accepted_seconds = 0
         self.warning_kind = ""
+        self.warning_episode = None
         self.warning_since = None
         self.result = {}
         self.verified = {}
@@ -348,6 +349,7 @@ class WatchProgressMonitor:
             kind += ":" + recovery["status"]
         if kind and kind != self.warning_kind:
             self.warning_since = time.time()
+            self.warning_episode = self._episode()
         elif not kind and self.result["status"] != "unavailable":
             self.warning_since = None
         self.result["warning_since"] = self.warning_since
@@ -358,7 +360,12 @@ class WatchProgressMonitor:
             self.gateway._log({**event, "type": "watch_progress_warning"})
             self.gateway._notify(f"⚠️ **{self.name}**：{self.result['warning']}")
         elif self.warning_kind and not kind and self.result["status"] != "unavailable":
-            self.gateway._log({**event, "type": "watch_progress_recovered"})
+            old_day, old_value, old_limit = self.warning_episode or (None, None, None)
+            day, value, limit = self._episode()
+            advanced = (day == old_day and limit == old_limit and old_value is not None
+                        and value is not None and value > old_value)
+            self.gateway._log({**event, "type": "watch_progress_recovered", "advanced": advanced})
+            self.warning_episode = None
         # Short read failures must not re-arm notifications for the same stall.
         if kind or self.result["status"] != "unavailable":
             self.warning_kind = kind

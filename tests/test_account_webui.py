@@ -141,6 +141,7 @@ class AccountWebUiTests(unittest.TestCase):
         self.assertFalse(snap["view"]["rows"][0]["heartbeat_healthy"])
         self.assertFalse(snap["view"]["rows"][0]["watch_warning"])
         self.assertIsNone(snap["view"]["rows"][0]["intimacy_gain"])
+        self.assertEqual(snap["view"]["rows"][0]["watch_diagnosis"]["code"], "inactive")
 
     def test_switch_endpoint_updates_active_and_clears_old_snapshot(self):
         self.api.snapshot()

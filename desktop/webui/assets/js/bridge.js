@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"01e5106d96fb432ebe6da3dacdd4989b9bd3f1d394f81612f43b37b81197b048","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"041036539de5395e61b3da552447549f6f34227940fb32e2b587c38df7f65627"} */
+/* BiliOshi JSX {"code_sha256":"24c740950d8ad83327a6e463854a4c272d74d5b8f61aad4872af05eababff84b","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"bab03903198ac4b55181639ecf5ff02c8a100483f8ef7040d34d038b0ad4ec91"} */
 (function () {
 "use strict";
 /* Transport and presentation adapters. Business decisions stay in Python. */
@@ -9,15 +9,25 @@ function call(method, ...args) {
   return Promise.resolve(api[method](...args));
 }
 function bridgeReady() {
-  if (window.pywebview?.api) return Promise.resolve(true);
+  // WebView2 can expose an empty API object before the methods are bound.
+  const available = () => {
+    const api = window.pywebview?.api;
+    return typeof api?.ready === "function" && typeof api?.snapshot === "function";
+  };
+  if (available()) return Promise.resolve(true);
   return new Promise(resolve => {
-    let attempts = 0;
-    const timer = window.setInterval(() => {
-      if (window.pywebview?.api || ++attempts >= 200) {
-        window.clearInterval(timer);
-        resolve(Boolean(window.pywebview?.api));
-      }
-    }, 50);
+    const finish = ok => {
+      window.clearInterval(timer);
+      window.clearTimeout(deadline);
+      window.removeEventListener("pywebviewready", check);
+      resolve(ok);
+    };
+    const check = () => {
+      if (available()) finish(true);
+    };
+    const timer = window.setInterval(check, 50);
+    const deadline = window.setTimeout(() => finish(available()), 10000);
+    window.addEventListener("pywebviewready", check);
   });
 }
 function relativeTime(timestamp) {

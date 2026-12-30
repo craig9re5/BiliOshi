@@ -206,8 +206,12 @@ class _DiagnosticSession:
             "clicking stopped account tab stays read-only without starting watch",
             len(self.accounts_host.active_engine_ids()) == 1,
         )
-        self.check("view-only tab change leaves room controls unobscured",
-                   self.host._window.evaluate_js("!document.querySelector('.toast')"))
+        notices = self.host._window.evaluate_js(
+            "Array.from(document.querySelectorAll('.toast'), item => item.textContent)"
+        )
+        if notices:
+            self.report["unexpected_notices"] = notices
+        self.check("view-only tab change leaves room controls unobscured", notices == [])
         self.click(".view-status-bar .btn.primary")
         self.wait("!document.querySelector('.view-status-bar')")
         self.check(

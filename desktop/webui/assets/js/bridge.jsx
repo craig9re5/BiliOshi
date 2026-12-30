@@ -7,15 +7,23 @@ function call(method, ...args) {
 }
 
 function bridgeReady() {
-  if (window.pywebview?.api) return Promise.resolve(true);
+  // WebView2 can expose an empty API object before the methods are bound.
+  const available = () => {
+    const api = window.pywebview?.api;
+    return typeof api?.ready === "function" && typeof api?.snapshot === "function";
+  };
+  if (available()) return Promise.resolve(true);
   return new Promise((resolve) => {
-    let attempts = 0;
-    const timer = window.setInterval(() => {
-      if (window.pywebview?.api || ++attempts >= 200) {
-        window.clearInterval(timer);
-        resolve(Boolean(window.pywebview?.api));
-      }
-    }, 50);
+    const finish = (ok) => {
+      window.clearInterval(timer);
+      window.clearTimeout(deadline);
+      window.removeEventListener("pywebviewready", check);
+      resolve(ok);
+    };
+    const check = () => { if (available()) finish(true); };
+    const timer = window.setInterval(check, 50);
+    const deadline = window.setTimeout(() => finish(available()), 10000);
+    window.addEventListener("pywebviewready", check);
   });
 }
 

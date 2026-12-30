@@ -229,16 +229,16 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
   const hasToken = Boolean(data.has_token);
   const canSyncNow = Boolean(hasToken && data.endpoint && !dirty && !busy && !data.syncing);
   const statusText = data.syncing
-    ? "正在同步只读快照…"
+    ? "同步中…"
     : dirty
-      ? "有未保存的修改，请点击「保存配置」"
+      ? "有未保存修改"
       : data.last_error
         ? data.last_error
         : data.last_sync_at
-          ? `上次同步 ${relativeTime(data.last_sync_at)}（${absoluteTime(data.last_sync_at)}）`
+          ? `上次同步 ${relativeTime(data.last_sync_at)}`
           : hasToken && data.endpoint
-            ? "配置已就绪，等待首次同步"
-            : "仅上传脱敏后的只读状态，不包含任何登录凭证";
+            ? "等待首次同步"
+            : "不含登录凭证";
 
   const handleSave = async () => {
     if (!onSave || busy || !dirty) return;
@@ -275,17 +275,17 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
   return (
     <details className="group card settings-advanced">
       <summary className="group-head group-head-meta dev-summary">
-        <span>高级 · 手机只读同步（需自建服务）</span>
+        <span>高级 · 手机只读同步</span>
         <span className="dev-summary-right">
           <span className="dev-summary-hint">{data.enabled ? "已启用" : "未启用"}</span>
           <Icon name="chevron" size={14} />
         </span>
       </summary>
-      <SettingRow name="启用手机只读同步" desc="定时将脱敏状态推送到你自建的只读看板，方便手机查看">
+      <SettingRow name="启用手机只读同步" desc="需自建服务">
         <Switch label="启用手机只读同步" checked={enabled} disabled={busy}
           onChange={(value) => { setEnabled(value); setDirty(true); }} />
       </SettingRow>
-      <SettingRow name="服务地址" desc="你自建只读服务的 HTTPS 访问地址">
+      <SettingRow name="服务地址">
         <input
           type="url"
           className="input mobile-sync-input"
@@ -296,13 +296,13 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
           onChange={(event) => { setEndpoint(event.target.value); setDirty(true); }}
         />
       </SettingRow>
-      <SettingRow name="同步口令" desc="与服务端配置的口令保持一致，本机通过系统凭据库加密保存">
+      <SettingRow name="同步口令" desc="本机加密保存">
         <div className="mobile-sync-token-row">
           <input
             type={showToken ? "text" : "password"}
             className="input mobile-sync-input"
             aria-label="同步口令"
-            placeholder={hasToken ? "已安全保存（留空则保持不变）" : "输入 16 位以上同步口令"}
+            placeholder={hasToken ? "已保存，留空不变" : "16 位以上口令"}
             value={writeToken}
             disabled={busy}
             onChange={(event) => { setWriteToken(event.target.value); setDirty(true); }}
@@ -343,7 +343,7 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
           onChange={(value) => { setIntervalSeconds(value); setDirty(true); }}
         />
       </SettingRow>
-      <SettingRow name="隐私匿名模式" desc="隐藏账号昵称、UID 与主播名称，仅保留编号与进度">
+      <SettingRow name="隐私匿名模式" desc="隐藏昵称、UID 与主播名">
         <Switch label="隐私匿名模式" checked={anonymous} disabled={busy}
           onChange={(value) => { setAnonymous(value); setDirty(true); }} />
       </SettingRow>
@@ -380,7 +380,7 @@ const SettingsPage = ({
   tab = "account", onTab, scope, scopeAvatar, onSetRunning, onOpenLogin, onOpenSafety,
   onLogs, onHostLogs, onDiagnostics, version, update, onCheckUpdate, onApplyUpdate, updateBusy,
   mobileSync, onSaveMobileSync, onSyncMobileNow, mobileSyncBusy, busy,
-  accounts = [], onOpenPlan, onOpenOnboarding, onRequestAutoCoin
+  accounts = [], onOpenPlan, onRequestAutoCoin
 }) => {
   const systemDark = useSystemDark();
   const [confirmInteract, setConfirmInteract] = useState(false);
@@ -570,10 +570,7 @@ const SettingsPage = ({
             <section className="group card plan-summary-card">
               <header className="group-head group-head-action">
                 <span className="group-head-title">运行方式</span>
-                <div className="btn-row">
-                  <button type="button" className="btn ghost sm" onClick={() => onOpenOnboarding?.(scope.id)} disabled={busy}>配置向导</button>
-                  <button type="button" className="btn ghost sm" onClick={() => onOpenPlan?.(scope.id)} disabled={busy}>管理任务</button>
-                </div>
+                <button type="button" className="btn ghost sm" onClick={() => onOpenPlan?.(scope.id)} disabled={busy}>管理任务</button>
               </header>
               <div className="plan-summary-body">
                 <div className="scope-segment" role="group" aria-label="账号运行方式">
@@ -592,7 +589,7 @@ const SettingsPage = ({
                   <div className="notice daily-notice notice-action" role="status">
                     <Icon name="info" size={14} />
                     <span className="notice-body">
-                      切换为「观看与互动」将允许发送日常短句弹幕（开播时最多 10 条点亮）并佩戴粉丝牌，不含点赞与投币。
+                      允许短句弹幕（点亮最多 10 条）与佩戴粉丝牌，不含点赞投币。
                     </span>
                     <div className="btn-row">
                       <button type="button" className="btn sm" onClick={() => setConfirmInteract(false)}>取消</button>
@@ -608,11 +605,11 @@ const SettingsPage = ({
             </section>
             <section className="group card">
               <header className="group-head">每日签到</header>
-              <SettingRow name="自动完成日常经验" desc="每日自动领取登录、观看与分享经验">
+              <SettingRow name="自动完成日常经验" desc="登录、观看与分享">
                 <Switch label="自动完成日常经验" checked={dailyExpEnabled} disabled={disabled("auto_daily_exp")}
                   onChange={(value) => onSetting("auto_daily_exp", value)} />
               </SettingRow>
-              <SettingRow name="每日自动投币" desc={dailyExpEnabled ? "默认关闭以保护硬币，开启后按每日上限自动补齐" : "需先开启「自动完成日常经验」"}>
+              <SettingRow name="每日自动投币" desc={dailyExpEnabled ? "默认关闭，按上限补齐" : "需先开启日常经验"}>
                 <Choice label="每日自动投币" value={coinTarget} disabled={!dailyExpEnabled || disabled("do_coin") || disabled("coin_target")}
                   options={[
                     { value: 0, label: "关闭" },
@@ -626,11 +623,11 @@ const SettingsPage = ({
               </SettingRow>
               {dailyExpEnabled && coinTarget > 0 && (
                 <>
-                  <SettingRow className="setting-sub" name="优先投给监控主播" desc="优先从当前监控列表和粉丝牌主播的投稿中挑选视频">
+                  <SettingRow className="setting-sub" name="优先投给监控主播">
                     <Switch label="优先投给监控主播" checked={settings.prefer_medals !== false} disabled={disabled("prefer_medals")}
                       onChange={(value) => onSetting("prefer_medals", value)} />
                   </SettingRow>
-                  <SettingRow className="setting-sub" name="投币时同时点赞" desc="每次投币时顺便为该视频点赞">
+                  <SettingRow className="setting-sub" name="投币时同时点赞">
                     <Switch label="投币时同时点赞" checked={Boolean(settings.coin_with_like)} disabled={disabled("coin_with_like")}
                       onChange={(value) => onSetting("coin_with_like", value)} />
                   </SettingRow>
@@ -639,25 +636,25 @@ const SettingsPage = ({
             </section>
             <section className="group card">
               <header className="group-head">直播应援</header>
-              <SettingRow name="直播自动挂机" desc="主播开播后自动进入直播间看播挂机；关闭后不监控也不连接直播间，仅保留每日签到">
+              <SettingRow name="直播自动挂机" desc="关闭后仅保留每日签到">
                 <Switch label="直播自动挂机" checked={watchEnabled} disabled={disabled("auto_watch")}
                   onChange={(value) => onSetting("auto_watch", value)} />
               </SettingRow>
               {watchEnabled && (
                 <>
-                  <SettingRow className="setting-sub" name="点亮粉丝牌" desc="开播时最多发送 10 条弹幕点亮熄灭的粉丝牌">
+                  <SettingRow className="setting-sub" name="点亮粉丝牌" desc="最多 10 条弹幕">
                     <Switch label="点亮粉丝牌" checked={settings.auto_revive} disabled={disabled("auto_revive")}
                       onChange={(value) => onSetting("auto_revive", value)} />
                   </SettingRow>
-                  <SettingRow className="setting-sub" name="完成弹幕任务" desc="仅在主播开播时自动补齐每日弹幕亲密度任务">
+                  <SettingRow className="setting-sub" name="完成弹幕任务">
                     <Switch label="完成弹幕任务" checked={settings.auto_danmaku_intimacy} disabled={disabled("auto_danmaku_intimacy")}
                       onChange={(value) => onSetting("auto_danmaku_intimacy", value)} />
                   </SettingRow>
-                  <SettingRow className="setting-sub" name="发弹幕前佩戴粉丝牌" desc={danmakuEnabled ? "开播执行弹幕任务前自动佩戴对应主播的粉丝牌" : "需先开启「点亮粉丝牌」或「完成弹幕任务」"}>
+                  <SettingRow className="setting-sub" name="发弹幕前佩戴粉丝牌" desc={danmakuEnabled ? "" : "需开启点亮或弹幕任务"}>
                     <Switch label="发弹幕前佩戴粉丝牌" checked={settings.auto_wear !== false} disabled={!danmakuEnabled || disabled("auto_wear")}
                       onChange={(value) => onSetting("auto_wear", value)} />
                   </SettingRow>
-                  <SettingRow className="setting-sub" name="直播点赞" desc="进入开播直播间后自动完成点赞">
+                  <SettingRow className="setting-sub" name="直播点赞">
                     <Switch label="直播点赞" checked={settings.auto_like} disabled={disabled("auto_like")}
                       onChange={(value) => onSetting("auto_like", value)} />
                   </SettingRow>
@@ -666,7 +663,7 @@ const SettingsPage = ({
             </section>
             <section className="group card">
               <header className="group-head">提醒</header>
-              <SettingRow name="开播通知" desc="该账号监控的主播开播时弹出桌面提醒">
+              <SettingRow name="开播通知">
                 <Switch label="开播通知" checked={settings.notify_on_live} disabled={disabled("notify_on_live")}
                   onChange={(value) => onSetting("notify_on_live", value)} />
               </SettingRow>
@@ -685,11 +682,11 @@ const SettingsPage = ({
           <section className="group card">
             <header className="group-head">外观</header>
             <SettingRow name="界面主题"
-              desc={theme === "system" ? `跟随系统，当前为${systemDark ? "深色 · 墨青暗" : `浅色 · ${dayThemeName}`}` : "自定义应用配色风格"}>
+              desc={theme === "system" ? `${systemDark ? "深色 · 墨青暗" : `浅色 · ${dayThemeName}`}` : ""}>
               <ThemeOptions value={theme} onChange={onTheme} systemDark={systemDark} dayThemeName={dayThemeName} />
             </SettingRow>
             {theme === "system" && (
-              <SettingRow className="setting-sub" name="白天默认主题" desc="系统处于浅色外观时优先使用的配色">
+              <SettingRow className="setting-sub" name="白天默认主题">
                 <ThemeOptions choices={DAY_THEME_CHOICES} value={dayTheme} onChange={onDayTheme}
                   ariaLabel="白天默认主题" isDayPicker />
               </SettingRow>
@@ -697,11 +694,11 @@ const SettingsPage = ({
           </section>
           <section className="group card">
             <header className="group-head">启动与更新</header>
-            <SettingRow name="开机启动" desc="登录后在系统托盘静默运行">
+            <SettingRow name="开机启动">
               <Switch label="开机启动" checked={settings.autostart} disabled={disabled("autostart")}
                 onChange={(value) => onSetting("autostart", value)} />
             </SettingRow>
-            <SettingRow name="关闭窗口时" desc="点击主窗口右上角关闭按钮后的默认行为">
+            <SettingRow name="关闭窗口时">
               <Choice
                 label="关闭窗口时"
                 value={closeBehavior}
@@ -714,7 +711,7 @@ const SettingsPage = ({
                 onChange={(value) => onSetting("close_behavior", value)}
               />
             </SettingRow>
-            <SettingRow name="自动更新" desc="后台自动获取新版并在空闲时安装">
+            <SettingRow name="自动更新">
               <Switch label="自动更新" checked={settings.auto_update !== false} disabled={disabled("auto_update")}
                 onChange={(value) => onSetting("auto_update", value)} />
             </SettingRow>
@@ -751,20 +748,20 @@ const SettingsPage = ({
               </span>
             </summary>
             {scope && onLogs && (
-              <SettingRow name={`此账号日志${scope.name ? `（${scope.name}）` : ""}`} desc="查看该账号独立的运行与任务记录目录">
+              <SettingRow name={`此账号日志${scope.name ? `（${scope.name}）` : ""}`}>
                 <button type="button" className="btn sm" onClick={onLogs}>
                   <Icon name="folder" size={13} />打开目录
                 </button>
               </SettingRow>
             )}
-            <SettingRow name="主程序日志" desc="打开桌面宿主与守护进程日志目录，便于排障">
+            <SettingRow name="主程序日志">
               <button type="button" className="btn sm" onClick={onHostLogs || onLogs}>
                 <Icon name="folder" size={13} />打开目录
               </button>
             </SettingRow>
-            <SettingRow name="一键导出诊断包" desc="打包日志、近期报错与环境摘要，自动移除登录凭证并默认匿名化">
+            <SettingRow name="导出诊断包" desc="自动移除登录凭证并默认匿名化">
               <button type="button" className="btn sm" onClick={onDiagnostics}>
-                <Icon name="download" size={13} />导出诊断包
+                <Icon name="download" size={13} />导出
               </button>
             </SettingRow>
           </details>
@@ -891,14 +888,14 @@ const AccountRow = ({
   }
   overflowItems.push({
     key: "logout", icon: "power", divider: overflowItems.length > 0,
-    label: needsLogin ? "清除登录（保留监控列表）" : "退出登录（保留监控列表）",
-    title: needsLogin ? "清除本机保存的失效登录凭证，监控列表仍会保留" : "退出此账号登录，保留监控列表",
+    label: needsLogin ? "清除登录" : "退出登录",
+    title: needsLogin ? "清除失效凭证，保留监控列表" : "退出登录，保留监控列表",
     disabled: busy, onClick: () => onLogout(account.id),
   });
   overflowItems.push({
     key: "remove", icon: "trash", danger: true,
-    label: "移除（从列表删除）",
-    title: "从账号列表中移除此账号并清除凭证",
+    label: "移除账号",
+    title: "删除此账号与凭证，保留记录",
     disabled: busy, onClick: () => onRemove(account.id),
   });
 
@@ -944,7 +941,7 @@ const AccountRow = ({
         ) : null}
         {!isActive ? (
           <button type="button" className="btn sm" onClick={() => onView(account.id)} disabled={busy}
-            title="只读查看此账号数据，不会改变其挂机状态" aria-label={`查看 ${account.name}`}>
+            title="仅查看，不影响挂机" aria-label={`查看 ${account.name}`}>
             查看
           </button>
         ) : (!needsLogin && !protection && onOpenPlan && (

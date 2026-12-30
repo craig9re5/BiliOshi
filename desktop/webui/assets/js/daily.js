@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"2cf0957523f1dcc54afc52b409f1f0d1505e9c295de7a9f0e1ac75fe2ed5d21b","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"daily.jsx","source_sha256":"6f2812e52260109ee1395b3c67a2498e9253b5dde22ba5ba53ba28a61159b810"} */
+/* BiliOshi JSX {"code_sha256":"88ca029828d79604e480df1d27028ab839a23c931713e017fc9f8388448cb76e","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"daily.jsx","source_sha256":"e22a6c45e3a947550fb4c725ba07ebe2a7bf70c385954d952e67115b9c003bf0"} */
 (function () {
 "use strict";
 /* Main-site Daily EXP dashboard (login + watch + share + optional coin). */
@@ -181,7 +181,7 @@ function DailyPage({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "user",
     size: 14
-  }), /*#__PURE__*/React.createElement("span", null, "\u8BF7\u5148\u767B\u5F55 B \u7AD9\u8D26\u53F7\u540E\u518D\u67E5\u770B\u6216\u6267\u884C\u6BCF\u65E5\u7B7E\u5230\u3002"), /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("span", null, "\u8BF7\u5148\u767B\u5F55 B \u7AD9\u8D26\u53F7"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: onOpenLogin
@@ -191,7 +191,7 @@ function DailyPage({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "alert",
     size: 14
-  }), /*#__PURE__*/React.createElement("span", null, hold.reason || "当前账号处于保护暂停状态，签到任务已暂缓。"), /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("span", null, hold.reason || "账号保护暂停中"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: onOpenSafety
@@ -209,7 +209,7 @@ function DailyPage({
     size: 14
   }), /*#__PURE__*/React.createElement("span", {
     className: "notice-body"
-  }, settleTimedOut ? "暂未确认到账，请手动刷新" : `今日任务已提交，等待 B 站结算确认，将自动刷新（${Math.min(settleAttempt + 1, SETTLE_BACKOFF_MS.length)} / ${SETTLE_BACKOFF_MS.length}）。`), settleTimedOut && /*#__PURE__*/React.createElement("button", {
+  }, settleTimedOut ? "暂未确认到账，请手动刷新" : `等待结算（自动刷新 ${Math.min(settleAttempt + 1, SETTLE_BACKOFF_MS.length)}/${SETTLE_BACKOFF_MS.length}）`), settleTimedOut && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     disabled: !signedIn || working,
@@ -283,7 +283,7 @@ function DailyPage({
     type: "button",
     className: "btn primary",
     disabled: !canExecute,
-    title: "\u6838\u5BF9\u672C\u6B21\u767B\u5F55\u3001\u89C2\u770B\u4E0E\u5206\u4EAB\u5185\u5BB9\uFF0C\u786E\u8BA4\u540E\u6267\u884C\uFF1B\u4E0D\u5305\u542B\u6295\u5E01",
+    title: "\u6838\u5BF9\u540E\u6267\u884C\u767B\u5F55\u3001\u89C2\u770B\u4E0E\u5206\u4EAB\uFF08\u4E0D\u542B\u6295\u5E01\uFF09",
     onClick: () => handleRun(null)
   }, /*#__PURE__*/React.createElement(Icon, {
     name: working ? "refresh" : "sparkles",
@@ -338,7 +338,7 @@ function DailyPage({
     size: 13
   }), /*#__PURE__*/React.createElement("span", {
     className: "grow"
-  }, settings?.auto_daily_exp === false ? "自动签到已关闭（仅手动执行）" : "自动签到已开启（每日后台执行）", settings?.auto_daily_exp !== false && settings?.do_coin ? " · 自动投币已单独授权" : ""), onOpenSettings && /*#__PURE__*/React.createElement("button", {
+  }, settings?.auto_daily_exp === false ? "自动签到：关" : "自动签到：开", settings?.auto_daily_exp !== false && settings?.do_coin ? " · 自动投币已授权" : ""), onOpenSettings && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "link-btn",
     onClick: onOpenSettings

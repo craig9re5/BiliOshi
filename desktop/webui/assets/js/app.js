@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"84621908c72ef44d548a914370820fd9acc69d9024673275237a3f9ae71bd769","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"41d3806ce43279f219eebc984c054daeeb100f0f43cc7758877cd1cccac6fea9"} */
+/* BiliOshi JSX {"code_sha256":"f331a9ea177728c0aa84d21914e7f82066d97d81799614c15248802b74f7df8a","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"42ce400fb164abb69ef1ae3f229a45211c75db7a75f418e0b46984d60ae95733"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -195,7 +195,7 @@ const ClosePromptModal = ({
   onClose
 }) => {
   const [remember, setRemember] = useState(false);
-  const desc = !trayAvailable ? "当前系统托盘不可用，建议完全退出应用或取消关闭。" : runningCount > 0 ? `当前有 ${runningCount} 个账号正在挂机。隐藏到托盘可继续在后台运行，完全退出会停止所有任务。` : "隐藏到托盘可保留后台驻留，完全退出会关闭应用。";
+  const desc = !trayAvailable ? "系统托盘不可用，建议直接退出。" : runningCount > 0 ? `${runningCount} 个账号正在挂机。` : "选择关闭后的行为。";
   return /*#__PURE__*/React.createElement(window.Modal, {
     title: "\u5173\u95ED\u7A97\u53E3\u65F6\u5E0C\u671B\u600E\u4E48\u505A\uFF1F",
     desc: desc,
@@ -467,7 +467,6 @@ function App() {
   });
   const [memberTargetId, setMemberTargetId] = useState("");
   const safetyReturnRef = useRef(null);
-  const onboardingCheckedRef = useRef(new Set());
   const latest = useRef(EMPTY_SNAPSHOT);
   const titleRef = useRef(null);
   // Moving focus to the page title lets keyboard and screen-reader users hear
@@ -1064,35 +1063,6 @@ function App() {
     });
     setPage("monitor");
   };
-  const openOnboarding = async (accountId, preset = null) => {
-    const generation = ++dialogGeneration.current;
-    const state = await invoke("onboarding_state", [accountId]);
-    if (generation !== dialogGeneration.current || !state?.ok || state.account_id !== accountId) return;
-    setDialog({
-      type: "onboarding",
-      accountId,
-      state,
-      initial: preset
-    });
-  };
-  // A successful QR login can publish a new view before the QR dialog closes.
-  // Defer the check until the view is ready, and discard late replies after a switch.
-  useEffect(() => {
-    if (!connected || !viewId || !account.signed_in || qr || dialog || onboardingCheckedRef.current.has(viewId)) return;
-    let cancelled = false;
-    call("onboarding_state", viewId).then(state => {
-      if (cancelled || !state?.ok || state.account_id !== viewId) return;
-      onboardingCheckedRef.current.add(viewId);
-      if (state.needed) setDialog({
-        type: "onboarding",
-        accountId: viewId,
-        state
-      });
-    }).catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [connected, viewId, account.signed_in, qr, dialog]);
   useEffect(() => {
     safetyReturnRef.current = null;
     dialogGeneration.current += 1;
@@ -1697,36 +1667,36 @@ function App() {
   const dialogCopy = {
     remove: {
       title: "移除主播？",
-      desc: `将从监控列表中移除「${dialog?.room?.name || ""}」，后续可随时重新添加。`,
-      confirmLabel: "移除主播",
+      desc: `将从监控列表移除「${dialog?.room?.name || ""}」。`,
+      confirmLabel: "移除",
       danger: true
     },
     batchRemove: {
-      title: `批量移除 ${dialog?.rooms?.length || 0} 位主播？`,
-      desc: `将从账号「${dialog?.accountName || ""}」的监控列表中移除以下主播，移除后 2 分钟内可撤销。`,
-      confirmLabel: "确认批量移除",
+      title: `移除 ${dialog?.rooms?.length || 0} 位主播？`,
+      desc: `从「${dialog?.accountName || ""}」移除，2 分钟内可撤销。`,
+      confirmLabel: "确认移除",
       danger: true
     },
     switchExclusive: {
       title: `仅挂机「${dialog?.account?.name || ""}」？`,
-      desc: "此操作会改变后台运行账号，与单纯切换查看不同。",
-      confirmLabel: "停止其他号并仅挂此号"
+      desc: "将停止其他正在挂机的账号。",
+      confirmLabel: "仅挂此号"
     },
     logout: {
-      title: "退出当前账号？",
-      desc: "退出后将停止挂机并清除登录凭证，监控列表与记录仍会保留。",
+      title: "退出账号？",
+      desc: "清除登录凭证，保留监控列表与记录。",
       confirmLabel: "退出登录",
       danger: true
     },
     quit: {
       title: "退出 ビリ推し？",
-      desc: "将停止所有任务并退出程序。如需后台挂机，直接关闭窗口即可。",
+      desc: "将停止所有任务并退出。",
       confirmLabel: "退出应用",
       danger: true
     },
     removeAccount: {
-      title: "移除这个账号？",
-      desc: "将从列表中移除此账号并清除凭证，监控列表与记录仍会保留。",
+      title: "移除账号？",
+      desc: "删除该账号与凭证，保留本地记录。",
       confirmLabel: "移除账号",
       danger: true
     }
@@ -1971,7 +1941,6 @@ function App() {
       type: "plan",
       accountId: id || viewId
     }),
-    onOpenOnboarding: id => openOnboarding(id || viewId),
     onOpenActivityFilters: f => openActivity(f),
     onOpenRoomFromActivity: (roomId, accId) => jumpToRoom(roomId, accId),
     onRequestAutoCoin: requestAutoCoin,
@@ -2055,8 +2024,7 @@ function App() {
     account: planAccountForDialog,
     onClose: closeDialog,
     onRefresh: refresh,
-    toast: toast,
-    onOpenOnboarding: (id, preset) => openOnboarding(id || dialog.accountId, preset)
+    toast: toast
   }), dialog?.type === "support" && dialog.accountId === viewId && /*#__PURE__*/React.createElement(window.SupportSummaryModal, {
     accountId: dialog.accountId,
     roomId: dialog.roomId,
@@ -2116,16 +2084,6 @@ function App() {
     onClose: closeDialog,
     onConfirm: confirmAutoCoin,
     busy: dialogBusy
-  }), dialog?.type === "onboarding" && /*#__PURE__*/React.createElement(window.OnboardingModal, {
-    key: dialog.accountId,
-    accountId: dialog.accountId,
-    accountName: accountNameForId(dialog.accountId),
-    initialMode: dialog.initial?.mode || dialog.state?.mode || "notify",
-    initialDaily: dialog.initial?.auto_daily_exp ?? dialog.state?.auto_daily_exp ?? false,
-    initialMembers: dialog.state?.members || [],
-    onClose: closeDialog,
-    onRefresh: refresh,
-    toast: toast
   }), dialog === "medals" && /*#__PURE__*/React.createElement(window.MedalsModal, {
     accountName: accountNameForId(memberTargetId),
     data: medals.data,
@@ -2194,7 +2152,7 @@ function App() {
     }, "\u4EE5\u4E0B\u6B63\u5728\u8FD0\u884C\u7684\u8D26\u53F7\u5C06\u505C\u6B62\u6302\u673A\uFF1A"), dialog.others.map(item => /*#__PURE__*/React.createElement("div", {
       className: "workflow-remove-item",
       key: item.id
-    }, /*#__PURE__*/React.createElement("span", null, item.name), /*#__PURE__*/React.createElement("small", null, "\u5C06\u505C\u6B62")))) : /*#__PURE__*/React.createElement("p", null, "\u5F53\u524D\u6CA1\u6709\u5176\u4ED6\u6B63\u5728\u8FD0\u884C\u7684\u8D26\u53F7\uFF0C\u5C06\u5207\u4E3A\u4E3B\u63A7\u8D26\u53F7\u5E76\u542F\u52A8\u300C", dialog.account?.name, "\u300D\u3002")) : dialog.type === "logout" || dialog.type === "removeAccount" ? /*#__PURE__*/React.createElement("div", {
+    }, /*#__PURE__*/React.createElement("span", null, item.name), /*#__PURE__*/React.createElement("small", null, "\u5C06\u505C\u6B62")))) : /*#__PURE__*/React.createElement("p", null, "\u65E0\u5176\u4ED6\u8FD0\u884C\u8D26\u53F7\uFF0C\u5C06\u5207\u4E3A\u4E3B\u63A7\u5E76\u542F\u52A8\u300C", dialog.account?.name, "\u300D\u3002")) : dialog.type === "logout" || dialog.type === "removeAccount" ? /*#__PURE__*/React.createElement("div", {
       className: "account-preview"
     }, /*#__PURE__*/React.createElement(window.AccountAvatar, {
       account: dialog.account,

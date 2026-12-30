@@ -62,7 +62,7 @@ const QrModal = ({ qr, targetAccountName = "", onOpenSafety, onClose, onRetry })
       desc={qr.state === "confirmed"
         ? (safetyBlocked ? "登录已更新，但仍需完成安全验证后才能恢复" : (qr.account || targetName))
         : relogin
-          ? (targetName ? `重新扫码仅更新「${targetName}」的登录凭证，不影响其他账号。` : "重新扫码仅更新当前账号凭证，不影响其他账号。")
+          ? (targetName ? `仅更新「${targetName}」凭证` : "仅更新当前账号凭证")
           : "请使用哔哩哔哩客户端扫码"}
       onClose={onClose}
       actions={<>
@@ -211,7 +211,7 @@ const MedalsModal = ({ accountName, data, selected, onToggle, onSetSelection, on
   };
 
   return (
-    <Modal title="同步粉丝牌" desc={`从「${accountName}」的粉丝牌勾选要加入本机监控列表的主播（已添加的自动跳过）`} wide busy={importing} onClose={onClose}
+    <Modal title="同步粉丝牌" desc={`勾选「${accountName}」要加入监控的主播`} wide busy={importing} onClose={onClose}
       actions={<>
         <button type="button" className="btn" onClick={onClose} disabled={importing}>取消</button>
         <button type="button" className="btn primary" onClick={onImport} disabled={loading || importing || selected.size === 0 || Boolean(error)}>
@@ -496,7 +496,7 @@ const DiagnosticModal = ({
       <div className="diag-head">
         <div>
           <h3 id="diag-dialog-title">导出诊断包</h3>
-          <p className="diag-sub">用于排查问题，已自动移除登录凭证与本机隐私路径。</p>
+          <p className="diag-sub">已自动移除登录凭证与隐私路径。</p>
         </div>
         {env.app_version && <span className="version-pill">v{env.app_version}</span>}
       </div>

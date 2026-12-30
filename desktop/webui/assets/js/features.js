@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"10a31b9192415fadf7684e3edac077d82eb66866166ae6f10083ea21167046c5","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"69bac575e210dca2a244d05ff177162149fdb91315ef69cd16d7f90f30de886d"} */
+/* BiliOshi JSX {"code_sha256":"3994424e7cdc8e9ae43065a8377e8059f652eabebaafa80ce48a8806d1fa5525","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"1e6613913f1e5d179c68ffc22d46e0ec17fed54ec796df3d92ff0ad10d6a976f"} */
 (function () {
 "use strict";
 /* Account plans, action previews, setup and activity history. */
@@ -18,17 +18,17 @@ const {
 const PLAN_MODES = [{
   key: "notify",
   label: "仅开播提醒",
-  desc: "检测开播并推送提醒，不进入直播间、不发弹幕。",
+  desc: "仅提醒，不进房",
   icon: "bell"
 }, {
   key: "watch",
   label: "自动观看",
-  desc: "开播后看播积累亲密度，不发弹幕、不佩戴牌子或点赞。",
+  desc: "挂机看播，不发弹幕",
   icon: "monitor"
 }, {
   key: "interact",
   label: "观看与互动",
-  desc: "看播并按需发送日常弹幕点亮粉丝牌；直播点赞仍需手动确认。",
+  desc: "看播 + 弹幕点亮（不含点赞）",
   icon: "chat"
 }];
 const planModeLabel = mode => (PLAN_MODES.find(m => m.key === mode) || PLAN_MODES[0]).label;
@@ -105,7 +105,6 @@ function AccountPlanModal({
   account,
   onClose,
   onRefresh,
-  onOpenOnboarding,
   toast
 }) {
   const initialMode = PLAN_MODES.some(m => m.key === account?.plan?.mode) ? account.plan.mode : "notify";
@@ -159,7 +158,6 @@ function AccountPlanModal({
   };
   return /*#__PURE__*/React.createElement(Modal, {
     title: `账号计划 · ${account?.name || ""}`,
-    desc: "\u9009\u62E9\u8FD0\u884C\u65B9\u5F0F\u540E\u70B9\u300C\u4FDD\u5B58\u5E76\u5E94\u7528\u300D\u751F\u6548\u3002",
     wide: true,
     className: "workflow-modal",
     busy: busy,
@@ -190,13 +188,13 @@ function AccountPlanModal({
     checked: confirmed,
     onChange: e => setConfirmed(e.target.checked),
     disabled: busy
-  }), /*#__PURE__*/React.createElement("span", null, "\u6211\u786E\u8BA4\u5141\u8BB8\u5411\u6B64\u8D26\u53F7\u76D1\u63A7\u7684\u76F4\u64AD\u95F4\u53D1\u9001\u65E5\u5E38\u77ED\u53E5\u5F39\u5E55\u5E76\u4F69\u6234\u7C89\u4E1D\u724C\u3002", /*#__PURE__*/React.createElement("small", null, "\u6587\u6848\u793A\u4F8B\uFF1A\u300C\u665A\u4E0A\u597D\u300D\u300C\u52A0\u6CB9\u300D\u300C\u6253\u5361\u300D\u3002\u76F4\u64AD\u70B9\u8D5E\u4E0D\u4F1A\u56E0\u6B64\u81EA\u52A8\u5F00\u542F\u3002"))), /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("span", null, "\u5141\u8BB8\u53D1\u9001\u77ED\u53E5\u5F39\u5E55\u5E76\u4F69\u6234\u7C89\u4E1D\u724C\uFF08\u4E0D\u542B\u70B9\u8D5E\uFF09")), /*#__PURE__*/React.createElement("div", {
     className: "workflow-setting-card"
   }, /*#__PURE__*/React.createElement("div", {
     className: "workflow-switch-row"
   }, /*#__PURE__*/React.createElement("div", {
     className: "grow"
-  }, /*#__PURE__*/React.createElement("b", null, "\u6BCF\u65E5\u7B7E\u5230"), /*#__PURE__*/React.createElement("small", null, "\u81EA\u52A8\u5B8C\u6210\u767B\u5F55\u3001\u89C2\u770B\u4E0E\u5206\u4EAB\u7ECF\u9A8C\uFF1B\u81EA\u52A8\u6295\u5E01\u6CBF\u7528\u73B0\u6709\u6388\u6743\u3002")), /*#__PURE__*/React.createElement(Switch, {
+  }, /*#__PURE__*/React.createElement("b", null, "\u6BCF\u65E5\u7B7E\u5230"), /*#__PURE__*/React.createElement("small", null, "\u767B\u5F55\u3001\u89C2\u770B\u4E0E\u5206\u4EAB")), /*#__PURE__*/React.createElement(Switch, {
     label: "\u6BCF\u65E5\u7B7E\u5230",
     checked: daily,
     disabled: busy,
@@ -205,7 +203,7 @@ function AccountPlanModal({
     className: "workflow-switch-row"
   }, /*#__PURE__*/React.createElement("div", {
     className: "grow"
-  }, /*#__PURE__*/React.createElement("b", null, "\u6682\u505C\u672C\u53F7\u81EA\u52A8\u4EFB\u52A1"), /*#__PURE__*/React.createElement("small", null, "\u6682\u505C\u671F\u95F4\u540C\u65F6\u6682\u505C\u76F4\u64AD\u76D1\u63A7\u4E0E\u6BCF\u65E5\u7B7E\u5230\uFF0C\u4FDD\u5B58\u540E\u751F\u6548\u3002")), /*#__PURE__*/React.createElement(Switch, {
+  }, /*#__PURE__*/React.createElement("b", null, "\u6682\u505C\u672C\u53F7"), /*#__PURE__*/React.createElement("small", null, "\u540C\u65F6\u6682\u505C\u76F4\u64AD\u4E0E\u7B7E\u5230")), /*#__PURE__*/React.createElement(Switch, {
     label: "\u6682\u505C\u672C\u53F7\u81EA\u52A8\u4EFB\u52A1",
     checked: paused,
     disabled: busy,
@@ -214,26 +212,14 @@ function AccountPlanModal({
     className: "workflow-switch-row"
   }, /*#__PURE__*/React.createElement("div", {
     className: "grow"
-  }, /*#__PURE__*/React.createElement("b", null, "\u4FDD\u5B58\u540E\u7ACB\u5373\u542F\u52A8"), /*#__PURE__*/React.createElement("small", null, startNow ? "保存后立刻开启此账号的后台运行。" : "仅保存配置，保持当前未运行状态。")), /*#__PURE__*/React.createElement(Switch, {
+  }, /*#__PURE__*/React.createElement("b", null, "\u4FDD\u5B58\u540E\u7ACB\u5373\u542F\u52A8")), /*#__PURE__*/React.createElement(Switch, {
     label: "\u4FDD\u5B58\u540E\u7ACB\u5373\u542F\u52A8",
     checked: startNow,
     disabled: busy,
     onChange: setStartNow
   }))), /*#__PURE__*/React.createElement("div", {
     className: "workflow-inline-note"
-  }, "\u5F53\u524D\u81EA\u52A8\u6295\u5E01\uFF1A", account?.do_coin && daily ? `已授权每日最多 ${account.coin_target} 枚` : "已关闭", "\uFF08\u53EF\u5728\u300C\u8BBE\u7F6E \u2192 \u8D26\u53F7\u8BBE\u7F6E\u300D\u5355\u72EC\u6388\u6743\u6216\u8C03\u4F4E\uFF09\u3002"), /*#__PURE__*/React.createElement("div", {
-    className: "workflow-link-row"
-  }, /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn",
-    disabled: busy,
-    onClick: () => onOpenOnboarding?.(account.id, {
-      mode,
-      auto_daily_exp: daily
-    })
-  }, "\u6253\u5F00\u9996\u6B21\u914D\u7F6E\u5411\u5BFC \u203A"), /*#__PURE__*/React.createElement("span", {
-    className: "workflow-hint"
-  }, "\u4E24\u6B65\u6DFB\u52A0\u76D1\u63A7\u4E3B\u64AD\u5E76\u9009\u62E9\u8FD0\u884C\u65B9\u5F0F")), error && /*#__PURE__*/React.createElement("div", {
+  }, "\u81EA\u52A8\u6295\u5E01\uFF1A", account?.do_coin && daily ? `最多 ${account.coin_target} 枚/天` : "已关闭", "\uFF08\u8BBE\u7F6E\u4E2D\u8C03\u6574\uFF09"), error && /*#__PURE__*/React.createElement("div", {
     className: "field-error",
     role: "alert"
   }, error));
@@ -278,7 +264,7 @@ function WatchCheckModal({
     title: window.absoluteTime(at)
   }, formatTime(at)))))), /*#__PURE__*/React.createElement("div", {
     className: "workflow-inline-note"
-  }, "\u968F\u76D1\u63A7\u66F4\u65B0\uFF1B\u5404\u65F6\u95F4\u70B9\u53EF\u80FD\u7565\u6709\u5DEE\u5F02\uFF0C\u4EE5\u5E73\u53F0\u5230\u8D26\u4E3A\u51C6\u3002")) : room && /*#__PURE__*/React.createElement("p", {
+  }, "\u968F\u76D1\u63A7\u66F4\u65B0\uFF0C\u6700\u7EC8\u4EE5\u5E73\u53F0\u7ED3\u7B97\u4E3A\u51C6\u3002")) : room && /*#__PURE__*/React.createElement("p", {
     role: "status"
   }, "\u7B49\u5F85\u76D1\u63A7\u63D0\u4F9B\u6838\u5BF9\u6570\u636E\u3002"));
 }
@@ -483,7 +469,6 @@ function RoomTaskPreviewModal({
   }
   return /*#__PURE__*/React.createElement(Modal, {
     title: `补做互动 · ${preview?.name || "直播间"}`,
-    desc: "\u6838\u5BF9\u672C\u6B21\u5C06\u6267\u884C\u7684\u4E92\u52A8\u4E0E\u5F39\u5E55\u6587\u6848\uFF0C\u786E\u8BA4\u540E\u624D\u4F1A\u53D1\u9001\uFF1B\u53D6\u6D88\u4E0D\u4F1A\u6267\u884C\u4EFB\u4F55\u64CD\u4F5C\u3002",
     wide: true,
     className: "workflow-modal",
     busy: busy || scopeBusy,
@@ -520,7 +505,7 @@ function RoomTaskPreviewModal({
     size: 14
   }), /*#__PURE__*/React.createElement("span", {
     className: "notice-body"
-  }, "\u6B64\u4E3B\u64AD\u8BBE\u4E3A\u300C", roomScopeLabel(preview.room_watch_mode), "\u300D\uFF0C\u516C\u5F00\u4E92\u52A8\u5DF2\u9501\u5B9A\u3002\u53EF\u5728\u4E0A\u65B9\u5207\u56DE\u300C\u6309\u8D26\u53F7\u8BA1\u5212\u300D\u540E\u91CD\u65B0\u9884\u89C8\u3002")), preview && /*#__PURE__*/React.createElement("div", {
+  }, "\u5F53\u524D\u8BBE\u4E3A\u300C", roomScopeLabel(preview.room_watch_mode), "\u300D\uFF0C\u5DF2\u9501\u5B9A\u516C\u5F00\u4E92\u52A8\u3002")), preview && /*#__PURE__*/React.createElement("div", {
     className: "workflow-check-list"
   }, (preview.actions || []).map(item => /*#__PURE__*/React.createElement("label", {
     key: item.key,
@@ -537,9 +522,9 @@ function RoomTaskPreviewModal({
     className: "grow"
   }, /*#__PURE__*/React.createElement("b", null, item.label), /*#__PURE__*/React.createElement("small", null, item.allowed && !locked ? item.detail : preview.blocked_reason && item.reason === preview.blocked_reason ? "当前受限暂停" : item.reason || item.detail))))), preview?.auto_wear && !locked && /*#__PURE__*/React.createElement("div", {
     className: "workflow-inline-note"
-  }, "\u53D1\u5F39\u5E55\u524D\u5C06\u6309\u8D26\u53F7\u8BBE\u7F6E\u4F69\u6234\u8BE5\u4E3B\u64AD\u7684\u7C89\u4E1D\u724C\u3002"), Array.isArray(preview?.message_preview) && preview.message_preview.length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, "\u53D1\u5F39\u5E55\u524D\u5C06\u81EA\u52A8\u4F69\u6234\u7C89\u4E1D\u724C"), Array.isArray(preview?.message_preview) && preview.message_preview.length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "workflow-inline-note"
-  }, "\u5F39\u5E55\u6587\u6848\u793A\u4F8B\uFF1A", preview.message_preview.slice(0, 4).map(m => `「${m}」`).join("、"), "\uFF08\u968F\u673A\u77ED\u53E5\uFF09"), error && /*#__PURE__*/React.createElement("div", {
+  }, "\u793A\u4F8B\uFF1A", preview.message_preview.slice(0, 3).map(m => `「${m}」`).join(" ")), error && /*#__PURE__*/React.createElement("div", {
     className: "field-error",
     role: "alert"
   }, error), preview && /*#__PURE__*/React.createElement("div", {
@@ -628,7 +613,7 @@ function DailyPreviewModal({
       await onRefresh();
       onClose();
     } catch {
-      setError("网络请求异常，请刷新进度核对后再决定是否重试，切勿盲目重试。");
+      setError("请求异常，请刷新核对后再试。");
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -697,7 +682,7 @@ function DailyPreviewModal({
   }
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u9884\u89C8\u6BCF\u65E5\u7B7E\u5230",
-    desc: "\u672C\u6B21\u4EC5\u6267\u884C\u57FA\u7840\u7ECF\u9A8C\u4EFB\u52A1\uFF0C\u4E0D\u542B\u6295\u5E01\uFF0C\u4E5F\u4E0D\u4FEE\u6539\u81EA\u52A8\u8BA1\u5212\u3002",
+    desc: "\u4EC5\u6267\u884C\u57FA\u7840\u7ECF\u9A8C\u4EFB\u52A1\uFF0C\u4E0D\u542B\u6295\u5E01\u3002",
     wide: true,
     className: "workflow-modal",
     busy: busy,
@@ -728,7 +713,7 @@ function DailyPreviewModal({
     size: 14
   }), /*#__PURE__*/React.createElement("span", {
     className: "notice-body"
-  }, "\u6240\u9009\u4EFB\u52A1\u4ECA\u65E5\u5DF2\u5B8C\u6210\uFF0C\u672C\u6B21\u4E0D\u4F1A\u63D0\u4EA4\u4EFB\u4F55\u5199\u64CD\u4F5C\u3002")), blocked && /*#__PURE__*/React.createElement("div", {
+  }, "\u4ECA\u65E5\u5DF2\u5B8C\u6210\uFF0C\u4E0D\u4F1A\u63D0\u4EA4\u5199\u64CD\u4F5C\u3002")), blocked && /*#__PURE__*/React.createElement("div", {
     className: "notice",
     role: "status"
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -862,7 +847,7 @@ function CoinPreviewModal({
   const lockedControls = busy || Boolean(submitted);
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u89C6\u9891\u6295\u5E01",
-    desc: "\u6295\u5E01\u4F1A\u6D88\u8017 B \u7AD9\u786C\u5E01\u4E14\u4E0D\u53EF\u64A4\u56DE\uFF0C\u8BF7\u6838\u5BF9\u6570\u91CF\u4E0E\u89C6\u9891\u3002",
+    desc: "\u6D88\u8017 B \u7AD9\u786C\u5E01\uFF0C\u65E0\u6CD5\u64A4\u56DE",
     wide: true,
     className: "workflow-modal",
     busy: busy,
@@ -985,7 +970,7 @@ function AutoCoinAuthModal({
 }) {
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u786E\u8BA4\u81EA\u52A8\u6295\u5E01\u6388\u6743",
-    desc: "\u81EA\u52A8\u6295\u5E01\u4F1A\u5728\u540E\u53F0\u6D88\u8017 B \u7AD9\u786C\u5E01\u4E14\u4E0D\u53EF\u64A4\u56DE\uFF0C\u6388\u6743\u4EC5\u5BF9\u5F53\u524D\u8D26\u53F7\u4E0E\u672C\u6B21\u989D\u5EA6\u751F\u6548\u3002",
+    desc: "\u540E\u53F0\u6D88\u8017 B \u7AD9\u786C\u5E01\u4E14\u4E0D\u53EF\u64A4\u56DE\uFF0C\u4EC5\u5BF9\u672C\u53F7\u4E0E\u672C\u6B21\u989D\u5EA6\u751F\u6548\u3002",
     wide: true,
     className: "workflow-modal",
     busy: busy,
@@ -1010,359 +995,7 @@ function AutoCoinAuthModal({
     size: 14
   }), /*#__PURE__*/React.createElement("span", {
     className: "notice-body"
-  }, "\u4ECA\u65E5\u5DF2\u6295\u6570\u91CF\u8BA1\u5165\u4E0A\u9650\u3002\u82E5\u4F59\u989D\u4E0D\u8DB3\u6216\u5019\u9009\u4E0D\u53EF\u7528\uFF0C\u5F53\u6B21\u4F1A\u8DF3\u8FC7\u6216\u90E8\u5206\u6267\u884C\uFF0C\u4E0D\u4F1A\u7A81\u7834\u6B64\u6388\u6743\u989D\u5EA6\u3002\u8C03\u4F4E\u6216\u5173\u95ED\u989D\u5EA6\u65E0\u9700\u6B64\u6388\u6743\u3002")));
-}
-function OnboardingModal({
-  accountId,
-  accountName,
-  initialMode = "notify",
-  initialDaily = false,
-  initialMembers = [],
-  onClose,
-  onRefresh,
-  toast
-}) {
-  const [step, setStep] = useState(0);
-  const [mode, setMode] = useState(PLAN_MODES.some(m => m.key === initialMode) ? initialMode : "notify");
-  const [daily, setDaily] = useState(Boolean(initialDaily));
-  const [confirmed, setConfirmed] = useState(false);
-  const [startNow, setStartNow] = useState(true);
-  const existing = new Set(initialMembers.map(item => Number(item.room)));
-  const [draft, setDraft] = useState(() => {
-    const map = new Map();
-    for (const item of initialMembers || []) {
-      const room = Number(item?.room);
-      const uid = Number(item?.uid);
-      if (room > 0 && uid > 0 && item?.name) map.set(room, {
-        name: item.name,
-        room,
-        uid
-      });
-    }
-    return Array.from(map.values());
-  });
-  const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [matches, setMatches] = useState([]);
-  const [medals, setMedals] = useState({
-    open: false,
-    loading: false,
-    items: [],
-    error: ""
-  });
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
-  const steps = ["添加监控主播", "选择运行方式并开始"];
-  const isInDraft = item => {
-    const room = Number(item?.room || item?.room_id);
-    const uid = Number(item?.uid);
-    return draft.some(d => room > 0 && Number(d.room) === room || uid > 0 && Number(d.uid) === uid);
-  };
-  const addDraft = member => {
-    const room = Number(member?.room || member?.room_id);
-    const uid = Number(member?.uid);
-    const name = String(member?.name || "").trim();
-    if (!room || !uid || !name) {
-      setError("该主播资料不完整或未开通直播间。");
-      return;
-    }
-    if (isInDraft(member)) {
-      setMatches([]);
-      setQuery("");
-      return;
-    }
-    setError("");
-    setDraft(current => {
-      if (current.some(d => Number(d.room) === room || Number(d.uid) === uid)) return current;
-      return [...current, {
-        name,
-        uid,
-        room
-      }];
-    });
-    setMatches([]);
-    setQuery("");
-  };
-  const addAllMedals = () => {
-    const additions = [];
-    for (const item of medals.items) {
-      const room = Number(item?.room || item?.room_id);
-      const uid = Number(item?.uid);
-      const name = String(item?.name || "").trim();
-      if (room > 0 && uid > 0 && name && !isInDraft(item) && !additions.some(a => a.room === room || a.uid === uid)) {
-        additions.push({
-          name,
-          uid,
-          room
-        });
-      }
-    }
-    if (!additions.length) return;
-    setError("");
-    setDraft(current => [...current, ...additions]);
-  };
-  const searchAnchor = async () => {
-    const term = query.trim();
-    if (!term || searching) return;
-    setSearching(true);
-    setError("");
-    setMatches([]);
-    try {
-      const result = await call("resolve_member", term, accountId);
-      if (!result?.ok) {
-        setError(result?.error || "没有找到对应主播");
-        return;
-      }
-      if (result.member) addDraft(result.member);else if (result.candidates?.length) setMatches(result.candidates);else setError("没有找到对应主播。");
-    } catch {
-      setError("查找失败，请检查网络后重试");
-    } finally {
-      setSearching(false);
-    }
-  };
-  const toggleMedals = async () => {
-    const nextOpen = !medals.open;
-    setMedals(m => ({
-      ...m,
-      open: nextOpen
-    }));
-    if (!nextOpen || medals.items.length || medals.loading) return;
-    setMedals(m => ({
-      ...m,
-      loading: true
-    }));
-    try {
-      const result = await call("medals", accountId);
-      setMedals({
-        open: true,
-        loading: false,
-        items: result?.medals || [],
-        error: result?.ok === false ? result?.error : ""
-      });
-    } catch {
-      setMedals({
-        open: true,
-        loading: false,
-        items: [],
-        error: "读取粉丝牌失败"
-      });
-    }
-  };
-  const skipForever = async () => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      await call("skip_onboarding", accountId);
-    } catch {} finally {
-      busyRef.current = false;
-      setBusy(false);
-      onClose();
-    }
-  };
-  const next = async () => {
-    setError("");
-    if (step === 0) {
-      setStep(1);
-      return;
-    }
-    if (mode === "interact" && !confirmed) {
-      setError("请勾选确认日常弹幕授权后再开始。");
-      return;
-    }
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      const result = await call("complete_onboarding", {
-        mode,
-        auto_daily_exp: daily,
-        start_now: startNow,
-        confirm_interactions: confirmed,
-        members: draft
-      }, accountId);
-      if (!result?.ok) {
-        setError(result?.error || "保存失败，请核对后重试");
-        if (result?.saved) await onRefresh();
-        return;
-      }
-      toast?.(result.message || "首次配置已完成");
-      await onRefresh();
-      onClose();
-    } catch {
-      setError("保存请求失败，请稍后重试");
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  };
-  const nextDisabled = busy || searching || step === 1 && mode === "interact" && !confirmed;
-  const addableMedalCount = medals.items.filter(item => Number(item?.room || item?.room_id) > 0 && !isInDraft(item)).length;
-  return /*#__PURE__*/React.createElement(Modal, {
-    title: `首次配置 · ${accountName || "新账号"}`,
-    desc: `第 ${step + 1} 步 / 共 2 步 · ${steps[step]}`,
-    wide: true,
-    className: "workflow-modal",
-    busy: busy,
-    onClose: onClose,
-    actions: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
-      type: "button",
-      className: "btn ghost",
-      onClick: skipForever,
-      disabled: busy
-    }, "\u6682\u4E0D\u5F15\u5BFC"), step > 0 && /*#__PURE__*/React.createElement("button", {
-      type: "button",
-      className: "btn",
-      onClick: () => {
-        setError("");
-        setStep(0);
-      },
-      disabled: busy
-    }, "\u4E0A\u4E00\u6B65"), /*#__PURE__*/React.createElement("button", {
-      type: "button",
-      className: "btn primary",
-      disabled: nextDisabled,
-      onClick: next
-    }, busy ? "正在保存…" : step === 1 ? startNow ? "保存并开始" : "仅保存配置" : "下一步"))
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "onboarding-steps",
-    "aria-label": "\u9996\u6B21\u914D\u7F6E\u8FDB\u5EA6"
-  }, steps.map((label, index) => /*#__PURE__*/React.createElement("div", {
-    key: label,
-    className: `onboarding-step ${index === step ? "active" : index < step ? "done" : ""}`
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "num"
-  }, index < step ? "✓" : index + 1), /*#__PURE__*/React.createElement("span", null, label)))), step === 0 && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("form", {
-    className: "field-row workflow-tight-top",
-    onSubmit: e => {
-      e.preventDefault();
-      searchAnchor();
-    }
-  }, /*#__PURE__*/React.createElement("input", {
-    className: "input",
-    value: query,
-    onChange: e => {
-      setQuery(e.target.value);
-      setMatches([]);
-    },
-    placeholder: "\u8F93\u5165\u4E3B\u64AD\u6635\u79F0\u3001\u623F\u95F4\u53F7\u6216\u94FE\u63A5",
-    "aria-label": "\u67E5\u627E\u4E3B\u64AD\u52A0\u5165\u8349\u7A3F",
-    disabled: busy || searching
-  }), /*#__PURE__*/React.createElement("button", {
-    type: "submit",
-    className: "btn",
-    disabled: busy || searching || !query.trim()
-  }, searching ? "查找中…" : "查找加入"), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn",
-    onClick: toggleMedals,
-    disabled: busy
-  }, medals.open ? "收起粉丝牌" : "从粉丝牌多选")), matches.length > 0 && /*#__PURE__*/React.createElement("div", {
-    className: "workflow-medal-box"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "workflow-inline-note"
-  }, "\u70B9\u51FB\u8981\u52A0\u5165\u7684\u4E3B\u64AD"), matches.map(item => {
-    const hasRoom = Boolean(Number(item.room || item.room_id) > 0);
-    const added = isInDraft(item);
-    return /*#__PURE__*/React.createElement("button", {
-      key: item.uid,
-      type: "button",
-      className: "workflow-medal-item",
-      disabled: !hasRoom || added || busy,
-      onClick: () => addDraft(item)
-    }, /*#__PURE__*/React.createElement("span", {
-      className: "grow"
-    }, /*#__PURE__*/React.createElement("b", null, item.name), /*#__PURE__*/React.createElement("small", null, "UID ", item.uid, " \xB7 ", hasRoom ? item.room || item.room_id : "未开通直播间")), /*#__PURE__*/React.createElement("span", {
-      className: "link-btn"
-    }, !hasRoom ? "不可用" : added ? "已添加" : "+ 加入"));
-  })), medals.open && /*#__PURE__*/React.createElement("div", {
-    className: "workflow-medal-box"
-  }, medals.loading ? /*#__PURE__*/React.createElement("div", {
-    className: "workflow-inline-note"
-  }, "\u6B63\u5728\u8BFB\u53D6\u7C89\u4E1D\u724C\u2026") : medals.error ? /*#__PURE__*/React.createElement("div", {
-    className: "field-error"
-  }, medals.error) : /*#__PURE__*/React.createElement(React.Fragment, null, addableMedalCount > 1 && /*#__PURE__*/React.createElement("div", {
-    className: "workflow-candidate-head"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "workflow-inline-note"
-  }, "\u53EF\u4E00\u952E\u52A0\u5165\u5168\u90E8\u672A\u6DFB\u52A0\u4E3B\u64AD"), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn",
-    onClick: addAllMedals,
-    disabled: busy
-  }, "\u5168\u9009\u52A0\u5165 (", addableMedalCount, ")")), medals.items.map(item => {
-    const hasRoom = Boolean(Number(item.room || item.room_id) > 0);
-    const added = isInDraft(item);
-    return /*#__PURE__*/React.createElement("button", {
-      type: "button",
-      key: item.uid,
-      className: "workflow-medal-item",
-      disabled: !hasRoom || added || busy,
-      onClick: () => addDraft(item)
-    }, /*#__PURE__*/React.createElement("span", {
-      className: "grow"
-    }, /*#__PURE__*/React.createElement("b", null, item.name), /*#__PURE__*/React.createElement("small", null, item.medal_name, " Lv.", item.level, !hasRoom ? " · 未开通直播间" : "")), /*#__PURE__*/React.createElement("span", {
-      className: "link-btn"
-    }, !hasRoom ? "不可用" : added ? "已添加" : "+ 加入"));
-  }))), /*#__PURE__*/React.createElement("div", {
-    className: "workflow-candidate-box"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "workflow-candidate-head"
-  }, /*#__PURE__*/React.createElement("b", null, "\u76D1\u63A7\u8349\u7A3F\uFF08", draft.length, "\uFF09"), /*#__PURE__*/React.createElement("span", null, "\u5B8C\u6210\u540E\u5199\u5165\u6B64\u8D26\u53F7\u76D1\u63A7\u5217\u8868")), /*#__PURE__*/React.createElement("div", {
-    className: "workflow-draft-list in-box"
-  }, draft.length ? draft.map(item => /*#__PURE__*/React.createElement("div", {
-    key: item.room,
-    className: "workflow-draft-item"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "grow"
-  }, /*#__PURE__*/React.createElement("b", null, item.name), /*#__PURE__*/React.createElement("small", null, "\u623F\u95F4 ", item.room, " \xB7 UID ", item.uid)), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn ghost sm",
-    disabled: busy || existing.has(item.room),
-    onClick: () => setDraft(draft.filter(entry => entry.room !== item.room))
-  }, existing.has(item.room) ? "已监控" : "移除"))) : /*#__PURE__*/React.createElement("div", {
-    className: "workflow-inline-note padded"
-  }, "\u6682\u672A\u9009\u62E9\u4E3B\u64AD\uFF0C\u4E5F\u53EF\u76F4\u63A5\u4E0B\u4E00\u6B65\u7A0D\u540E\u5728\u76F4\u64AD\u603B\u89C8\u6DFB\u52A0\u3002")))), step === 1 && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(ModeOptions, {
-    value: mode,
-    onChange: nextMode => {
-      setMode(nextMode);
-      if (nextMode !== "interact") setConfirmed(false);
-    },
-    disabled: busy
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "workflow-inline-note"
-  }, "\u9ED8\u8BA4\u5173\u95ED\u81EA\u52A8\u70B9\u8D5E\u4E0E\u81EA\u52A8\u6295\u5E01\uFF0C\u53EF\u968F\u65F6\u5728\u8BBE\u7F6E\u4E2D\u5355\u72EC\u8C03\u6574\u3002"), /*#__PURE__*/React.createElement("div", {
-    className: "workflow-setting-card single"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "workflow-switch-row"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "grow"
-  }, /*#__PURE__*/React.createElement("b", null, "\u6BCF\u65E5\u7B7E\u5230"), /*#__PURE__*/React.createElement("small", null, "\u767B\u5F55\u3001\u89C2\u770B\u4E0E\u5206\u4EAB\u7ECF\u9A8C\uFF08\u6700\u591A +15\uFF0C\u4E0D\u542B\u6295\u5E01\uFF09\u3002")), /*#__PURE__*/React.createElement(Switch, {
-    label: "\u5F00\u542F\u6BCF\u65E5\u7B7E\u5230",
-    onChange: setDaily,
-    checked: daily,
-    disabled: busy
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "workflow-switch-row"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "grow"
-  }, /*#__PURE__*/React.createElement("b", null, "\u4FDD\u5B58\u540E\u7ACB\u5373\u542F\u52A8"), /*#__PURE__*/React.createElement("small", null, startNow ? "按上方范围开始后台计划。" : "仅保存配置，暂不启动挂机。")), /*#__PURE__*/React.createElement(Switch, {
-    label: "\u4FDD\u5B58\u540E\u7ACB\u5373\u542F\u52A8",
-    checked: startNow,
-    onChange: setStartNow,
-    disabled: busy
-  }))), mode === "interact" && /*#__PURE__*/React.createElement("label", {
-    className: "workflow-confirm-check"
-  }, /*#__PURE__*/React.createElement("input", {
-    type: "checkbox",
-    checked: confirmed,
-    onChange: e => setConfirmed(e.target.checked),
-    disabled: busy
-  }), /*#__PURE__*/React.createElement("span", null, "\u6211\u786E\u8BA4\u5141\u8BB8\u53D1\u9001\u65E5\u5E38\u77ED\u53E5\u5F39\u5E55\u5E76\u4F69\u6234\u7C89\u4E1D\u724C\u3002", /*#__PURE__*/React.createElement("small", null, "\u672A\u52FE\u9009\u65F6\u65E0\u6CD5\u5F00\u59CB\u3002")))), error && /*#__PURE__*/React.createElement("div", {
-    className: "field-error",
-    role: "alert"
-  }, error));
+  }, "\u4ECA\u65E5\u5DF2\u6295\u8BA1\u5165\u4E0A\u9650\uFF0C\u8C03\u4F4E\u6216\u5173\u95ED\u65E0\u9700\u786E\u8BA4\u3002")));
 }
 function todayIsoChina() {
   return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
@@ -1678,12 +1311,12 @@ function ActivityPanel({
     size: 12
   }), /*#__PURE__*/React.createElement("span", null, "\u72B6\u6001\u8BF4\u660E")), /*#__PURE__*/React.createElement("div", {
     className: "info-disclosure-body"
-  }, "\u300C\u5DF2\u786E\u8BA4\u300D\u8868\u793A\u8BE5\u64CD\u4F5C\u6216\u72B6\u6001\u5DF2\u6838\u5B9E\u3002\u7ECF\u9A8C\u548C\u4EB2\u5BC6\u5EA6\u6700\u7EC8\u4ECD\u4EE5 B \u7AD9\u5E73\u53F0\u7ED3\u7B97\u4E3A\u51C6\u3002")))) : /*#__PURE__*/React.createElement("div", {
+  }, "\u300C\u5DF2\u786E\u8BA4\u300D\u4EE3\u8868\u5DF2\u6838\u5B9E\uFF1B\u7ECF\u9A8C\u4E0E\u4EB2\u5BC6\u5EA6\u4EE5\u5E73\u53F0\u7ED3\u7B97\u4E3A\u51C6\u3002")))) : /*#__PURE__*/React.createElement("div", {
     className: "empty card workflow-activity-empty"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "clock",
     size: 24
-  }), /*#__PURE__*/React.createElement("strong", null, hasFilter ? "筛选无结果" : "尚无记录"), /*#__PURE__*/React.createElement("span", null, hasFilter ? "当前筛选条件下没有匹配的记录，可尝试调整或清除筛选。" : "等待后台产生运行记录，任务执行后会汇总在这里。"), hasFilter && /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("strong", null, hasFilter ? "筛选无结果" : "尚无记录"), /*#__PURE__*/React.createElement("span", null, hasFilter ? "无匹配记录，可调整筛选。" : "任务执行后将在此汇总。"), hasFilter && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: clearFilters
@@ -1701,7 +1334,6 @@ Object.assign(window, {
   DailyPreviewModal,
   CoinPreviewModal,
   AutoCoinAuthModal,
-  OnboardingModal,
   ActivityPanel
 });
 })();

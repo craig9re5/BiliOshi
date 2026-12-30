@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"bca0fa1d6639d80b9331feded6358257b8624116f1ce61f8576f82af41e0b3c9","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"5b339010cec2bbe82f69b0039d8114131ac108367cb2dacf4a1c535b41658f5a"} */
+/* BiliOshi JSX {"code_sha256":"9be45f9c3db32fe824264734fc500f18900c91537d97ae6691a6949b0c300d78","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"43178ced1f9c266fc8b4336796d4f22cb998ff5f44f804d5ef17d99d22715372"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -311,7 +311,7 @@ const MobileSyncCard = ({
   }, [data.enabled, data.endpoint, data.interval_seconds, data.anonymous, dirty]);
   const hasToken = Boolean(data.has_token);
   const canSyncNow = Boolean(hasToken && data.endpoint && !dirty && !busy && !data.syncing);
-  const statusText = data.syncing ? "正在同步只读快照…" : dirty ? "有未保存的修改，请点击「保存配置」" : data.last_error ? data.last_error : data.last_sync_at ? `上次同步 ${relativeTime(data.last_sync_at)}（${absoluteTime(data.last_sync_at)}）` : hasToken && data.endpoint ? "配置已就绪，等待首次同步" : "仅上传脱敏后的只读状态，不包含任何登录凭证";
+  const statusText = data.syncing ? "同步中…" : dirty ? "有未保存修改" : data.last_error ? data.last_error : data.last_sync_at ? `上次同步 ${relativeTime(data.last_sync_at)}` : hasToken && data.endpoint ? "等待首次同步" : "不含登录凭证";
   const handleSave = async () => {
     if (!onSave || busy || !dirty) return;
     const result = await onSave({
@@ -346,7 +346,7 @@ const MobileSyncCard = ({
     className: "group card settings-advanced"
   }, /*#__PURE__*/React.createElement("summary", {
     className: "group-head group-head-meta dev-summary"
-  }, /*#__PURE__*/React.createElement("span", null, "\u9AD8\u7EA7 \xB7 \u624B\u673A\u53EA\u8BFB\u540C\u6B65\uFF08\u9700\u81EA\u5EFA\u670D\u52A1\uFF09"), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("span", null, "\u9AD8\u7EA7 \xB7 \u624B\u673A\u53EA\u8BFB\u540C\u6B65"), /*#__PURE__*/React.createElement("span", {
     className: "dev-summary-right"
   }, /*#__PURE__*/React.createElement("span", {
     className: "dev-summary-hint"
@@ -355,7 +355,7 @@ const MobileSyncCard = ({
     size: 14
   }))), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u542F\u7528\u624B\u673A\u53EA\u8BFB\u540C\u6B65",
-    desc: "\u5B9A\u65F6\u5C06\u8131\u654F\u72B6\u6001\u63A8\u9001\u5230\u4F60\u81EA\u5EFA\u7684\u53EA\u8BFB\u770B\u677F\uFF0C\u65B9\u4FBF\u624B\u673A\u67E5\u770B"
+    desc: "\u9700\u81EA\u5EFA\u670D\u52A1"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u542F\u7528\u624B\u673A\u53EA\u8BFB\u540C\u6B65",
     checked: enabled,
@@ -365,8 +365,7 @@ const MobileSyncCard = ({
       setDirty(true);
     }
   })), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u670D\u52A1\u5730\u5740",
-    desc: "\u4F60\u81EA\u5EFA\u53EA\u8BFB\u670D\u52A1\u7684 HTTPS \u8BBF\u95EE\u5730\u5740"
+    name: "\u670D\u52A1\u5730\u5740"
   }, /*#__PURE__*/React.createElement("input", {
     type: "url",
     className: "input mobile-sync-input",
@@ -380,14 +379,14 @@ const MobileSyncCard = ({
     }
   })), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u540C\u6B65\u53E3\u4EE4",
-    desc: "\u4E0E\u670D\u52A1\u7AEF\u914D\u7F6E\u7684\u53E3\u4EE4\u4FDD\u6301\u4E00\u81F4\uFF0C\u672C\u673A\u901A\u8FC7\u7CFB\u7EDF\u51ED\u636E\u5E93\u52A0\u5BC6\u4FDD\u5B58"
+    desc: "\u672C\u673A\u52A0\u5BC6\u4FDD\u5B58"
   }, /*#__PURE__*/React.createElement("div", {
     className: "mobile-sync-token-row"
   }, /*#__PURE__*/React.createElement("input", {
     type: showToken ? "text" : "password",
     className: "input mobile-sync-input",
     "aria-label": "\u540C\u6B65\u53E3\u4EE4",
-    placeholder: hasToken ? "已安全保存（留空则保持不变）" : "输入 16 位以上同步口令",
+    placeholder: hasToken ? "已保存，留空不变" : "16 位以上口令",
     value: writeToken,
     disabled: busy,
     onChange: event => {
@@ -441,7 +440,7 @@ const MobileSyncCard = ({
     }
   })), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u9690\u79C1\u533F\u540D\u6A21\u5F0F",
-    desc: "\u9690\u85CF\u8D26\u53F7\u6635\u79F0\u3001UID \u4E0E\u4E3B\u64AD\u540D\u79F0\uFF0C\u4EC5\u4FDD\u7559\u7F16\u53F7\u4E0E\u8FDB\u5EA6"
+    desc: "\u9690\u85CF\u6635\u79F0\u3001UID \u4E0E\u4E3B\u64AD\u540D"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u9690\u79C1\u533F\u540D\u6A21\u5F0F",
     checked: anonymous,
@@ -512,7 +511,6 @@ const SettingsPage = ({
   busy,
   accounts = [],
   onOpenPlan,
-  onOpenOnboarding,
   onRequestAutoCoin
 }) => {
   const systemDark = useSystemDark();
@@ -700,19 +698,12 @@ const SettingsPage = ({
     className: "group-head group-head-action"
   }, /*#__PURE__*/React.createElement("span", {
     className: "group-head-title"
-  }, "\u8FD0\u884C\u65B9\u5F0F"), /*#__PURE__*/React.createElement("div", {
-    className: "btn-row"
-  }, /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn ghost sm",
-    onClick: () => onOpenOnboarding?.(scope.id),
-    disabled: busy
-  }, "\u914D\u7F6E\u5411\u5BFC"), /*#__PURE__*/React.createElement("button", {
+  }, "\u8FD0\u884C\u65B9\u5F0F"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn ghost sm",
     onClick: () => onOpenPlan?.(scope.id),
     disabled: busy
-  }, "\u7BA1\u7406\u4EFB\u52A1"))), /*#__PURE__*/React.createElement("div", {
+  }, "\u7BA1\u7406\u4EFB\u52A1")), /*#__PURE__*/React.createElement("div", {
     className: "plan-summary-body"
   }, /*#__PURE__*/React.createElement("div", {
     className: "scope-segment",
@@ -736,7 +727,7 @@ const SettingsPage = ({
     size: 14
   }), /*#__PURE__*/React.createElement("span", {
     className: "notice-body"
-  }, "\u5207\u6362\u4E3A\u300C\u89C2\u770B\u4E0E\u4E92\u52A8\u300D\u5C06\u5141\u8BB8\u53D1\u9001\u65E5\u5E38\u77ED\u53E5\u5F39\u5E55\uFF08\u5F00\u64AD\u65F6\u6700\u591A 10 \u6761\u70B9\u4EAE\uFF09\u5E76\u4F69\u6234\u7C89\u4E1D\u724C\uFF0C\u4E0D\u542B\u70B9\u8D5E\u4E0E\u6295\u5E01\u3002"), /*#__PURE__*/React.createElement("div", {
+  }, "\u5141\u8BB8\u77ED\u53E5\u5F39\u5E55\uFF08\u70B9\u4EAE\u6700\u591A 10 \u6761\uFF09\u4E0E\u4F69\u6234\u7C89\u4E1D\u724C\uFF0C\u4E0D\u542B\u70B9\u8D5E\u6295\u5E01\u3002"), /*#__PURE__*/React.createElement("div", {
     className: "btn-row"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -754,7 +745,7 @@ const SettingsPage = ({
     className: "group-head"
   }, "\u6BCF\u65E5\u7B7E\u5230"), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u81EA\u52A8\u5B8C\u6210\u65E5\u5E38\u7ECF\u9A8C",
-    desc: "\u6BCF\u65E5\u81EA\u52A8\u9886\u53D6\u767B\u5F55\u3001\u89C2\u770B\u4E0E\u5206\u4EAB\u7ECF\u9A8C"
+    desc: "\u767B\u5F55\u3001\u89C2\u770B\u4E0E\u5206\u4EAB"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u81EA\u52A8\u5B8C\u6210\u65E5\u5E38\u7ECF\u9A8C",
     checked: dailyExpEnabled,
@@ -762,7 +753,7 @@ const SettingsPage = ({
     onChange: value => onSetting("auto_daily_exp", value)
   })), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u6BCF\u65E5\u81EA\u52A8\u6295\u5E01",
-    desc: dailyExpEnabled ? "默认关闭以保护硬币，开启后按每日上限自动补齐" : "需先开启「自动完成日常经验」"
+    desc: dailyExpEnabled ? "默认关闭，按上限补齐" : "需先开启日常经验"
   }, /*#__PURE__*/React.createElement(Choice, {
     label: "\u6BCF\u65E5\u81EA\u52A8\u6295\u5E01",
     value: coinTarget,
@@ -789,8 +780,7 @@ const SettingsPage = ({
     onChange: changeAutoCoin
   })), dailyExpEnabled && coinTarget > 0 && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(SettingRow, {
     className: "setting-sub",
-    name: "\u4F18\u5148\u6295\u7ED9\u76D1\u63A7\u4E3B\u64AD",
-    desc: "\u4F18\u5148\u4ECE\u5F53\u524D\u76D1\u63A7\u5217\u8868\u548C\u7C89\u4E1D\u724C\u4E3B\u64AD\u7684\u6295\u7A3F\u4E2D\u6311\u9009\u89C6\u9891"
+    name: "\u4F18\u5148\u6295\u7ED9\u76D1\u63A7\u4E3B\u64AD"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u4F18\u5148\u6295\u7ED9\u76D1\u63A7\u4E3B\u64AD",
     checked: settings.prefer_medals !== false,
@@ -798,8 +788,7 @@ const SettingsPage = ({
     onChange: value => onSetting("prefer_medals", value)
   })), /*#__PURE__*/React.createElement(SettingRow, {
     className: "setting-sub",
-    name: "\u6295\u5E01\u65F6\u540C\u65F6\u70B9\u8D5E",
-    desc: "\u6BCF\u6B21\u6295\u5E01\u65F6\u987A\u4FBF\u4E3A\u8BE5\u89C6\u9891\u70B9\u8D5E"
+    name: "\u6295\u5E01\u65F6\u540C\u65F6\u70B9\u8D5E"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u6295\u5E01\u65F6\u540C\u65F6\u70B9\u8D5E",
     checked: Boolean(settings.coin_with_like),
@@ -811,7 +800,7 @@ const SettingsPage = ({
     className: "group-head"
   }, "\u76F4\u64AD\u5E94\u63F4"), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u76F4\u64AD\u81EA\u52A8\u6302\u673A",
-    desc: "\u4E3B\u64AD\u5F00\u64AD\u540E\u81EA\u52A8\u8FDB\u5165\u76F4\u64AD\u95F4\u770B\u64AD\u6302\u673A\uFF1B\u5173\u95ED\u540E\u4E0D\u76D1\u63A7\u4E5F\u4E0D\u8FDE\u63A5\u76F4\u64AD\u95F4\uFF0C\u4EC5\u4FDD\u7559\u6BCF\u65E5\u7B7E\u5230"
+    desc: "\u5173\u95ED\u540E\u4EC5\u4FDD\u7559\u6BCF\u65E5\u7B7E\u5230"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u76F4\u64AD\u81EA\u52A8\u6302\u673A",
     checked: watchEnabled,
@@ -820,7 +809,7 @@ const SettingsPage = ({
   })), watchEnabled && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(SettingRow, {
     className: "setting-sub",
     name: "\u70B9\u4EAE\u7C89\u4E1D\u724C",
-    desc: "\u5F00\u64AD\u65F6\u6700\u591A\u53D1\u9001 10 \u6761\u5F39\u5E55\u70B9\u4EAE\u7184\u706D\u7684\u7C89\u4E1D\u724C"
+    desc: "\u6700\u591A 10 \u6761\u5F39\u5E55"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u70B9\u4EAE\u7C89\u4E1D\u724C",
     checked: settings.auto_revive,
@@ -828,8 +817,7 @@ const SettingsPage = ({
     onChange: value => onSetting("auto_revive", value)
   })), /*#__PURE__*/React.createElement(SettingRow, {
     className: "setting-sub",
-    name: "\u5B8C\u6210\u5F39\u5E55\u4EFB\u52A1",
-    desc: "\u4EC5\u5728\u4E3B\u64AD\u5F00\u64AD\u65F6\u81EA\u52A8\u8865\u9F50\u6BCF\u65E5\u5F39\u5E55\u4EB2\u5BC6\u5EA6\u4EFB\u52A1"
+    name: "\u5B8C\u6210\u5F39\u5E55\u4EFB\u52A1"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u5B8C\u6210\u5F39\u5E55\u4EFB\u52A1",
     checked: settings.auto_danmaku_intimacy,
@@ -838,7 +826,7 @@ const SettingsPage = ({
   })), /*#__PURE__*/React.createElement(SettingRow, {
     className: "setting-sub",
     name: "\u53D1\u5F39\u5E55\u524D\u4F69\u6234\u7C89\u4E1D\u724C",
-    desc: danmakuEnabled ? "开播执行弹幕任务前自动佩戴对应主播的粉丝牌" : "需先开启「点亮粉丝牌」或「完成弹幕任务」"
+    desc: danmakuEnabled ? "" : "需开启点亮或弹幕任务"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u53D1\u5F39\u5E55\u524D\u4F69\u6234\u7C89\u4E1D\u724C",
     checked: settings.auto_wear !== false,
@@ -846,8 +834,7 @@ const SettingsPage = ({
     onChange: value => onSetting("auto_wear", value)
   })), /*#__PURE__*/React.createElement(SettingRow, {
     className: "setting-sub",
-    name: "\u76F4\u64AD\u70B9\u8D5E",
-    desc: "\u8FDB\u5165\u5F00\u64AD\u76F4\u64AD\u95F4\u540E\u81EA\u52A8\u5B8C\u6210\u70B9\u8D5E"
+    name: "\u76F4\u64AD\u70B9\u8D5E"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u76F4\u64AD\u70B9\u8D5E",
     checked: settings.auto_like,
@@ -858,8 +845,7 @@ const SettingsPage = ({
   }, /*#__PURE__*/React.createElement("header", {
     className: "group-head"
   }, "\u63D0\u9192"), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u5F00\u64AD\u901A\u77E5",
-    desc: "\u8BE5\u8D26\u53F7\u76D1\u63A7\u7684\u4E3B\u64AD\u5F00\u64AD\u65F6\u5F39\u51FA\u684C\u9762\u63D0\u9192"
+    name: "\u5F00\u64AD\u901A\u77E5"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u5F00\u64AD\u901A\u77E5",
     checked: settings.notify_on_live,
@@ -886,7 +872,7 @@ const SettingsPage = ({
     className: "group-head"
   }, "\u5916\u89C2"), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u754C\u9762\u4E3B\u9898",
-    desc: theme === "system" ? `跟随系统，当前为${systemDark ? "深色 · 墨青暗" : `浅色 · ${dayThemeName}`}` : "自定义应用配色风格"
+    desc: theme === "system" ? `${systemDark ? "深色 · 墨青暗" : `浅色 · ${dayThemeName}`}` : ""
   }, /*#__PURE__*/React.createElement(ThemeOptions, {
     value: theme,
     onChange: onTheme,
@@ -894,8 +880,7 @@ const SettingsPage = ({
     dayThemeName: dayThemeName
   })), theme === "system" && /*#__PURE__*/React.createElement(SettingRow, {
     className: "setting-sub",
-    name: "\u767D\u5929\u9ED8\u8BA4\u4E3B\u9898",
-    desc: "\u7CFB\u7EDF\u5904\u4E8E\u6D45\u8272\u5916\u89C2\u65F6\u4F18\u5148\u4F7F\u7528\u7684\u914D\u8272"
+    name: "\u767D\u5929\u9ED8\u8BA4\u4E3B\u9898"
   }, /*#__PURE__*/React.createElement(ThemeOptions, {
     choices: DAY_THEME_CHOICES,
     value: dayTheme,
@@ -907,16 +892,14 @@ const SettingsPage = ({
   }, /*#__PURE__*/React.createElement("header", {
     className: "group-head"
   }, "\u542F\u52A8\u4E0E\u66F4\u65B0"), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u5F00\u673A\u542F\u52A8",
-    desc: "\u767B\u5F55\u540E\u5728\u7CFB\u7EDF\u6258\u76D8\u9759\u9ED8\u8FD0\u884C"
+    name: "\u5F00\u673A\u542F\u52A8"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u5F00\u673A\u542F\u52A8",
     checked: settings.autostart,
     disabled: disabled("autostart"),
     onChange: value => onSetting("autostart", value)
   })), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u5173\u95ED\u7A97\u53E3\u65F6",
-    desc: "\u70B9\u51FB\u4E3B\u7A97\u53E3\u53F3\u4E0A\u89D2\u5173\u95ED\u6309\u94AE\u540E\u7684\u9ED8\u8BA4\u884C\u4E3A"
+    name: "\u5173\u95ED\u7A97\u53E3\u65F6"
   }, /*#__PURE__*/React.createElement(Choice, {
     label: "\u5173\u95ED\u7A97\u53E3\u65F6",
     value: closeBehavior,
@@ -933,8 +916,7 @@ const SettingsPage = ({
     }],
     onChange: value => onSetting("close_behavior", value)
   })), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u81EA\u52A8\u66F4\u65B0",
-    desc: "\u540E\u53F0\u81EA\u52A8\u83B7\u53D6\u65B0\u7248\u5E76\u5728\u7A7A\u95F2\u65F6\u5B89\u88C5"
+    name: "\u81EA\u52A8\u66F4\u65B0"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u81EA\u52A8\u66F4\u65B0",
     checked: settings.auto_update !== false,
@@ -980,8 +962,7 @@ const SettingsPage = ({
     name: "chevron",
     size: 14
   }))), scope && onLogs && /*#__PURE__*/React.createElement(SettingRow, {
-    name: `此账号日志${scope.name ? `（${scope.name}）` : ""}`,
-    desc: "\u67E5\u770B\u8BE5\u8D26\u53F7\u72EC\u7ACB\u7684\u8FD0\u884C\u4E0E\u4EFB\u52A1\u8BB0\u5F55\u76EE\u5F55"
+    name: `此账号日志${scope.name ? `（${scope.name}）` : ""}`
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
@@ -990,8 +971,7 @@ const SettingsPage = ({
     name: "folder",
     size: 13
   }), "\u6253\u5F00\u76EE\u5F55")), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u4E3B\u7A0B\u5E8F\u65E5\u5FD7",
-    desc: "\u6253\u5F00\u684C\u9762\u5BBF\u4E3B\u4E0E\u5B88\u62A4\u8FDB\u7A0B\u65E5\u5FD7\u76EE\u5F55\uFF0C\u4FBF\u4E8E\u6392\u969C"
+    name: "\u4E3B\u7A0B\u5E8F\u65E5\u5FD7"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
@@ -1000,8 +980,8 @@ const SettingsPage = ({
     name: "folder",
     size: 13
   }), "\u6253\u5F00\u76EE\u5F55")), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u4E00\u952E\u5BFC\u51FA\u8BCA\u65AD\u5305",
-    desc: "\u6253\u5305\u65E5\u5FD7\u3001\u8FD1\u671F\u62A5\u9519\u4E0E\u73AF\u5883\u6458\u8981\uFF0C\u81EA\u52A8\u79FB\u9664\u767B\u5F55\u51ED\u8BC1\u5E76\u9ED8\u8BA4\u533F\u540D\u5316"
+    name: "\u5BFC\u51FA\u8BCA\u65AD\u5305",
+    desc: "\u81EA\u52A8\u79FB\u9664\u767B\u5F55\u51ED\u8BC1\u5E76\u9ED8\u8BA4\u533F\u540D\u5316"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
@@ -1009,7 +989,7 @@ const SettingsPage = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "download",
     size: 13
-  }), "\u5BFC\u51FA\u8BCA\u65AD\u5305")))))));
+  }), "\u5BFC\u51FA")))))));
 };
 const AccountOverflowMenu = ({
   account,
@@ -1168,8 +1148,8 @@ const AccountRow = ({
     key: "logout",
     icon: "power",
     divider: overflowItems.length > 0,
-    label: needsLogin ? "清除登录（保留监控列表）" : "退出登录（保留监控列表）",
-    title: needsLogin ? "清除本机保存的失效登录凭证，监控列表仍会保留" : "退出此账号登录，保留监控列表",
+    label: needsLogin ? "清除登录" : "退出登录",
+    title: needsLogin ? "清除失效凭证，保留监控列表" : "退出登录，保留监控列表",
     disabled: busy,
     onClick: () => onLogout(account.id)
   });
@@ -1177,8 +1157,8 @@ const AccountRow = ({
     key: "remove",
     icon: "trash",
     danger: true,
-    label: "移除（从列表删除）",
-    title: "从账号列表中移除此账号并清除凭证",
+    label: "移除账号",
+    title: "删除此账号与凭证，保留记录",
     disabled: busy,
     onClick: () => onRemove(account.id)
   });
@@ -1241,7 +1221,7 @@ const AccountRow = ({
     className: "btn sm",
     onClick: () => onView(account.id),
     disabled: busy,
-    title: "\u53EA\u8BFB\u67E5\u770B\u6B64\u8D26\u53F7\u6570\u636E\uFF0C\u4E0D\u4F1A\u6539\u53D8\u5176\u6302\u673A\u72B6\u6001",
+    title: "\u4EC5\u67E5\u770B\uFF0C\u4E0D\u5F71\u54CD\u6302\u673A",
     "aria-label": `查看 ${account.name}`
   }, "\u67E5\u770B") : !needsLogin && !protection && onOpenPlan && /*#__PURE__*/React.createElement("button", {
     type: "button",

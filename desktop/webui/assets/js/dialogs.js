@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"76586dbcde71c0b4ef82c9d07f181b8cc29471d3fed5a85de76b758826a123f9","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"b1dddb03c83358e70ed4060267ccc045605a6d61589800366dee7a8d6ec66db2"} */
+/* BiliOshi JSX {"code_sha256":"cf06a0c8abf5af0f0c0a856a7b3532d073bd8737c60dfc03fb60dca837a92411","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"bd8762531bfa58a2735e0887b38c7f78edc195d90e4d77d0ddbb53bf45519aa3"} */
 (function () {
 "use strict";
 /* Dialogs keep focus inside the active view and restore it on close. */
@@ -96,7 +96,7 @@ const QrModal = ({
   };
   return /*#__PURE__*/React.createElement(Modal, {
     title: qr.state === "confirmed" ? safetyBlocked ? "登录已更新" : "已登录" : relogin ? targetName ? `重新登录 · ${targetName}` : "重新登录" : "扫码登录 B 站",
-    desc: qr.state === "confirmed" ? safetyBlocked ? "登录已更新，但仍需完成安全验证后才能恢复" : qr.account || targetName : relogin ? targetName ? `重新扫码仅更新「${targetName}」的登录凭证，不影响其他账号。` : "重新扫码仅更新当前账号凭证，不影响其他账号。" : "请使用哔哩哔哩客户端扫码",
+    desc: qr.state === "confirmed" ? safetyBlocked ? "登录已更新，但仍需完成安全验证后才能恢复" : qr.account || targetName : relogin ? targetName ? `仅更新「${targetName}」凭证` : "仅更新当前账号凭证" : "请使用哔哩哔哩客户端扫码",
     onClose: onClose,
     actions: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
       type: "button",
@@ -299,7 +299,7 @@ const MedalsModal = ({
   };
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u540C\u6B65\u7C89\u4E1D\u724C",
-    desc: `从「${accountName}」的粉丝牌勾选要加入本机监控列表的主播（已添加的自动跳过）`,
+    desc: `勾选「${accountName}」要加入监控的主播`,
     wide: true,
     busy: importing,
     onClose: onClose,
@@ -679,7 +679,7 @@ const DiagnosticModal = ({
     id: "diag-dialog-title"
   }, "\u5BFC\u51FA\u8BCA\u65AD\u5305"), /*#__PURE__*/React.createElement("p", {
     className: "diag-sub"
-  }, "\u7528\u4E8E\u6392\u67E5\u95EE\u9898\uFF0C\u5DF2\u81EA\u52A8\u79FB\u9664\u767B\u5F55\u51ED\u8BC1\u4E0E\u672C\u673A\u9690\u79C1\u8DEF\u5F84\u3002")), env.app_version && /*#__PURE__*/React.createElement("span", {
+  }, "\u5DF2\u81EA\u52A8\u79FB\u9664\u767B\u5F55\u51ED\u8BC1\u4E0E\u9690\u79C1\u8DEF\u5F84\u3002")), env.app_version && /*#__PURE__*/React.createElement("span", {
     className: "version-pill"
   }, "v", env.app_version)), /*#__PURE__*/React.createElement("div", {
     className: "diag-summary-bar"

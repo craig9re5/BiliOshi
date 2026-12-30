@@ -4,9 +4,9 @@ const { useState, useEffect, useRef, useCallback } = React;
 const { Icon, Modal, Switch, call } = window;
 
 const PLAN_MODES = [
-  { key: "notify", label: "仅开播提醒", desc: "检测开播并推送提醒，不进入直播间、不发弹幕。", icon: "bell" },
-  { key: "watch", label: "自动观看", desc: "开播后看播积累亲密度，不发弹幕、不佩戴牌子或点赞。", icon: "monitor" },
-  { key: "interact", label: "观看与互动", desc: "看播并按需发送日常弹幕点亮粉丝牌；直播点赞仍需手动确认。", icon: "chat" },
+  { key: "notify", label: "仅开播提醒", desc: "仅提醒，不进房", icon: "bell" },
+  { key: "watch", label: "自动观看", desc: "挂机看播，不发弹幕", icon: "monitor" },
+  { key: "interact", label: "观看与互动", desc: "看播 + 弹幕点亮（不含点赞）", icon: "chat" },
 ];
 
 const planModeLabel = (mode) => (PLAN_MODES.find((m) => m.key === mode) || PLAN_MODES[0]).label;
@@ -55,7 +55,7 @@ function ModeOptions({ value, onChange, disabled = false }) {
   );
 }
 
-function AccountPlanModal({ account, onClose, onRefresh, onOpenOnboarding, toast }) {
+function AccountPlanModal({ account, onClose, onRefresh, toast }) {
   const initialMode = PLAN_MODES.some((m) => m.key === account?.plan?.mode) ? account.plan.mode : "notify";
   const wasInteract = initialMode === "interact";
   const initialPaused = Boolean(account?.paused);
@@ -111,7 +111,6 @@ function AccountPlanModal({ account, onClose, onRefresh, onOpenOnboarding, toast
 
   return (
     <Modal title={`账号计划 · ${account?.name || ""}`}
-      desc="选择运行方式后点「保存并应用」生效。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
         <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
         <button type="button" className="btn primary" autoFocus disabled={busy || (needsConfirm && !confirmed)} onClick={applyPlan}>
@@ -125,35 +124,28 @@ function AccountPlanModal({ account, onClose, onRefresh, onOpenOnboarding, toast
       {needsConfirm && (
         <label className="workflow-confirm-check">
           <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} />
-          <span>我确认允许向此账号监控的直播间发送日常短句弹幕并佩戴粉丝牌。
-            <small>文案示例：「晚上好」「加油」「打卡」。直播点赞不会因此自动开启。</small>
-          </span>
+          <span>允许发送短句弹幕并佩戴粉丝牌（不含点赞）</span>
         </label>
       )}
       <div className="workflow-setting-card">
         <div className="workflow-switch-row">
-          <div className="grow"><b>每日签到</b><small>自动完成登录、观看与分享经验；自动投币沿用现有授权。</small></div>
+          <div className="grow"><b>每日签到</b><small>登录、观看与分享</small></div>
           <Switch label="每日签到" checked={daily} disabled={busy} onChange={setDaily} />
         </div>
         {running ? (
           <div className="workflow-switch-row">
-            <div className="grow"><b>暂停本号自动任务</b><small>暂停期间同时暂停直播监控与每日签到，保存后生效。</small></div>
+            <div className="grow"><b>暂停本号</b><small>同时暂停直播与签到</small></div>
             <Switch label="暂停本号自动任务" checked={paused} disabled={busy} onChange={setPaused} />
           </div>
         ) : (
           <div className="workflow-switch-row">
-            <div className="grow"><b>保存后立即启动</b><small>{startNow ? "保存后立刻开启此账号的后台运行。" : "仅保存配置，保持当前未运行状态。"}</small></div>
+            <div className="grow"><b>保存后立即启动</b></div>
             <Switch label="保存后立即启动" checked={startNow} disabled={busy} onChange={setStartNow} />
           </div>
         )}
       </div>
       <div className="workflow-inline-note">
-        当前自动投币：{account?.do_coin && daily ? `已授权每日最多 ${account.coin_target} 枚` : "已关闭"}（可在「设置 → 账号设置」单独授权或调低）。
-      </div>
-      <div className="workflow-link-row">
-        <button type="button" className="link-btn" disabled={busy}
-          onClick={() => onOpenOnboarding?.(account.id, { mode, auto_daily_exp: daily })}>打开首次配置向导 ›</button>
-        <span className="workflow-hint">两步添加监控主播并选择运行方式</span>
+        自动投币：{account?.do_coin && daily ? `最多 ${account.coin_target} 枚/天` : "已关闭"}（设置中调整）
       </div>
       {error && <div className="field-error" role="alert">{error}</div>}
     </Modal>
@@ -183,7 +175,7 @@ function WatchCheckModal({ room, accountName, onClose, onActivity }) {
             </div>
           ))}
         </dl>
-        <div className="workflow-inline-note">随监控更新；各时间点可能略有差异，以平台到账为准。</div>
+        <div className="workflow-inline-note">随监控更新，最终以平台结算为准。</div>
       </> : room && <p role="status">等待监控提供核对数据。</p>}
     </Modal>
   );
@@ -309,7 +301,6 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
 
   return (
     <Modal title={`补做互动 · ${preview?.name || "直播间"}`}
-      desc="核对本次将执行的互动与弹幕文案，确认后才会发送；取消不会执行任何操作。"
       wide className="workflow-modal" busy={busy || scopeBusy} onClose={onClose} actions={<>
         <button type="button" className="btn" onClick={onClose} disabled={busy || scopeBusy}>{locked ? "关闭" : "取消"}</button>
         {mainAction}
@@ -334,7 +325,7 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
       {watchOnly && !preview?.blocked_reason && (
         <div className="notice neutral" role="status">
           <Icon name="info" size={14} />
-          <span className="notice-body">此主播设为「{roomScopeLabel(preview.room_watch_mode)}」，公开互动已锁定。可在上方切回「按账号计划」后重新预览。</span>
+          <span className="notice-body">当前设为「{roomScopeLabel(preview.room_watch_mode)}」，已锁定公开互动。</span>
         </div>
       )}
       {preview && (
@@ -353,10 +344,10 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
         </div>
       )}
       {preview?.auto_wear && !locked && (
-        <div className="workflow-inline-note">发弹幕前将按账号设置佩戴该主播的粉丝牌。</div>
+        <div className="workflow-inline-note">发弹幕前将自动佩戴粉丝牌</div>
       )}
       {Array.isArray(preview?.message_preview) && preview.message_preview.length > 0 && (
-        <div className="workflow-inline-note">弹幕文案示例：{preview.message_preview.slice(0, 4).map((m) => `「${m}」`).join("、")}（随机短句）</div>
+        <div className="workflow-inline-note">示例：{preview.message_preview.slice(0, 3).map((m) => `「${m}」`).join(" ")}</div>
       )}
       {error && <div className="field-error" role="alert">{error}</div>}
       {preview && (
@@ -418,7 +409,7 @@ function DailyPreviewModal({ onlyTask = null, accountId, accountName, onClose, o
       await onRefresh();
       onClose();
     } catch {
-      setError("网络请求异常，请刷新进度核对后再决定是否重试，切勿盲目重试。");
+      setError("请求异常，请刷新核对后再试。");
     } finally {
       busyRef.current = false; setBusy(false);
     }
@@ -463,7 +454,7 @@ function DailyPreviewModal({ onlyTask = null, accountId, accountName, onClose, o
   }
 
   return (
-    <Modal title="预览每日签到" desc="本次仅执行基础经验任务，不含投币，也不修改自动计划。"
+    <Modal title="预览每日签到" desc="仅执行基础经验任务，不含投币。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={actionsNode}>
       <Receipt pairs={[
         ["执行账号", preview?.account_name || accountName || "当前账号"],
@@ -484,7 +475,7 @@ function DailyPreviewModal({ onlyTask = null, accountId, accountName, onClose, o
           ))}
         </div>
       ) : null}
-      {done && <div className="notice neutral" role="status"><Icon name="check" size={14} /><span className="notice-body">所选任务今日已完成，本次不会提交任何写操作。</span></div>}
+      {done && <div className="notice neutral" role="status"><Icon name="check" size={14} /><span className="notice-body">今日已完成，不会提交写操作。</span></div>}
       {blocked && <div className="notice" role="status"><Icon name="alert" size={14} /><span className="notice-body">{preview.blocked_reason}</span></div>}
       {error && <div className="field-error" role="alert">{error}</div>}
     </Modal>
@@ -587,7 +578,7 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
     : 5;
   const lockedControls = busy || Boolean(submitted);
   return (
-    <Modal title="视频投币" desc="投币会消耗 B 站硬币且不可撤回，请核对数量与视频。"
+    <Modal title="视频投币" desc="消耗 B 站硬币，无法撤回"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
         {submitted ? (
           <>
@@ -683,7 +674,7 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
 
 function AutoCoinAuthModal({ preview, onClose, onConfirm, busy }) {
   return (
-    <Modal title="确认自动投币授权" desc="自动投币会在后台消耗 B 站硬币且不可撤回，授权仅对当前账号与本次额度生效。"
+    <Modal title="确认自动投币授权" desc="后台消耗 B 站硬币且不可撤回，仅对本号与本次额度生效。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
         <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
         <button type="button" className="btn primary" disabled={busy || !preview?.token} onClick={onConfirm}>
@@ -696,236 +687,7 @@ function AutoCoinAuthModal({ preview, onClose, onConfirm, busy }) {
         ["选币偏好", preview?.prefer_medals ? "优先关注主播与粉丝牌主播" : "按平台候选选择"],
         ["同时点赞", preview?.coin_with_like ? "开启（投币时同时点赞）" : "关闭（只投币）"],
       ]} />
-      <div className="notice"><Icon name="info" size={14} /><span className="notice-body">今日已投数量计入上限。若余额不足或候选不可用，当次会跳过或部分执行，不会突破此授权额度。调低或关闭额度无需此授权。</span></div>
-    </Modal>
-  );
-}
-
-function OnboardingModal({ accountId, accountName, initialMode = "notify", initialDaily = false, initialMembers = [], onClose, onRefresh, toast }) {
-  const [step, setStep] = useState(0);
-  const [mode, setMode] = useState(PLAN_MODES.some((m) => m.key === initialMode) ? initialMode : "notify");
-  const [daily, setDaily] = useState(Boolean(initialDaily));
-  const [confirmed, setConfirmed] = useState(false);
-  const [startNow, setStartNow] = useState(true);
-  const existing = new Set(initialMembers.map((item) => Number(item.room)));
-  const [draft, setDraft] = useState(() => {
-    const map = new Map();
-    for (const item of initialMembers || []) {
-      const room = Number(item?.room);
-      const uid = Number(item?.uid);
-      if (room > 0 && uid > 0 && item?.name) map.set(room, { name: item.name, room, uid });
-    }
-    return Array.from(map.values());
-  });
-  const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [matches, setMatches] = useState([]);
-  const [medals, setMedals] = useState({ open: false, loading: false, items: [], error: "" });
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
-  const steps = ["添加监控主播", "选择运行方式并开始"];
-
-  const isInDraft = (item) => {
-    const room = Number(item?.room || item?.room_id);
-    const uid = Number(item?.uid);
-    return draft.some((d) => (room > 0 && Number(d.room) === room) || (uid > 0 && Number(d.uid) === uid));
-  };
-
-  const addDraft = (member) => {
-    const room = Number(member?.room || member?.room_id);
-    const uid = Number(member?.uid);
-    const name = String(member?.name || "").trim();
-    if (!room || !uid || !name) { setError("该主播资料不完整或未开通直播间。"); return; }
-    if (isInDraft(member)) {
-      setMatches([]); setQuery("");
-      return;
-    }
-    setError("");
-    setDraft((current) => {
-      if (current.some((d) => Number(d.room) === room || Number(d.uid) === uid)) return current;
-      return [...current, { name, uid, room }];
-    });
-    setMatches([]); setQuery("");
-  };
-
-  const addAllMedals = () => {
-    const additions = [];
-    for (const item of medals.items) {
-      const room = Number(item?.room || item?.room_id);
-      const uid = Number(item?.uid);
-      const name = String(item?.name || "").trim();
-      if (room > 0 && uid > 0 && name && !isInDraft(item) && !additions.some((a) => a.room === room || a.uid === uid)) {
-        additions.push({ name, uid, room });
-      }
-    }
-    if (!additions.length) return;
-    setError("");
-    setDraft((current) => [...current, ...additions]);
-  };
-
-  const searchAnchor = async () => {
-    const term = query.trim();
-    if (!term || searching) return;
-    setSearching(true); setError(""); setMatches([]);
-    try {
-      const result = await call("resolve_member", term, accountId);
-      if (!result?.ok) { setError(result?.error || "没有找到对应主播"); return; }
-      if (result.member) addDraft(result.member);
-      else if (result.candidates?.length) setMatches(result.candidates);
-      else setError("没有找到对应主播。");
-    } catch { setError("查找失败，请检查网络后重试"); }
-    finally { setSearching(false); }
-  };
-
-  const toggleMedals = async () => {
-    const nextOpen = !medals.open;
-    setMedals((m) => ({ ...m, open: nextOpen }));
-    if (!nextOpen || medals.items.length || medals.loading) return;
-    setMedals((m) => ({ ...m, loading: true }));
-    try {
-      const result = await call("medals", accountId);
-      setMedals({ open: true, loading: false, items: result?.medals || [], error: result?.ok === false ? result?.error : "" });
-    } catch { setMedals({ open: true, loading: false, items: [], error: "读取粉丝牌失败" }); }
-  };
-
-  const skipForever = async () => {
-    if (busyRef.current) return;
-    busyRef.current = true; setBusy(true);
-    try { await call("skip_onboarding", accountId); } catch {}
-    finally { busyRef.current = false; setBusy(false); onClose(); }
-  };
-
-  const next = async () => {
-    setError("");
-    if (step === 0) { setStep(1); return; }
-    if (mode === "interact" && !confirmed) { setError("请勾选确认日常弹幕授权后再开始。"); return; }
-    if (busyRef.current) return;
-    busyRef.current = true; setBusy(true);
-    try {
-      const result = await call("complete_onboarding", {
-        mode, auto_daily_exp: daily, start_now: startNow, confirm_interactions: confirmed, members: draft,
-      }, accountId);
-      if (!result?.ok) {
-        setError(result?.error || "保存失败，请核对后重试");
-        if (result?.saved) await onRefresh();
-        return;
-      }
-      toast?.(result.message || "首次配置已完成");
-      await onRefresh();
-      onClose();
-    } catch { setError("保存请求失败，请稍后重试"); }
-    finally { busyRef.current = false; setBusy(false); }
-  };
-
-  const nextDisabled = busy || searching || (step === 1 && mode === "interact" && !confirmed);
-  const addableMedalCount = medals.items.filter((item) => Number(item?.room || item?.room_id) > 0 && !isInDraft(item)).length;
-  return (
-    <Modal title={`首次配置 · ${accountName || "新账号"}`}
-      desc={`第 ${step + 1} 步 / 共 2 步 · ${steps[step]}`}
-      wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
-        <button type="button" className="btn ghost" onClick={skipForever} disabled={busy}>暂不引导</button>
-        {step > 0 && <button type="button" className="btn" onClick={() => { setError(""); setStep(0); }} disabled={busy}>上一步</button>}
-        <button type="button" className="btn primary" disabled={nextDisabled} onClick={next}>
-          {busy ? "正在保存…" : step === 1 ? (startNow ? "保存并开始" : "仅保存配置") : "下一步"}
-        </button>
-      </>}>
-      <div className="onboarding-steps" aria-label="首次配置进度">
-        {steps.map((label, index) => (
-          <div key={label} className={`onboarding-step ${index === step ? "active" : index < step ? "done" : ""}`}>
-            <span className="num">{index < step ? "✓" : index + 1}</span><span>{label}</span>
-          </div>
-        ))}
-      </div>
-      {step === 0 && (
-        <div>
-          <form className="field-row workflow-tight-top" onSubmit={(e) => { e.preventDefault(); searchAnchor(); }}>
-            <input className="input" value={query} onChange={(e) => { setQuery(e.target.value); setMatches([]); }}
-              placeholder="输入主播昵称、房间号或链接" aria-label="查找主播加入草稿" disabled={busy || searching} />
-            <button type="submit" className="btn" disabled={busy || searching || !query.trim()}>{searching ? "查找中…" : "查找加入"}</button>
-            <button type="button" className="btn" onClick={toggleMedals} disabled={busy}>{medals.open ? "收起粉丝牌" : "从粉丝牌多选"}</button>
-          </form>
-          {matches.length > 0 && (
-            <div className="workflow-medal-box">
-              <div className="workflow-inline-note">点击要加入的主播</div>
-              {matches.map((item) => {
-                const hasRoom = Boolean(Number(item.room || item.room_id) > 0);
-                const added = isInDraft(item);
-                return (
-                  <button key={item.uid} type="button" className="workflow-medal-item"
-                    disabled={!hasRoom || added || busy} onClick={() => addDraft(item)}>
-                    <span className="grow"><b>{item.name}</b><small>UID {item.uid} · {hasRoom ? (item.room || item.room_id) : "未开通直播间"}</small></span>
-                    <span className="link-btn">{!hasRoom ? "不可用" : added ? "已添加" : "+ 加入"}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {medals.open && (
-            <div className="workflow-medal-box">
-              {medals.loading ? <div className="workflow-inline-note">正在读取粉丝牌…</div>
-                : medals.error ? <div className="field-error">{medals.error}</div>
-                  : <>
-                    {addableMedalCount > 1 && (
-                      <div className="workflow-candidate-head">
-                        <span className="workflow-inline-note">可一键加入全部未添加主播</span>
-                        <button type="button" className="link-btn" onClick={addAllMedals} disabled={busy}>全选加入 ({addableMedalCount})</button>
-                      </div>
-                    )}
-                    {medals.items.map((item) => {
-                      const hasRoom = Boolean(Number(item.room || item.room_id) > 0);
-                      const added = isInDraft(item);
-                      return (
-                        <button type="button" key={item.uid} className="workflow-medal-item"
-                          disabled={!hasRoom || added || busy} onClick={() => addDraft(item)}>
-                          <span className="grow"><b>{item.name}</b><small>{item.medal_name} Lv.{item.level}{!hasRoom ? " · 未开通直播间" : ""}</small></span>
-                          <span className="link-btn">{!hasRoom ? "不可用" : added ? "已添加" : "+ 加入"}</span>
-                        </button>
-                      );
-                    })}
-                  </>}
-            </div>
-          )}
-          <div className="workflow-candidate-box">
-            <div className="workflow-candidate-head"><b>监控草稿（{draft.length}）</b><span>完成后写入此账号监控列表</span></div>
-            <div className="workflow-draft-list in-box">
-              {draft.length ? draft.map((item) => (
-                <div key={item.room} className="workflow-draft-item">
-                  <span className="grow"><b>{item.name}</b><small>房间 {item.room} · UID {item.uid}</small></span>
-                  <button type="button" className="btn ghost sm" disabled={busy || existing.has(item.room)}
-                    onClick={() => setDraft(draft.filter((entry) => entry.room !== item.room))}>{existing.has(item.room) ? "已监控" : "移除"}</button>
-                </div>
-              )) : <div className="workflow-inline-note padded">暂未选择主播，也可直接下一步稍后在直播总览添加。</div>}
-            </div>
-          </div>
-        </div>
-      )}
-      {step === 1 && (
-        <div>
-          <ModeOptions value={mode} onChange={(nextMode) => {
-            setMode(nextMode);
-            if (nextMode !== "interact") setConfirmed(false);
-          }} disabled={busy} />
-          <div className="workflow-inline-note">默认关闭自动点赞与自动投币，可随时在设置中单独调整。</div>
-          <div className="workflow-setting-card single">
-            <div className="workflow-switch-row">
-              <div className="grow"><b>每日签到</b><small>登录、观看与分享经验（最多 +15，不含投币）。</small></div>
-              <Switch label="开启每日签到" onChange={setDaily} checked={daily} disabled={busy} />
-            </div>
-            <div className="workflow-switch-row">
-              <div className="grow"><b>保存后立即启动</b><small>{startNow ? "按上方范围开始后台计划。" : "仅保存配置，暂不启动挂机。"}</small></div>
-              <Switch label="保存后立即启动" checked={startNow} onChange={setStartNow} disabled={busy} />
-            </div>
-          </div>
-          {mode === "interact" && (
-            <label className="workflow-confirm-check">
-              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} />
-              <span>我确认允许发送日常短句弹幕并佩戴粉丝牌。<small>未勾选时无法开始。</small></span>
-            </label>
-          )}
-        </div>
-      )}
-      {error && <div className="field-error" role="alert">{error}</div>}
+      <div className="notice"><Icon name="info" size={14} /><span className="notice-body">今日已投计入上限，调低或关闭无需确认。</span></div>
     </Modal>
   );
 }
@@ -1167,7 +929,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
               <details className="info-disclosure">
                 <summary><Icon name="info" size={12} /><span>状态说明</span></summary>
                 <div className="info-disclosure-body">
-                  「已确认」表示该操作或状态已核实。经验和亲密度最终仍以 B 站平台结算为准。
+                  「已确认」代表已核实；经验与亲密度以平台结算为准。
                 </div>
               </details>
             </div>
@@ -1176,7 +938,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
           <div className="empty card workflow-activity-empty">
             <Icon name="clock" size={24} />
             <strong>{hasFilter ? "筛选无结果" : "尚无记录"}</strong>
-            <span>{hasFilter ? "当前筛选条件下没有匹配的记录，可尝试调整或清除筛选。" : "等待后台产生运行记录，任务执行后会汇总在这里。"}</span>
+            <span>{hasFilter ? "无匹配记录，可调整筛选。" : "任务执行后将在此汇总。"}</span>
             {hasFilter && <button type="button" className="btn sm" onClick={clearFilters}>清除全部筛选</button>}
           </div>
         )}
@@ -1188,5 +950,5 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
 Object.assign(window, {
   PLAN_MODES, planModeLabel, ROOM_SCOPE_OPTIONS, roomScopeLabel,
   ScopeSegment, AccountPlanModal, WatchCheckModal, RoomTaskPreviewModal, DailyPreviewModal,
-  CoinPreviewModal, AutoCoinAuthModal, OnboardingModal, ActivityPanel,
+  CoinPreviewModal, AutoCoinAuthModal, ActivityPanel,
 });

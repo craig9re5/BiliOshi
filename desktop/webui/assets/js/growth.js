@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"e09d59741a8542eab0de7a7cf914b0ea6f93968c76eb6bc30859ec99555d5662","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"964f9f319f073b21cd047b6969931b8d0f8a00933000672256e4a9db7fad411d"} */
+/* BiliOshi JSX {"code_sha256":"d9b135c1a5d39555025f3410f0e09e742993e0534f0afe181cc17cb95a7002f2","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"f40c0b576148534f45c2d4925d976c988d87b784548c100e1915c5d0d7ee16bf"} */
 (function () {
 "use strict";
 /* Growth page: daily fan-medal intimacy per room, from Api.growth.
@@ -283,31 +283,31 @@ function GrowthPage({
   let banner = null;
   if (data.status === "needs_login") {
     banner = {
-      text: "当前账号登录已失效，历史记录仍可查看。",
-      action: "前往重新登录",
+      text: "登录已失效",
+      action: "重新登录",
       run: onOpenAccount
     };
   } else if (data.status === "protection") {
     banner = {
-      text: "账号已暂停互动，请先在平台完成安全验证。",
-      action: "前往查看",
+      text: "账号已暂停互动",
+      action: "查看原因",
       run: onOpenAccount
     };
   } else if (!data.running && data.status === "global_paused") {
     banner = {
-      text: "全部挂机已暂停，恢复后将继续记录成长。",
+      text: "全部挂机已暂停",
       action: "去直播总览",
       run: onOpenMonitor
     };
   } else if (!data.running && data.paused) {
     banner = {
-      text: "当前账号已暂停挂机，恢复后将继续记录成长。",
+      text: "已暂停挂机",
       action: "去直播总览",
       run: onOpenMonitor
     };
   } else if (!data.running) {
     banner = {
-      text: "当前账号未挂机，开启挂机后将自动记录成长。",
+      text: "未开启挂机",
       action: "去直播总览",
       run: onOpenMonitor
     };
@@ -401,7 +401,7 @@ function GrowthPage({
   }, banner.action) : null) : null, followedRooms.length === 0 ? /*#__PURE__*/React.createElement(GrowthState, {
     icon: "trend",
     title: "\u8FD8\u6CA1\u6709\u76D1\u63A7\u7684\u76F4\u64AD\u95F4",
-    text: "\u76D1\u63A7\u4E3B\u64AD\u5E76\u5F00\u59CB\u6302\u673A\u540E\uFF0C\u8FD9\u91CC\u4F1A\u81EA\u52A8\u8BB0\u5F55\u6BCF\u5929\u7684\u7C89\u4E1D\u724C\u4EB2\u5BC6\u5EA6\u3002",
+    text: "\u5F00\u59CB\u6302\u673A\u540E\u81EA\u52A8\u8BB0\u5F55\u6BCF\u65E5\u4EB2\u5BC6\u5EA6\u3002",
     action: onOpenMonitor ? "去直播总览" : "",
     onAction: onOpenMonitor
   }) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("section", {
@@ -494,7 +494,7 @@ function GrowthPage({
       className: "growth-panel-title-wrap"
     }, /*#__PURE__*/React.createElement("div", {
       className: "growth-panel-title",
-      title: selected ? "该直播间每日观测峰值；点击任意日期柱条可切换当天明细" : "柱高为当前监控直播间的当日合计；点击任意日期柱条可查看当天明细"
+      title: selected ? "每日观测峰值，点击柱条切换当天明细" : "当前监控直播间当日合计，点击柱条查看明细"
     }, chartTitle), dense && inspectText && /*#__PURE__*/React.createElement("span", {
       className: "growth-inspect-pill tnum"
     }, inspectText)), /*#__PURE__*/React.createElement("div", {
@@ -623,7 +623,7 @@ function GrowthPage({
       size: 12
     }), /*#__PURE__*/React.createElement("span", null, "\u7EDF\u8BA1\u8BF4\u660E")), /*#__PURE__*/React.createElement("div", {
       className: "info-disclosure-body"
-    }, /*#__PURE__*/React.createElement("p", null, "\u4E0A\u65B9\u5408\u8BA1\u4E0E\u67F1\u56FE\u4EC5\u7EDF\u8BA1\u5F53\u524D\u76D1\u63A7\u4E3B\u64AD\uFF1B\u672A\u8BB0\u5F55\u65E5\u671F\u4E0D\u8865 +0\u3002"), recordedDays < rangeDays && /*#__PURE__*/React.createElement("p", null, "\u5F53\u524D\u8FD1 ", rangeDays, " \u65E5\u4E2D\u4EC5 ", recordedDays, " \u5929\u5B58\u5728\u8BB0\u5F55\uFF08\u975E\u5168\u5468\u671F\uFF09\u3002"), /*#__PURE__*/React.createElement("p", null, "\u5347\u7EA7\u9884\u4F30\u53D6\u8FC7\u53BB 7 \u5929\u5317\u4EAC\u65F6\u95F4 23:55 \u81F3\u5348\u591C\u6709\u8BB0\u5F55\u7684\u65E5\u671F\uFF0C\u542B +0 \u65E5\uFF0C\u4E0D\u542B\u4ECA\u5929\u3002"), removedRooms.length > 0 && /*#__PURE__*/React.createElement("p", null, "\u53E6\u6709 ", removedRooms.length, " \u4F4D\u5DF2\u79FB\u9664\u4E3B\u64AD\u7684\u5386\u53F2\u8BB0\u5F55\uFF08\u8FD1 ", rangeDays, " \u65E5\u5171 +", numberText(removedTotal), "\uFF09\uFF0C\u672A\u8BA1\u5165\u4E0A\u65B9\u5408\u8BA1\u3002")))));
+    }, /*#__PURE__*/React.createElement("p", null, "\u4EC5\u7EDF\u8BA1\u5F53\u524D\u76D1\u63A7\u4E3B\u64AD\uFF1B\u672A\u8BB0\u5F55\u65E5\u671F\u4E0D\u8865 +0\u3002"), recordedDays < rangeDays && /*#__PURE__*/React.createElement("p", null, "\u5F53\u524D\u8FD1 ", rangeDays, " \u65E5\u4E2D\u4EC5 ", recordedDays, " \u5929\u5B58\u5728\u8BB0\u5F55\uFF08\u975E\u5168\u5468\u671F\uFF09\u3002"), /*#__PURE__*/React.createElement("p", null, "\u5347\u7EA7\u9884\u4F30\u53D6\u8FD1 7 \u5929\u65E5\u672B\u8BB0\u5F55\uFF08\u542B +0\uFF0C\u4E0D\u542B\u4ECA\u5929\uFF09\u3002"), removedRooms.length > 0 && /*#__PURE__*/React.createElement("p", null, "\u53E6\u6709 ", removedRooms.length, " \u4F4D\u5DF2\u79FB\u9664\u4E3B\u64AD\u7684\u5386\u53F2\u8BB0\u5F55\uFF08\u8FD1 ", rangeDays, " \u65E5\u5171 +", numberText(removedTotal), "\uFF09\uFF0C\u672A\u8BA1\u5165\u4E0A\u65B9\u5408\u8BA1\u3002")))));
   })()), /*#__PURE__*/React.createElement("section", {
     className: "growth-rooms card"
   }, /*#__PURE__*/React.createElement("div", {
@@ -694,7 +694,7 @@ function SupportTotals({
     className: "growth-link",
     onClick: () => onRoom(issue.room),
     "aria-label": "查看房间 " + issue.name
-  }, "\u67E5\u770B\u623F\u95F4")))), report.waiting > 0 && /*#__PURE__*/React.createElement("p", null, report.waiting, " \u4E2A\u623F\u95F4\u6B63\u5728\u81EA\u52A8\u6062\u590D\u6216\u7B49\u5F85\u6838\u5BF9\uFF0C\u6682\u65F6\u65E0\u9700\u64CD\u4F5C\u3002"), /*#__PURE__*/React.createElement("div", {
+  }, "\u67E5\u770B\u623F\u95F4")))), report.waiting > 0 && /*#__PURE__*/React.createElement("p", null, report.waiting, " \u4E2A\u623F\u95F4\u7B49\u5F85\u6062\u590D\u6216\u6838\u5BF9\uFF0C\u6682\u65E0\u9700\u64CD\u4F5C\u3002"), /*#__PURE__*/React.createElement("div", {
     className: "workflow-inline-note"
   }, "\u4EB2\u5BC6\u5EA6\u5408\u8BA1\u53D6\u5404\u623F\u95F4\u4ECA\u65E5\u5CF0\u503C\uFF0C\u672A\u8BB0\u5F55\u7684\u4E0D\u8BA1\u5165\u3002", growth.last_at ? "最近采集于 " + chinaClock(growth.last_at, false) + "。" : ""));
 }
@@ -736,7 +736,7 @@ function LevelEstimate({
     size: 12
   }), /*#__PURE__*/React.createElement("span", null, "\u4F30\u7B97\u53E3\u5F84\u8BF4\u660E")), /*#__PURE__*/React.createElement("div", {
     className: "info-disclosure-body"
-  }, "\u53D6\u8FC7\u53BB 7 \u5929\u4E2D\u5317\u4EAC\u65F6\u95F4 23:55 \u81F3\u5348\u591C\u6709\u8BB0\u5F55\u7684\u65E5\u671F\uFF0C\u5305\u542B +0 \u65E5\uFF0C\u4ECA\u5929\u4E0D\u53C2\u4E0E\u4F30\u7B97\u3002\u5B9E\u9645\u8FDB\u5EA6\u53D7\u5F00\u64AD\u4E0E\u5E73\u53F0\u7ED3\u7B97\u5F71\u54CD\u3002")));
+  }, "\u53D6\u8FD1 7 \u5929 23:55\u201324:00 \u6709\u8BB0\u5F55\u65E5\u671F\uFF08\u542B +0\uFF0C\u4E0D\u542B\u4ECA\u5929\uFF09\uFF0C\u5B9E\u9645\u53D7\u5F00\u64AD\u4E0E\u7ED3\u7B97\u5F71\u54CD\u3002")));
 }
 function SupportSummaryModal({
   accountId,

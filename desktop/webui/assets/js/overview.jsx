@@ -344,7 +344,7 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
             </span>
           </div>
           {room.no_medal ? (
-            <p className="action-hint">当前账号尚未拥有该主播的粉丝牌，暂不统计每日亲密度任务。</p>
+            <p className="action-hint">暂无该主播粉丝牌</p>
           ) : (
             <div className="task-table">
               {room.tasks.map((task) => {
@@ -462,13 +462,13 @@ const OverviewActions = ({
         <Icon name="refresh" size={13} className={checking ? "spin" : ""} />{checking ? "检查中…" : "立即检查"}</button>
       {!canDirectControl && !effectivelyPaused && onSwitchAndCheck && (
         <button type="button" className="btn" onClick={onSwitchAndCheck}
-          title="将此账号切为主控并立即检查（不停止其他运行中的账号）"
+          title="切为主控并立即检查"
           disabled={checking || controlBusy || closing}>
           切为主控并检查</button>
       )}
       {multiAccount && !effectivelyPaused && onStopWatch ? (
         <button type="button" className="btn" onClick={onStopWatch}
-          title="停止当前账号的直播挂机（不影响其他挂机中的账号）"
+          title="仅停止当前账号直播挂机"
           disabled={controlBusy || closing}>
           <Icon name="pause" size={13} />停止挂机
         </button>
@@ -752,8 +752,8 @@ const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
             must Tab through every room. */}
         <div className="rooms" role="listbox" aria-label="直播间列表" aria-multiselectable={managing || undefined} onKeyDown={onRoomKey}>
           {!rooms.length ? (
-            <div className="empty list-empty"><Icon name="monitor" size={24} /><strong>还没有关注主播</strong>
-              <span>添加主播后将按当前账号计划运行</span>
+            <div className="empty list-empty"><Icon name="monitor" size={24} /><strong>暂无监控主播</strong>
+              <span>添加后按账号计划运行</span>
               <div className="empty-actions">
                 <button type="button" className="btn sm primary" onClick={onAddMember}>
                   <Icon name="plus" size={12} />添加主播</button>
@@ -773,7 +773,7 @@ const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
                     ? "当前没有需关注的直播间"
                     : "没有匹配的直播间"}
               </strong>
-              <span>{activeFilter !== "all" && !keyword ? "可以切回全部直播间查看" : "试试其他关键词或切换筛选条件"}</span>
+              <span>{activeFilter !== "all" && !keyword ? "可切回全部查看" : "试试其他关键词"}</span>
               <button type="button" className="btn sm" onClick={() => { setRoomQuery(""); setRoomFilter("all"); }}>
                 显示全部</button>
             </div>

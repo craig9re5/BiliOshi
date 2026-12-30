@@ -3647,13 +3647,6 @@ html[data-theme="dark"] .scope-segment button.active { color: var(--accent); }
 .workflow-candidate b { display: block; font-size: 12px; font-weight: 500; color: var(--ink); }
 .workflow-candidate small { display: block; font-size: 12px; color: var(--ink-3); margin-top: 1px; }
 .workflow-inline-warn { margin-top: 8px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--warn-soft); color: var(--warn); font-size: 12px; }
-.onboarding-steps { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
-.onboarding-step { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; border-radius: var(--r-sm); background: var(--surface-sunk); border: 1px solid var(--line); color: var(--ink-3); font-size: 12px; }
-.onboarding-step .num { font-weight: 600; font-variant-numeric: tabular-nums; }
-.onboarding-step.done { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
-.onboarding-step.active { background: var(--accent-fill); color: #fff; border-color: var(--accent-fill); font-weight: 600; }
-.workflow-onboard-intro { margin-top: 4px; }
-.workflow-onboard-intro .workflow-receipt { margin-top: 10px; }
 .workflow-tight-top { margin-top: 12px; }
 .workflow-medal-box { margin-top: 10px; max-height: 170px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-sunk); }
 .workflow-medal-item { display: flex; cursor: pointer; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 11px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; font-size: 12px; }

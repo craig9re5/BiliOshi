@@ -267,22 +267,22 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
 
   let banner = null;
   if (data.status === "needs_login") {
-    banner = { text: "当前账号登录已失效，历史记录仍可查看。", action: "前往重新登录", run: onOpenAccount };
+    banner = { text: "登录已失效", action: "重新登录", run: onOpenAccount };
   } else if (data.status === "protection") {
-    banner = { text: "账号已暂停互动，请先在平台完成安全验证。", action: "前往查看", run: onOpenAccount };
+    banner = { text: "账号已暂停互动", action: "查看原因", run: onOpenAccount };
   } else if (!data.running && data.status === "global_paused") {
     banner = {
-      text: "全部挂机已暂停，恢复后将继续记录成长。",
+      text: "全部挂机已暂停",
       action: "去直播总览", run: onOpenMonitor,
     };
   } else if (!data.running && data.paused) {
     banner = {
-      text: "当前账号已暂停挂机，恢复后将继续记录成长。",
+      text: "已暂停挂机",
       action: "去直播总览", run: onOpenMonitor,
     };
   } else if (!data.running) {
     banner = {
-      text: "当前账号未挂机，开启挂机后将自动记录成长。",
+      text: "未开启挂机",
       action: "去直播总览", run: onOpenMonitor,
     };
   }
@@ -371,7 +371,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
 
         {followedRooms.length === 0
           ? <GrowthState icon="trend" title="还没有监控的直播间"
-            text="监控主播并开始挂机后，这里会自动记录每天的粉丝牌亲密度。"
+            text="开始挂机后自动记录每日亲密度。"
             action={onOpenMonitor ? "去直播总览" : ""} onAction={onOpenMonitor} />
           : <>
             <section className={`growth-panel card${refreshing ? " refreshing" : ""}`} aria-busy={refreshing}>
@@ -457,7 +457,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                 return <>
               <div className="growth-panel-head">
                 <div className="growth-panel-title-wrap">
-                  <div className="growth-panel-title" title={selected ? "该直播间每日观测峰值；点击任意日期柱条可切换当天明细" : "柱高为当前监控直播间的当日合计；点击任意日期柱条可查看当天明细"}>
+                  <div className="growth-panel-title" title={selected ? "每日观测峰值，点击柱条切换当天明细" : "当前监控直播间当日合计，点击柱条查看明细"}>
                     {chartTitle}
                   </div>
                   {dense && inspectText && (
@@ -576,11 +576,11 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                 <details className="info-disclosure">
                   <summary><Icon name="info" size={12} /><span>统计说明</span></summary>
                   <div className="info-disclosure-body">
-                    <p>上方合计与柱图仅统计当前监控主播；未记录日期不补 +0。</p>
+                    <p>仅统计当前监控主播；未记录日期不补 +0。</p>
                     {recordedDays < rangeDays && (
                       <p>当前近 {rangeDays} 日中仅 {recordedDays} 天存在记录（非全周期）。</p>
                     )}
-                    <p>升级预估取过去 7 天北京时间 23:55 至午夜有记录的日期，含 +0 日，不含今天。</p>
+                    <p>升级预估取近 7 天日末记录（含 +0，不含今天）。</p>
                     {removedRooms.length > 0 && (
                       <p>另有 {removedRooms.length} 位已移除主播的历史记录（近 {rangeDays} 日共 +{numberText(removedTotal)}），未计入上方合计。</p>
                     )}
@@ -658,7 +658,7 @@ function SupportTotals({ report, onRoom }) {
         </div>
       ))}
     </section>}
-    {report.waiting > 0 && <p>{report.waiting} 个房间正在自动恢复或等待核对，暂时无需操作。</p>}
+    {report.waiting > 0 && <p>{report.waiting} 个房间等待恢复或核对，暂无需操作。</p>}
     <div className="workflow-inline-note">
       亲密度合计取各房间今日峰值，未记录的不计入。{growth.last_at ? "最近采集于 " + chinaClock(growth.last_at, false) + "。" : ""}
     </div>
@@ -693,7 +693,7 @@ function LevelEstimate({ report, roomId }) {
     <details className="info-disclosure">
       <summary><Icon name="info" size={12} /><span>估算口径说明</span></summary>
       <div className="info-disclosure-body">
-        取过去 7 天中北京时间 23:55 至午夜有记录的日期，包含 +0 日，今天不参与估算。实际进度受开播与平台结算影响。
+        取近 7 天 23:55–24:00 有记录日期（含 +0，不含今天），实际受开播与结算影响。
       </div>
     </details>
   </>;

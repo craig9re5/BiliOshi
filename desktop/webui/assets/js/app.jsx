@@ -81,10 +81,10 @@ const pageTitles = { monitor: "直播总览", daily: "每日签到", growth: "�
 const ClosePromptModal = ({ runningCount = 0, trayAvailable = true, onChoose, onClose }) => {
   const [remember, setRemember] = useState(false);
   const desc = !trayAvailable
-    ? "当前系统托盘不可用，建议完全退出应用或取消关闭。"
+    ? "系统托盘不可用，建议直接退出。"
     : runningCount > 0
-      ? `当前有 ${runningCount} 个账号正在挂机。隐藏到托盘可继续在后台运行，完全退出会停止所有任务。`
-      : "隐藏到托盘可保留后台驻留，完全退出会关闭应用。";
+      ? `${runningCount} 个账号正在挂机。`
+      : "选择关闭后的行为。";
   return (
     <window.Modal title="关闭窗口时希望怎么做？" desc={desc} className="close-prompt-modal" onClose={onClose}
       actions={<>
@@ -248,7 +248,6 @@ function App() {
   const [growthSelection, setGrowthSelection] = useState({ day: null, room: null });
   const [memberTargetId, setMemberTargetId] = useState("");
   const safetyReturnRef = useRef(null);
-  const onboardingCheckedRef = useRef(new Set());
   const latest = useRef(EMPTY_SNAPSHOT);
   const titleRef = useRef(null);
   // Moving focus to the page title lets keyboard and screen-reader users hear
@@ -752,24 +751,6 @@ function App() {
     setRoomSelection({ accountId: accountId || viewId, room: Number(roomId) });
     setPage("monitor");
   };
-  const openOnboarding = async (accountId, preset = null) => {
-    const generation = ++dialogGeneration.current;
-    const state = await invoke("onboarding_state", [accountId]);
-    if (generation !== dialogGeneration.current || !state?.ok || state.account_id !== accountId) return;
-    setDialog({ type: "onboarding", accountId, state, initial: preset });
-  };
-  // A successful QR login can publish a new view before the QR dialog closes.
-  // Defer the check until the view is ready, and discard late replies after a switch.
-  useEffect(() => {
-    if (!connected || !viewId || !account.signed_in || qr || dialog || onboardingCheckedRef.current.has(viewId)) return;
-    let cancelled = false;
-    call("onboarding_state", viewId).then((state) => {
-      if (cancelled || !state?.ok || state.account_id !== viewId) return;
-      onboardingCheckedRef.current.add(viewId);
-      if (state.needed) setDialog({ type: "onboarding", accountId: viewId, state });
-    }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [connected, viewId, account.signed_in, qr, dialog]);
   useEffect(() => {
     safetyReturnRef.current = null;
     dialogGeneration.current += 1;
@@ -1272,12 +1253,12 @@ function App() {
   };
 
   const dialogCopy = {
-    remove: { title: "移除主播？", desc: `将从监控列表中移除「${dialog?.room?.name || ""}」，后续可随时重新添加。`, confirmLabel: "移除主播", danger: true },
-    batchRemove: { title: `批量移除 ${dialog?.rooms?.length || 0} 位主播？`, desc: `将从账号「${dialog?.accountName || ""}」的监控列表中移除以下主播，移除后 2 分钟内可撤销。`, confirmLabel: "确认批量移除", danger: true },
-    switchExclusive: { title: `仅挂机「${dialog?.account?.name || ""}」？`, desc: "此操作会改变后台运行账号，与单纯切换查看不同。", confirmLabel: "停止其他号并仅挂此号" },
-    logout: { title: "退出当前账号？", desc: "退出后将停止挂机并清除登录凭证，监控列表与记录仍会保留。", confirmLabel: "退出登录", danger: true },
-    quit: { title: "退出 ビリ推し？", desc: "将停止所有任务并退出程序。如需后台挂机，直接关闭窗口即可。", confirmLabel: "退出应用", danger: true },
-    removeAccount: { title: "移除这个账号？", desc: "将从列表中移除此账号并清除凭证，监控列表与记录仍会保留。", confirmLabel: "移除账号", danger: true },
+    remove: { title: "移除主播？", desc: `将从监控列表移除「${dialog?.room?.name || ""}」。`, confirmLabel: "移除", danger: true },
+    batchRemove: { title: `移除 ${dialog?.rooms?.length || 0} 位主播？`, desc: `从「${dialog?.accountName || ""}」移除，2 分钟内可撤销。`, confirmLabel: "确认移除", danger: true },
+    switchExclusive: { title: `仅挂机「${dialog?.account?.name || ""}」？`, desc: "将停止其他正在挂机的账号。", confirmLabel: "仅挂此号" },
+    logout: { title: "退出账号？", desc: "清除登录凭证，保留监控列表与记录。", confirmLabel: "退出登录", danger: true },
+    quit: { title: "退出 ビリ推し？", desc: "将停止所有任务并退出。", confirmLabel: "退出应用", danger: true },
+    removeAccount: { title: "移除账号？", desc: "删除该账号与凭证，保留本地记录。", confirmLabel: "移除账号", danger: true },
   };
 
   const nativeModal = dialog === "diagnostic" || dialog?.type === "safety";
@@ -1421,7 +1402,6 @@ function App() {
           onSyncMobileNow={syncMobileNow}
           mobileSyncBusy={mobileSyncBusy || closing}
           accounts={accounts} onOpenPlan={(id) => setDialog({ type: "plan", accountId: id || viewId })}
-          onOpenOnboarding={(id) => openOnboarding(id || viewId)}
           onOpenActivityFilters={(f) => openActivity(f)}
           onOpenRoomFromActivity={(roomId, accId) => jumpToRoom(roomId, accId)}
           onRequestAutoCoin={requestAutoCoin} activityFilters={activityFilters}
@@ -1462,8 +1442,7 @@ function App() {
         adding={dialogBusy} onSearch={search} onAdd={add} onClose={closeDialog} onSyncMedals={openMedals}
         targetAccountName={accountNameForId(memberTargetId || viewId)} />}
       {dialog?.type === "plan" && planAccountForDialog && <window.AccountPlanModal account={planAccountForDialog}
-        onClose={closeDialog} onRefresh={refresh} toast={toast}
-        onOpenOnboarding={(id, preset) => openOnboarding(id || dialog.accountId, preset)} />}
+        onClose={closeDialog} onRefresh={refresh} toast={toast} />}
       {dialog?.type === "support" && dialog.accountId === viewId && <window.SupportSummaryModal
         accountId={dialog.accountId} roomId={dialog.roomId} today={viewed.today} onClose={closeDialog}
         onRoom={(room) => { closeDialog(); jumpToRoom(room, dialog.accountId); }}
@@ -1487,12 +1466,6 @@ function App() {
         accountName={accountNameForId(dialog.accountId)} onClose={closeDialog} onRefresh={refresh} toast={toast} />}
       {dialog?.type === "autoCoin" && <window.AutoCoinAuthModal preview={dialog.preview}
         onClose={closeDialog} onConfirm={confirmAutoCoin} busy={dialogBusy} />}
-      {dialog?.type === "onboarding" && <window.OnboardingModal key={dialog.accountId} accountId={dialog.accountId}
-        accountName={accountNameForId(dialog.accountId)}
-        initialMode={dialog.initial?.mode || dialog.state?.mode || "notify"}
-        initialDaily={dialog.initial?.auto_daily_exp ?? dialog.state?.auto_daily_exp ?? false}
-        initialMembers={dialog.state?.members || []}
-        onClose={closeDialog} onRefresh={refresh} toast={toast} />}
       {dialog === "medals" && <window.MedalsModal accountName={accountNameForId(memberTargetId)} data={medals.data} loading={medals.loading} error={medals.error}
         selected={medalSelection} onSetSelection={setMedalSelection}
         onToggle={(uid) => setMedalSelection((current) => { const next = new Set(current);
@@ -1525,7 +1498,7 @@ function App() {
               <div className="workflow-remove-account">保留运行：<b>{dialog.account?.name}</b></div>
               {dialog.others?.length
                 ? <div className="workflow-remove-list"><div className="workflow-exclusive-stop-head">以下正在运行的账号将停止挂机：</div>{dialog.others.map((item) => <div className="workflow-remove-item" key={item.id}><span>{item.name}</span><small>将停止</small></div>)}</div>
-                : <p>当前没有其他正在运行的账号，将切为主控账号并启动「{dialog.account?.name}」。</p>}
+                : <p>无其他运行账号，将切为主控并启动「{dialog.account?.name}」。</p>}
             </div>
           : dialog.type === "logout" || dialog.type === "removeAccount"
           ? <div className="account-preview">

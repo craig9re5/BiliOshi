@@ -217,13 +217,13 @@ function DailyPage({
         {!signedIn ? (
           <div className="banner" role="status">
             <Icon name="user" size={14} />
-            <span>请先登录 B 站账号后再查看或执行每日签到。</span>
+            <span>请先登录 B 站账号</span>
             <button type="button" className="btn sm" onClick={onOpenLogin}>扫码登录</button>
           </div>
         ) : blocked ? (
           <div className="banner" role="status">
             <Icon name="alert" size={14} />
-            <span>{hold.reason || "当前账号处于保护暂停状态，签到任务已暂缓。"}</span>
+            <span>{hold.reason || "账号保护暂停中"}</span>
             <button type="button" className="btn sm" onClick={onOpenSafety}>查看详情</button>
           </div>
         ) : failedError ? (
@@ -237,7 +237,7 @@ function DailyPage({
             <span className="notice-body">
               {settleTimedOut
                 ? "暂未确认到账，请手动刷新"
-                : `今日任务已提交，等待 B 站结算确认，将自动刷新（${Math.min(settleAttempt + 1, SETTLE_BACKOFF_MS.length)} / ${SETTLE_BACKOFF_MS.length}）。`}
+                : `等待结算（自动刷新 ${Math.min(settleAttempt + 1, SETTLE_BACKOFF_MS.length)}/${SETTLE_BACKOFF_MS.length}）`}
             </span>
             {settleTimedOut && (
               <button type="button" className="btn sm" disabled={!signedIn || working} onClick={handleManualRefresh}>
@@ -311,7 +311,7 @@ function DailyPage({
                 type="button"
                 className="btn primary"
                 disabled={!canExecute}
-                title="核对本次登录、观看与分享内容，确认后执行；不包含投币"
+                title="核对后执行登录、观看与分享（不含投币）"
                 onClick={() => handleRun(null)}
               >
                 <Icon name={working ? "refresh" : "sparkles"} size={13} className={working ? "spin" : ""} />
@@ -369,9 +369,9 @@ function DailyPage({
             <Icon name="info" size={13} />
             <span className="grow">
               {settings?.auto_daily_exp === false
-                ? "自动签到已关闭（仅手动执行）"
-                : "自动签到已开启（每日后台执行）"}
-              {settings?.auto_daily_exp !== false && settings?.do_coin ? " · 自动投币已单独授权" : ""}
+                ? "自动签到：关"
+                : "自动签到：开"}
+              {settings?.auto_daily_exp !== false && settings?.do_coin ? " · 自动投币已授权" : ""}
             </span>
             {onOpenSettings && (
               <button type="button" className="link-btn" onClick={onOpenSettings}>签到设置</button>

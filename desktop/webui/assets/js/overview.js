@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"18564bb421b3e92a54b60b67d1714553637302870eea211f59eddf441c2322f2","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"77478761442032b41373b7b1e69fd298e58b80b27837cd9c188558498abc57fa"} */
+/* BiliOshi JSX {"code_sha256":"58524b2672e369d7c181be93c2f1c7e9494f640d029cf833eb1583ec27fdaeed","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"ddebc0a38a4e979a3fffae1ede949c6114a563abb30f880e0f4dbc60f2cdf353"} */
 (function () {
 "use strict";
 /* Overview and room detail. Labels describe verified state from the engine. */
@@ -419,7 +419,7 @@ const DetailPanel = ({
     className: "block-note tnum"
   }, room.no_medal ? "未持有粉丝牌" : room.tasks_stale ? "等待更新" : `${taskCount} / ${room.tasks.length} 已完成`))), room.no_medal ? /*#__PURE__*/React.createElement("p", {
     className: "action-hint"
-  }, "\u5F53\u524D\u8D26\u53F7\u5C1A\u672A\u62E5\u6709\u8BE5\u4E3B\u64AD\u7684\u7C89\u4E1D\u724C\uFF0C\u6682\u4E0D\u7EDF\u8BA1\u6BCF\u65E5\u4EB2\u5BC6\u5EA6\u4EFB\u52A1\u3002") : /*#__PURE__*/React.createElement("div", {
+  }, "\u6682\u65E0\u8BE5\u4E3B\u64AD\u7C89\u4E1D\u724C") : /*#__PURE__*/React.createElement("div", {
     className: "task-table"
   }, room.tasks.map(task => {
     const canRedoSingle = !task.done && (task.key === "danmaku" || task.key === "like");
@@ -583,13 +583,13 @@ const OverviewActions = ({
     type: "button",
     className: "btn",
     onClick: onSwitchAndCheck,
-    title: "\u5C06\u6B64\u8D26\u53F7\u5207\u4E3A\u4E3B\u63A7\u5E76\u7ACB\u5373\u68C0\u67E5\uFF08\u4E0D\u505C\u6B62\u5176\u4ED6\u8FD0\u884C\u4E2D\u7684\u8D26\u53F7\uFF09",
+    title: "\u5207\u4E3A\u4E3B\u63A7\u5E76\u7ACB\u5373\u68C0\u67E5",
     disabled: checking || controlBusy || closing
   }, "\u5207\u4E3A\u4E3B\u63A7\u5E76\u68C0\u67E5"), multiAccount && !effectivelyPaused && onStopWatch ? /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn",
     onClick: onStopWatch,
-    title: "\u505C\u6B62\u5F53\u524D\u8D26\u53F7\u7684\u76F4\u64AD\u6302\u673A\uFF08\u4E0D\u5F71\u54CD\u5176\u4ED6\u6302\u673A\u4E2D\u7684\u8D26\u53F7\uFF09",
+    title: "\u4EC5\u505C\u6B62\u5F53\u524D\u8D26\u53F7\u76F4\u64AD\u6302\u673A",
     disabled: controlBusy || closing
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "pause",
@@ -942,7 +942,7 @@ const Overview = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "monitor",
     size: 24
-  }), /*#__PURE__*/React.createElement("strong", null, "\u8FD8\u6CA1\u6709\u5173\u6CE8\u4E3B\u64AD"), /*#__PURE__*/React.createElement("span", null, "\u6DFB\u52A0\u4E3B\u64AD\u540E\u5C06\u6309\u5F53\u524D\u8D26\u53F7\u8BA1\u5212\u8FD0\u884C"), /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("strong", null, "\u6682\u65E0\u76D1\u63A7\u4E3B\u64AD"), /*#__PURE__*/React.createElement("span", null, "\u6DFB\u52A0\u540E\u6309\u8D26\u53F7\u8BA1\u5212\u8FD0\u884C"), /*#__PURE__*/React.createElement("div", {
     className: "empty-actions"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -963,7 +963,7 @@ const Overview = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "search",
     size: 22
-  }), /*#__PURE__*/React.createElement("strong", null, activeFilter === "live" && liveCount === 0 && !keyword ? "当前没有直播中的主播" : activeFilter === "warn" && warnCount === 0 && !keyword ? "当前没有需关注的直播间" : "没有匹配的直播间"), /*#__PURE__*/React.createElement("span", null, activeFilter !== "all" && !keyword ? "可以切回全部直播间查看" : "试试其他关键词或切换筛选条件"), /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("strong", null, activeFilter === "live" && liveCount === 0 && !keyword ? "当前没有直播中的主播" : activeFilter === "warn" && warnCount === 0 && !keyword ? "当前没有需关注的直播间" : "没有匹配的直播间"), /*#__PURE__*/React.createElement("span", null, activeFilter !== "all" && !keyword ? "可切回全部查看" : "试试其他关键词"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: () => {

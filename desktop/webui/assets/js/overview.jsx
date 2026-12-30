@@ -143,7 +143,7 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
   const taskCount = room.tasks.filter((task) => task.done).length;
   const reason = room.actions.redo || "";
   const operation = room.operation;
-  const pending = busy || operation.pending;
+  const pending = busy || operation.pending || room.updating;
   const knownExperience = !room.tasks_stale && room.next_intimacy > 0;
   const progress = knownExperience ? Math.min(100, Math.max(0, room.intimacy / room.next_intimacy * 100)) : 0;
   const note = room.watch_note || "";
@@ -185,7 +185,8 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
           <span className={`state-label ${room.tone === "warn" ? "warn" : ""}`}>
             {room.state}
             <span className="state-sub" title={absoluteTime(room.last_heartbeat)}>
-              {room.inactive ? "此账号未运行直播监控 · 显示最近快照"
+              {room.updating ? "正在读取该账号的最新状态"
+                : room.inactive ? "此账号未运行直播监控 · 显示最近快照"
                 : room.wake_grace ? "唤醒后正在确认连接"
                 : room.worker_retry?.attempt && !room.active ? (room.worker_retry.retry_at
                   ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查")
@@ -208,7 +209,7 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
         </div>}
         <div className="detail-plan">
           <span className="detail-plan-label">账号计划</span>
-          <span className={`pill ${!room.inactive && !plan?.paused ? "live" : "muted"}`}>{planLabel}{room.inactive ? " · 未运行" : ""}</span>
+          <span className={`pill ${!room.inactive && !plan?.paused ? "live" : "muted"}`}>{planLabel}{room.inactive && !room.updating ? " · 未运行" : ""}</span>
           <span className="spacer" />
           {onOpenPlan && <button type="button" className="link-btn" onClick={() => onOpenPlan()}>管理任务 ›</button>}
           {onOpenActivity && <button type="button" className="link-btn detail-activity-link" onClick={() => onOpenActivity({ room: room.room })}>运行记录 ›</button>}
@@ -346,7 +347,7 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
           <button type="button" className="btn primary" onClick={() => onAction("redo", room.room, "all")}
             disabled={pending} title="先只读预览本次将执行的动作，确认后才会写入">
             <Icon name={pending ? "refresh" : "check"} size={13} className={pending ? "spin" : ""} />
-            {pending ? "正在打开预览…" : "预览补做…"}
+            {room.updating ? "更新中…" : pending ? "正在打开预览…" : "预览补做…"}
           </button>
         </div>
       </div>

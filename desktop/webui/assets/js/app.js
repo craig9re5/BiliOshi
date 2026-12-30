@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"4b32cb53db6583891f6a9d66a52323dff36c497afd97e679333b7d99f8b170ea","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"daceacdaf28bb578f9b078bd9c9fd983580b89c010cf9a8057db9ecd1ff12cd4"} */
+/* BiliOshi JSX {"code_sha256":"4488fe8ea7f2c79c3c179d984d5d9e58061dfe2c88e90ce90d48179a3cfbcaac","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"63d5c0c8ec9414684de7b1ae81cb60a0d9d5b8ae5634e5a1950d6ba7ea4f4dec"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -607,6 +607,33 @@ function App() {
     ...DEFAULT_SETTINGS,
     ...(viewed.settings || snap.settings || {})
   };
+
+  // A nonblocking read can miss while another reader owns the engine lock.
+  // A release of the lock doesn't change the engine revision or trigger a push.
+  const awaitingSnapshot = Boolean(viewed.engine_busy && viewedRunning);
+  useEffect(() => {
+    if (!awaitingSnapshot) return;
+    let cancelled = false;
+    let delay = 350;
+    const retry = async () => {
+      try {
+        const data = await call("snapshot");
+        if (cancelled) return;
+        const next = data?.view || data;
+        if (next && !next.engine_busy) {
+          if ((next.account_id || data.active_account_id || "") === viewId) receiveSnapshot(data);
+          return;
+        }
+      } catch {/* Keep waiting for the next background push. */}
+      delay = Math.min(4000, delay * 2);
+      if (!cancelled) timer = window.setTimeout(retry, delay);
+    };
+    let timer = window.setTimeout(retry, delay);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [viewId, awaitingSnapshot, receiveSnapshot]);
   const prevRoomsRef = useRef(new Map());
   const rooms = useMemo(() => {
     const prevMap = prevRoomsRef.current;
@@ -1785,7 +1812,7 @@ function App() {
     onRecovery: recover,
     interval: viewedSettings.check_minutes || 5,
     lastCheck: viewed.last_check,
-    checking: viewed.checking,
+    checking: viewed.checking || awaitingSnapshot,
     images: images,
     signedIn: account.signed_in,
     closing: closing,

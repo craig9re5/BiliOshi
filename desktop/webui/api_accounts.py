@@ -71,11 +71,11 @@ class _ApiAccountsMixin:
             ui_error=ui_error,
         )
         snap["accounts"] = [self._summary_fields(item) for item in self._host.summaries()]
-        view_id = self._host.view_id
+        view_id = snap["view_account_id"]
         if not view_id and not self._host.active_id and snap["accounts"]:
             view_id = snap["accounts"][0]["id"]
             snap["view_account_id"] = view_id
-        viewing_other = bool(view_id) and view_id not in (self._host.active_id, ALL_ACCOUNTS)
+        viewing_other = bool(view_id) and view_id not in (snap["active_account_id"], ALL_ACCOUNTS)
         try:
             snap["settings"] = self.settings(None if viewing_other else view_id)
         except Exception:
@@ -83,7 +83,7 @@ class _ApiAccountsMixin:
             snap["settings"] = dict(self._settings_cache)
             snap["ui_error"] = "设置无法读取，请检查本机配置后重试界面。"
         self._finalize_snapshot(snap, controls, rooms, row_account_id=self._host.active_id or "")
-        if view_id and view_id not in (self._host.active_id, ALL_ACCOUNTS):
+        if viewing_other:
             snap["view"] = self._view_snapshot(view_id, raw=True)
         return _public(snap)
 
@@ -104,6 +104,7 @@ class _ApiAccountsMixin:
             try:
                 live_snap = live_engine.snapshot(blocking=False)
             except Exception:
+                logging.exception("Could not read background account state")
                 live_snap = None
             if isinstance(live_snap, dict):
                 root = self._store.account_root(account_id)

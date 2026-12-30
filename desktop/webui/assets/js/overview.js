@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"80281d5921d6999530fed274929974c40b8bcc3c4812fc9193c489bad5d9eed1","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"e5f5b40bfe37bda28e9ad2a5c42ae7feb191cbc08416c2603b087fa631fe0e0c"} */
+/* BiliOshi JSX {"code_sha256":"b9e3442f014d3bc9748fd5da508c5d60706162c2b9e9fa0e3fd0befa2037f025","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"ea22bc3c04918d48117818f0c7f9f6aa6d0cbc924555348814cd574d5bd8d10c"} */
 (function () {
 "use strict";
 /* Overview and room detail. Labels describe verified state from the engine. */
@@ -196,7 +196,7 @@ const DetailPanel = ({
   const taskCount = room.tasks.filter(task => task.done).length;
   const reason = room.actions.redo || "";
   const operation = room.operation;
-  const pending = busy || operation.pending;
+  const pending = busy || operation.pending || room.updating;
   const knownExperience = !room.tasks_stale && room.next_intimacy > 0;
   const progress = knownExperience ? Math.min(100, Math.max(0, room.intimacy / room.next_intimacy * 100)) : 0;
   const note = room.watch_note || "";
@@ -284,7 +284,7 @@ const DetailPanel = ({
   }, room.state, /*#__PURE__*/React.createElement("span", {
     className: "state-sub",
     title: absoluteTime(room.last_heartbeat)
-  }, room.inactive ? "此账号未运行直播监控 · 显示最近快照" : room.wake_grace ? "唤醒后正在确认连接" : room.worker_retry?.attempt && !room.active ? room.worker_retry.retry_at ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查" : room.interactionPaused && room.healthy ? "看播正常继续 · 公开互动已暂停" : room.healthy ? `已连接 ${durationLabel(room.minutes)}` : room.daily_complete && !room.active ? "今日计划已完成，已结束看播" : !autoWatch ? "已关闭此账号直播自动挂机" : room.live ? "开播后自动建立连接" : "等待恢复正常", room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}心跳` : "")), /*#__PURE__*/React.createElement("button", {
+  }, room.updating ? "正在读取该账号的最新状态" : room.inactive ? "此账号未运行直播监控 · 显示最近快照" : room.wake_grace ? "唤醒后正在确认连接" : room.worker_retry?.attempt && !room.active ? room.worker_retry.retry_at ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查" : room.interactionPaused && room.healthy ? "看播正常继续 · 公开互动已暂停" : room.healthy ? `已连接 ${durationLabel(room.minutes)}` : room.daily_complete && !room.active ? "今日计划已完成，已结束看播" : !autoWatch ? "已关闭此账号直播自动挂机" : room.live ? "开播后自动建立连接" : "等待恢复正常", room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}心跳` : "")), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "link-btn state-action",
     onClick: () => onAction("reconnect", room.room),
@@ -300,7 +300,7 @@ const DetailPanel = ({
     className: "detail-plan-label"
   }, "\u8D26\u53F7\u8BA1\u5212"), /*#__PURE__*/React.createElement("span", {
     className: `pill ${!room.inactive && !plan?.paused ? "live" : "muted"}`
-  }, planLabel, room.inactive ? " · 未运行" : ""), /*#__PURE__*/React.createElement("span", {
+  }, planLabel, room.inactive && !room.updating ? " · 未运行" : ""), /*#__PURE__*/React.createElement("span", {
     className: "spacer"
   }), onOpenPlan && /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -476,7 +476,7 @@ const DetailPanel = ({
     name: pending ? "refresh" : "check",
     size: 13,
     className: pending ? "spin" : ""
-  }), pending ? "正在打开预览…" : "预览补做…"))));
+  }), room.updating ? "更新中…" : pending ? "正在打开预览…" : "预览补做…"))));
 };
 const OverviewActions = ({
   paused,

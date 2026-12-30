@@ -76,6 +76,7 @@ function toRoom(row, snap) {
   // A viewed account that is not running shows its last known state; it must
   // never look like a live connection.
   const inactive = Boolean(row.inactive || snap.inactive);
+  const updating = inactive && Boolean(snap.engine_busy);
   const live = !inactive && row.live_status === 1;
   const healthy = Boolean(row.heartbeat_healthy && !paused && !protectedAccount && !inactive);
   const tasks = [
@@ -88,7 +89,8 @@ function toRoom(row, snap) {
     text: lightKnown ? row.is_lighted === 1 ? "已点亮" : "未点亮" : "待更新" });
   const hasRoomBlock = Array.isArray(row.room_blocks) && row.room_blocks.length > 0;
   let state = "未开播", tone = "muted";
-  if (inactive) state = "未监控";
+  if (updating) state = "更新中";
+  else if (inactive) state = "未监控";
   else if (snap.global_paused) state = "全部暂停";
   else if (paused) state = "已暂停";
   else if (protectedAccount) { state = "保护暂停"; tone = "warn"; }
@@ -133,7 +135,7 @@ function toRoom(row, snap) {
     color: colorFor(row.room),
     actions: row.actions || { open: "", redo: fallback, reconnect: fallback, wear: fallback },
     operation: row.operation || {},
-    paused, protectedAccount, interactionPaused, inactive,
+    paused, protectedAccount, interactionPaused, inactive, updating,
     watchMode: row.watch_mode || "account"
   };
 }

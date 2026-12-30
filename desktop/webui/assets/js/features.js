@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"ba8f603e7ebf30a1ab07224c335a38a398de794e98f9f407fef14a372a0821c3","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"481999f51bb376a540d5506a3fc9b690084a2bb0fb2bd0d88659b0162db77d94"} */
+/* BiliOshi JSX {"code_sha256":"f15e262cd6036278d738a4677fe3132eb2420f06c6da5e0d8448647e6a9f42ed","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"21c164dc30ab7e26bf1ad426a3508afbd8d657cf6fbb2594b5beb68c1a85662c"} */
 (function () {
 "use strict";
 /* Account plans, action previews, setup and activity history. */
@@ -254,7 +254,7 @@ function WatchCheckModal({
   onClose,
   onActivity
 }) {
-  const check = room?.watch_diagnosis;
+  const check = room?.updating ? null : room?.watch_diagnosis;
   const formatTime = at => new Date(at * 1000).toTimeString().slice(0, 8);
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u770B\u64AD\u8FDB\u5EA6\u6838\u5BF9",

@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"24c740950d8ad83327a6e463854a4c272d74d5b8f61aad4872af05eababff84b","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"bab03903198ac4b55181639ecf5ff02c8a100483f8ef7040d34d038b0ad4ec91"} */
+/* BiliOshi JSX {"code_sha256":"4ab9297814162ee200fd222c1a728840e5f3a34e94d8fe7a5219a96dcb8d689d","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"bridge.jsx","source_sha256":"3fb63afa5674e1eb41b8d52d084f3b14a739d6dc10a75391ba3e82085d5328a5"} */
 (function () {
 "use strict";
 /* Transport and presentation adapters. Business decisions stay in Python. */
@@ -80,6 +80,7 @@ function toRoom(row, snap) {
   // A viewed account that is not running shows its last known state; it must
   // never look like a live connection.
   const inactive = Boolean(row.inactive || snap.inactive);
+  const updating = inactive && Boolean(snap.engine_busy);
   const live = !inactive && row.live_status === 1;
   const healthy = Boolean(row.heartbeat_healthy && !paused && !protectedAccount && !inactive);
   const tasks = [{
@@ -105,7 +106,7 @@ function toRoom(row, snap) {
   const hasRoomBlock = Array.isArray(row.room_blocks) && row.room_blocks.length > 0;
   let state = "未开播",
     tone = "muted";
-  if (inactive) state = "未监控";else if (snap.global_paused) state = "全部暂停";else if (paused) state = "已暂停";else if (protectedAccount) {
+  if (updating) state = "更新中";else if (inactive) state = "未监控";else if (snap.global_paused) state = "全部暂停";else if (paused) state = "已暂停";else if (protectedAccount) {
     state = "保护暂停";
     tone = "warn";
   } else if (interactionPaused) {
@@ -184,6 +185,7 @@ function toRoom(row, snap) {
     protectedAccount,
     interactionPaused,
     inactive,
+    updating,
     watchMode: row.watch_mode || "account"
   };
 }

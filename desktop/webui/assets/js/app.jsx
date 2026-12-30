@@ -379,6 +379,30 @@ function App() {
   );
   const viewedSettings = { ...DEFAULT_SETTINGS, ...(viewed.settings || snap.settings || {}) };
 
+  // A nonblocking read can miss while another reader owns the engine lock.
+  // A release of the lock doesn't change the engine revision or trigger a push.
+  const awaitingSnapshot = Boolean(viewed.engine_busy && viewedRunning);
+  useEffect(() => {
+    if (!awaitingSnapshot) return;
+    let cancelled = false;
+    let delay = 350;
+    const retry = async () => {
+      try {
+        const data = await call("snapshot");
+        if (cancelled) return;
+        const next = data?.view || data;
+        if (next && !next.engine_busy) {
+          if ((next.account_id || data.active_account_id || "") === viewId) receiveSnapshot(data);
+          return;
+        }
+      } catch { /* Keep waiting for the next background push. */ }
+      delay = Math.min(4000, delay * 2);
+      if (!cancelled) timer = window.setTimeout(retry, delay);
+    };
+    let timer = window.setTimeout(retry, delay);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [viewId, awaitingSnapshot, receiveSnapshot]);
+
   const prevRoomsRef = useRef(new Map());
   const rooms = useMemo(() => {
     const prevMap = prevRoomsRef.current;
@@ -1284,7 +1308,7 @@ function App() {
           onRemove={remove} onContextMenu={onContextMenu} menuRoom={menu?.room} menuMode={menu?.mode}
           busyRoom={busyRoom} controlBusy={controlBusy}
           error={viewed.error || snap.ui_error} recovery={viewed.recovery} onRecovery={recover}
-          interval={viewedSettings.check_minutes || 5} lastCheck={viewed.last_check} checking={viewed.checking}
+          interval={viewedSettings.check_minutes || 5} lastCheck={viewed.last_check} checking={viewed.checking || awaitingSnapshot}
           images={images} signedIn={account.signed_in} closing={closing} bridgeConnected={connected}
           onBatchRemove={batchRemove} onClearRoomBlock={clearRoomBlock}
           plan={viewed.plan || viewedAccountObj?.plan || null} canDirectControl={viewId === activeId}

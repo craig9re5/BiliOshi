@@ -166,7 +166,7 @@ function AccountPlanModal({ account, onClose, onRefresh, onOpenOnboarding, toast
 }
 
 function WatchCheckModal({ room, accountName, onClose, onActivity }) {
-  const check = room?.watch_diagnosis;
+  const check = room?.updating ? null : room?.watch_diagnosis;
   const formatTime = (at) => new Date(at * 1000).toTimeString().slice(0, 8);
   return (
     <Modal title="看播进度核对" className="workflow-modal watch-check" onClose={onClose}

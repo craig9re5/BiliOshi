@@ -54,6 +54,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [rangeDays, setRangeDays] = useState(7);
+  const [hoveredIndex, setHoveredIndex] = useState(null);
   const [selectedRoom, setSelectedRoom] = useState(selection?.room ?? null);
   const [selectedDay, setSelectedDay] = useState(selection?.day ?? null);
   const [onlyGained, setOnlyGained] = useState(false);
@@ -433,44 +434,71 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                   </div>
                 </>}
               </div>
+              {(() => {
+                const dense = rangeDays > 7;
+                const inspectIdx = hoveredIndex != null && hoveredIndex >= 0 && hoveredIndex < days.length ? hoveredIndex : activeDayIndex;
+                const inspectDay = days[inspectIdx];
+                const inspectVal = chartValues[inspectIdx];
+                const inspectParts = inspectDay ? dayParts(inspectDay) : { md: "", week: "" };
+                const inspectIsToday = inspectIdx === todayIndex;
+                const inspectText = !inspectDay ? "" : (
+                  `${inspectIsToday ? "今天" : `${inspectParts.md} ${inspectParts.week}`} · ${!Number.isFinite(inspectVal) ? (inspectIsToday ? "待同步" : "未记录") : `+${numberText(inspectVal)}`}`
+                );
+                const axisTicks = [];
+                if (dense && days.length > 1) {
+                  const tickCount = rangeDays >= 60 ? 6 : 5;
+                  for (let i = 0; i <= tickCount; i += 1) {
+                    const idx = i === tickCount ? days.length - 1 : Math.round((i * (days.length - 1)) / tickCount);
+                    if (!axisTicks.length || axisTicks[axisTicks.length - 1].idx !== idx) {
+                      axisTicks.push({ idx, day: days[idx], label: idx === todayIndex ? "今天" : dayParts(days[idx]).md });
+                    }
+                  }
+                }
+                return <>
               <div className="growth-panel-head">
-                <div className="growth-panel-title" title={selected ? "该直播间每日观测峰值；点击任意日期柱条可切换当天明细" : "柱高为当前监控直播间的当日合计；点击任意日期柱条可查看当天明细"}>
-                  {chartTitle}
+                <div className="growth-panel-title-wrap">
+                  <div className="growth-panel-title" title={selected ? "该直播间每日观测峰值；点击任意日期柱条可切换当天明细" : "柱高为当前监控直播间的当日合计；点击任意日期柱条可查看当天明细"}>
+                    {chartTitle}
+                  </div>
+                  {dense && inspectText && (
+                    <span className="growth-inspect-pill tnum">{inspectText}</span>
+                  )}
                 </div>
                 <div className="growth-panel-note">
                   <span className="growth-range-switch" role="group" aria-label="时间范围">
                     {[7, 30, 90].map((n) => (
                       <button type="button" key={n} className="growth-filter-btn"
-                        aria-pressed={rangeDays === n} onClick={() => setRangeDays(n)}>{n} 天</button>
+                        aria-pressed={rangeDays === n} onClick={() => { setHoveredIndex(null); setRangeDays(n); }}>{n} 天</button>
                     ))}
                   </span>
+                  <span className="growth-note-sep" aria-hidden="true" />
                   {!isViewingToday && (
-                    <button type="button" className="growth-link" onClick={() => setSelectedDay(null)}>回到今天</button>
+                    <button type="button" className="growth-link growth-action-btn" onClick={() => setSelectedDay(null)}>回到今天</button>
                   )}
                   {selected && (
-                    <button type="button" className="growth-link" onClick={() => setSelectedRoom(null)}>查看全部</button>
+                    <button type="button" className="growth-link growth-action-btn" onClick={() => setSelectedRoom(null)}>查看全部</button>
                   )}
                   {onSummary && (!selected || selected.tracked) && (
                     <button
                       type="button"
-                      className="growth-link"
+                      className="growth-link growth-action-btn"
                       aria-haspopup="dialog"
                       disabled={!isViewingToday}
                       title={isViewingToday ? "" : "仅支持查看今天"}
                       onClick={() => { if (isViewingToday) onSummary(selected?.room ?? null); }}
                     >
-                      {selected ? "升级预估" : "今日小结"}{!isViewingToday ? "（仅支持查看今天）" : ""}
+                      {selected ? "升级预估" : "今日小结"}
                     </button>
                   )}
                   {onOpenActivity && (
-                    <button type="button" className="growth-link" onClick={() => onOpenActivity({ day: activeDay, room: selected ? selected.room : undefined, accountId: viewId })}>
+                    <button type="button" className="growth-link growth-action-btn" onClick={() => onOpenActivity({ day: activeDay, room: selected ? selected.room : undefined, accountId: viewId })}>
                       查看当天事件
                     </button>
                   )}
                 </div>
               </div>
-              <div className="growth-chart-scroll" data-range={rangeDays}>
-              <div className="growth-chart" style={rangeDays > 7 ? { minWidth: `${Math.max(100, rangeDays * 18)}px` } : undefined} role="group" aria-label={chartLabel}>
+              <div className="growth-chart-wrap" onMouseLeave={() => setHoveredIndex(null)}>
+              <div className={`growth-chart${dense ? " dense" : ""}`} data-range={rangeDays} role="group" aria-label={chartLabel}>
                 {days.map((day, index) => {
                   const value = chartValues[index];
                   const missing = !Number.isFinite(value);
@@ -502,35 +530,48 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                       aria-pressed={isSelectedDay}
                       aria-label={dayAriaLabel}
                       title={tip}
+                      onMouseEnter={dense ? () => setHoveredIndex(index) : undefined}
+                      onFocus={dense ? () => setHoveredIndex(index) : undefined}
                       onClick={() => selectDay(day, index)}
                     >
-                      <span className={`growth-chart-value${missing ? " missing" : isSelectedDay ? " strong" : ""}`}>
-                        {missing ? "" : shortNumber(value)}
-                      </span>
+                      {!dense && (
+                        <span className={`growth-chart-value${missing ? " missing" : isSelectedDay ? " strong" : ""}`}>
+                          {missing ? "" : shortNumber(value)}
+                        </span>
+                      )}
                       <span className="growth-chart-area">
                         {missing
                           ? <span className={`growth-chart-missing${isSelectedDay ? " active" : ""}`} aria-hidden="true" />
                           : <span className={`growth-chart-bar${zero ? " zero" : ""}${isSelectedDay ? " active" : isToday ? " today-muted" : ""}`}
                             style={{ height: `${height}%` }} />}
                       </span>
-                      <span className="growth-chart-day">
-                        {isToday || isSelectedDay ? <strong>{isToday ? "今天" : parts.md}</strong> : parts.md}
-                        <span className="cover">
-                          {isToday
-                            ? (missing ? "" : data.running ? <span className="ongoing">进行中</span> : "未挂机")
-                            : parts.week}
-                          {coverageText}
+                      {!dense && (
+                        <span className="growth-chart-day">
+                          {isToday || isSelectedDay ? <strong>{isToday ? "今天" : parts.md}</strong> : parts.md}
+                          <span className="cover">
+                            {isToday
+                              ? (missing ? "" : data.running ? <span className="ongoing">进行中</span> : "未挂机")
+                              : parts.week}
+                            {coverageText}
+                          </span>
                         </span>
-                      </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
+              {dense && axisTicks.length > 0 && (
+                <div className="growth-axis tnum" aria-hidden="true">
+                  {axisTicks.map((tick) => (
+                    <span key={tick.day} className={tick.idx === activeDayIndex ? "active" : ""}>{tick.label}</span>
+                  ))}
+                </div>
+              )}
               </div>
               <div className="growth-legend">
-                <span className="growth-legend-item"><i className="swatch solid" aria-hidden="true" />增长</span>
-                <span className="growth-legend-item"><i className="swatch zero" aria-hidden="true" />+0</span>
-                <span className="growth-legend-item"><i className="swatch missing" aria-hidden="true" />未记录</span>
+                <span className="growth-legend-item"><i className="growth-legend-swatch" aria-hidden="true" />增长</span>
+                <span className="growth-legend-item"><i className="growth-legend-swatch baseline" aria-hidden="true" />+0</span>
+                <span className="growth-legend-item"><i className="growth-legend-swatch missing" aria-hidden="true" />未记录</span>
                 <span className="spacer" />
                 <details className="info-disclosure">
                   <summary><Icon name="info" size={12} /><span>统计说明</span></summary>
@@ -546,6 +587,8 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                   </div>
                 </details>
               </div>
+              </>;
+              })()}
             </section>
 
             <section className="growth-rooms card">

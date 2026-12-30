@@ -1499,7 +1499,7 @@ html[data-maximized="true"] .win-btn {
 
 /* The run-mode control opens its own menu: the system select popup could not
    inherit the card surface, spacing or selection colour. */
-.choice { position: relative; width: 112px; flex: 0 0 112px; }
+.choice { position: relative; min-width: 116px; width: auto; flex: 0 0 auto; }
 
 .choice-button {
   display: flex;
@@ -1507,13 +1507,14 @@ html[data-maximized="true"] .win-btn {
   justify-content: space-between;
   gap: 9px;
   width: 100%;
-  height: 29px;
-  padding: 0 9px 0 10px;
+  min-height: 30px;
+  padding: 0 10px 0 11px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--ink);
   font-size: 13px;
+  white-space: nowrap;
   box-shadow: var(--shadow-1);
   cursor: pointer;
   transition: background 120ms var(--ease), border-color 120ms var(--ease);
@@ -2573,7 +2574,7 @@ html[data-maximized="true"] .win-btn {
 .growth-cols,
 .growth-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 196px 70px 70px;
+  grid-template-columns: minmax(0, 1fr) 196px 72px 88px;
   gap: 14px;
   align-items: center;
 }
@@ -3667,30 +3668,238 @@ html[data-theme="dark"] .scope-segment button.active { color: var(--accent); }
 .plan-summary-scope { font-size: 13px; font-weight: 500; color: var(--ink); line-height: 1.5; }
 .plan-summary-sub { margin-top: 4px; font-size: 12px; color: var(--ink-3); }
 .account-item-plan { margin-top: 3px; font-size: 12px; color: var(--ink-2); line-height: 1.4; }
-.workflow-activity-filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 12px 16px 14px; }
-.workflow-activity-filters label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--ink-3); min-width: 0; }
-.workflow-activity-filters .input { width: 100%; flex: 0 0 auto; height: 29px; font-size: 12px; padding: 0 8px; }
-select.input { appearance: auto; }
-@media (max-width: 1150px) { .workflow-activity-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } .account-tabs-plan-hint { display: none; } .account-tabs-side { padding-right: 12px; } }
+.activity-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 24px 26px;
+}
+.activity-inner {
+  max-width: 1120px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.activity-filter-card {
+  overflow: hidden;
+}
+.activity-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.activity-toolbar .activity-quick-filters {
+  padding: 0;
+}
+.activity-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.activity-toolbar-actions .btn.ghost.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.activity-count {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-right: 2px;
+}
+.workflow-activity-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 260px));
+  gap: 12px;
+  padding: 12px 16px 14px;
+  background: var(--paper);
+}
+.workflow-activity-filters.expanded {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.workflow-activity-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-3);
+  min-width: 0;
+}
+.workflow-activity-filters .input {
+  width: 100%;
+  flex: 0 0 auto;
+  height: 32px;
+  font-size: 12px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background-color: var(--surface);
+  color: var(--ink);
+  transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
+}
+.workflow-activity-filters .input:hover {
+  border-color: var(--ink-3);
+}
+.workflow-activity-filters select.input,
+select.input {
+  appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b7370' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px 12px;
+}
+@media (max-width: 1080px) {
+  .workflow-activity-filters.expanded { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .activity-panel { padding: 12px 16px 18px; }
+  .workflow-activity-filters,
+  .workflow-activity-filters.expanded { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1150px) { .account-tabs-plan-hint { display: none; } .account-tabs-side { padding-right: 12px; } }
 .workflow-activity-summary { display: flex; align-items: center; gap: 10px; margin: 10px 2px 8px; font-size: 12px; color: var(--ink-3); }
 .workflow-activity-card { overflow: hidden; transition: opacity 120ms var(--ease); }
 .workflow-activity-card.refreshing { opacity: 0.65; }
-.workflow-activity-row { display: flex; align-items: flex-start; gap: 18px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.workflow-activity-row { display: flex; align-items: flex-start; gap: 20px; padding: 12px 16px; border-bottom: 1px solid var(--line); transition: background 110ms var(--ease); }
+.workflow-activity-row:hover { background: var(--wash-soft); }
 .workflow-activity-row:last-child { border-bottom: 0; }
-.workflow-activity-row.attention { background: rgba(138, 90, 18, 0.035); }
-.workflow-activity-time { flex: 0 0 128px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--ink-3); }
-.workflow-activity-time b { font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.workflow-activity-row.attention { background: rgba(138, 90, 18, 0.04); }
+.workflow-activity-time { flex: 0 0 176px; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--ink-3); }
+.workflow-activity-time b { font-size: 12px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.workflow-activity-time span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .workflow-activity-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .workflow-activity-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .workflow-activity-title strong { font-size: 13px; font-weight: 500; color: var(--ink); }
-.workflow-activity-title .pill { margin-left: auto; }
+.workflow-activity-title .pill,
+.workflow-activity-title .activity-status-muted { margin-left: auto; }
+.activity-status-muted { font-size: 12px; color: var(--ink-3); font-weight: 400; white-space: nowrap; }
 .workflow-activity-detail { font-size: 12px; color: var(--ink-2); line-height: 1.5; }
-.workflow-activity-meta { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--ink-3); }
-.workflow-activity-meta .link-btn { font-size: 12px; }
+.workflow-activity-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--ink-3); }
+.activity-meta-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: color 110ms var(--ease);
+}
+.activity-meta-link:hover { color: var(--ink); }
+.activity-meta-link.accent { color: var(--accent); }
+.activity-meta-link.accent:hover { color: var(--accent-ink); }
+.activity-card-foot {
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
 .workflow-activity-empty { min-height: 200px; }
-.growth-range-switch { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; }
-.growth-chart-scroll { overflow-x: auto; overflow-y: hidden; }
-.growth-chart-scroll[data-range="7"] { overflow-x: visible; }
+.growth-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.growth-inspect-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--surface-sunk);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.growth-range-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--line);
+}
+.growth-note-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--line-strong);
+  margin: 0 2px;
+}
+.growth-action-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  color: var(--ink-2);
+  transition: background 110ms var(--ease), color 110ms var(--ease);
+}
+.growth-action-btn:hover:not(:disabled) {
+  background: var(--wash);
+  color: var(--ink);
+  text-decoration: none;
+}
+.growth-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.growth-chart-wrap {
+  padding: 6px 16px 4px;
+}
+.growth-chart-wrap .growth-chart {
+  padding: 6px 0 4px;
+}
+.growth-chart.dense {
+  gap: 2px;
+  align-items: stretch;
+}
+.growth-chart.dense[data-range="90"] {
+  gap: 1px;
+}
+.growth-chart.dense .growth-chart-col {
+  padding: 2px 0 0;
+  border-radius: 3px;
+}
+.growth-chart.dense .growth-chart-area {
+  height: 108px;
+}
+.growth-chart.dense .growth-chart-bar {
+  width: 100%;
+  max-width: 14px;
+  border-radius: 3px 3px 0 0;
+}
+.growth-chart.dense[data-range="90"] .growth-chart-bar {
+  max-width: 7px;
+  border-radius: 2px 2px 0 0;
+}
+.growth-chart.dense .growth-chart-missing {
+  width: 70%;
+  max-width: 6px;
+  height: 4px;
+  border-radius: 1px 1px 0 0;
+  opacity: 0.55;
+}
+.growth-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 2px 4px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.growth-axis span.active {
+  color: var(--accent);
+  font-weight: 500;
+}
 .workflow-remove-list { margin-top: 12px; max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); text-align: left; }
 .workflow-remove-account { padding: 8px 11px; font-size: 12px; background: var(--surface-sunk); border-bottom: 1px solid var(--line); }
 .workflow-remove-item { display: flex; align-items: center; justify-content: space-between; padding: 7px 11px; font-size: 12px; border-bottom: 1px solid var(--line); }
@@ -3798,21 +4007,33 @@ select.input { appearance: auto; }
   background: var(--surface-sunk);
 }
 .daily-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   border-top: 1px solid var(--line);
   border-radius: var(--r-md);
-  padding: 8px 12px;
+  padding: 8px 14px;
+}
+.daily-status-bar .grow {
+  flex: 1 1 auto;
 }
 @media (max-width: 760px) {
   .daily-split-metrics { grid-template-columns: minmax(0, 1fr); }
 }
 
 .growth-legend {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 14px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
   font-size: 12px;
   color: var(--ink-3);
+}
+.growth-legend .spacer {
+  flex: 1 1 auto;
 }
 .growth-legend-item {
   display: inline-flex;

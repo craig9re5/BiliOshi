@@ -302,7 +302,7 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
                 : room.daily_complete && !room.active ? "今日计划已完成，已结束看播"
                 : !autoWatch ? "已关闭此账号直播自动挂机"
                 : room.live ? "开播后自动建立连接" : "等待恢复正常"}
-              {room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}心跳` : ""}
+              {room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}同步` : ""}
             </span>
           </span>
           {/* A status line reads better with a quiet link than a button that

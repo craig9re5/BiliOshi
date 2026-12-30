@@ -39,8 +39,11 @@ const Sidebar = ({ page, onPage, account, activeAccount, accountsCount = 0, runn
       : !account.signed_in
         ? { label: "点击扫码登录", tone: "muted" }
         : { label: "挂机中", tone: "live" };
-  const showGlobalSummary = accountsCount > 1;
-  const globalSummaryText = runningCount > 0 ? `全局：${runningCount} 号挂机中` : "全局：暂无挂机";
+  const isCurrentRunning = Boolean(activeAccount?.running || activeAccount?.engine_active);
+  const showGlobalSummary = accountsCount > 1 && (runningCount > 1 || (runningCount === 1 && !isCurrentRunning));
+  const globalSummaryText = runningCount > 1
+    ? `共 ${runningCount} 号挂机中`
+    : `另有 ${runningCount} 号挂机中`;
   return (
     <aside className="side" inert={inert ? "" : undefined}>
       {!brandHidden && <div className="brand"><div className="logo"><Pulse size={26} /></div>

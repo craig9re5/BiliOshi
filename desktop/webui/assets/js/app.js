@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"5179a4f994c7dd8fc9c7e2d4e91ab58617cac6f34252404f1120436025b4a215","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"ceeb90f3bdcfd30025863432a33b0e4e3e6ac28c44e3a248c14fe3c1a8021a4e"} */
+/* BiliOshi JSX {"code_sha256":"94f80c5e7a980d9f97d441ca6b2c29f6caf892a1a76e570cad7f3a0d09f75f1a","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"de4aa050fcadf6d314901441cebb2f57b8621b31a18f6f77c7b4e3249b13f973"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -113,8 +113,9 @@ const Sidebar = ({
     label: "挂机中",
     tone: "live"
   };
-  const showGlobalSummary = accountsCount > 1;
-  const globalSummaryText = runningCount > 0 ? `全局：${runningCount} 号挂机中` : "全局：暂无挂机";
+  const isCurrentRunning = Boolean(activeAccount?.running || activeAccount?.engine_active);
+  const showGlobalSummary = accountsCount > 1 && (runningCount > 1 || runningCount === 1 && !isCurrentRunning);
+  const globalSummaryText = runningCount > 1 ? `共 ${runningCount} 号挂机中` : `另有 ${runningCount} 号挂机中`;
   return /*#__PURE__*/React.createElement("aside", {
     className: "side",
     inert: inert ? "" : undefined

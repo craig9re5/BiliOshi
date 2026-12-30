@@ -939,6 +939,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
   const [dayFilter, setDayFilter] = useState(initialFilters.day || "");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [showMoreFilters, setShowMoreFilters] = useState(() => Boolean(initialFilters.day));
   const [events, setEvents] = useState([]);
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -953,6 +954,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
     setAccountFilter(parsed.accountId || "all");
     setRoomFilter(parsed.room);
     setDayFilter(parsed.day);
+    if (parsed.day) setShowMoreFilters(true);
   }, [initialKey]);
 
   useEffect(() => {
@@ -1016,134 +1018,163 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
     }
   }
 
+  const extraFilterCount = (dayFilter ? 1 : 0) + (sourceFilter !== "all" ? 1 : 0)
+    + (statusFilter === "waiting" || statusFilter === "confirmed" ? 1 : 0);
+
   return (
     <div className="activity-panel">
-      <section className="group card">
-        <header className="group-head group-head-action">
-          <span className="group-head-title">筛选运行记录</span>
-          {hasFilter && <button type="button" className="link-btn" onClick={clearFilters}>清除筛选</button>}
-        </header>
-        <div className="activity-quick-filters" role="group" aria-label="快捷筛选">
-          <button type="button"
-            className={`activity-chip${statusFilter === "all" && !dayFilter ? " active" : ""}`}
-            aria-pressed={statusFilter === "all" && !dayFilter}
-            onClick={() => { setStatusFilter("all"); setDayFilter(""); }}>
-            全部
-          </button>
-          <button type="button"
-            className={`activity-chip${statusFilter === "attention" ? " active" : ""}`}
-            aria-pressed={statusFilter === "attention"}
-            onClick={() => setStatusFilter((cur) => (cur === "attention" ? "all" : "attention"))}>
-            需关注
-          </button>
-          <button type="button"
-            className={`activity-chip${statusFilter === "failed" ? " active" : ""}`}
-            aria-pressed={statusFilter === "failed"}
-            onClick={() => setStatusFilter((cur) => (cur === "failed" ? "all" : "failed"))}>
-            未完成
-          </button>
-          <button type="button"
-            className={`activity-chip${dayFilter === todayStr ? " active" : ""}`}
-            aria-pressed={dayFilter === todayStr}
-            onClick={() => setDayFilter((cur) => (cur === todayStr ? "" : todayStr))}>
-            今天
-          </button>
-        </div>
-        <div className="workflow-activity-filters">
-          <label><span>账号</span>
-            <select className="input" value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)}>
-              <option value="all">全部账号</option>
-              {accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-          </label>
-          <label><span>主播 / 房间号</span>
-            <input className="input" list="activity-room-hints" value={roomFilter}
-              onChange={(e) => setRoomFilter(e.target.value)} placeholder="全部房间" inputMode="numeric" />
-            <datalist id="activity-room-hints">
-              {roomOptions.map((opt) => (
-                <option key={opt.room} value={opt.room}>{opt.name}</option>
-              ))}
-            </datalist>
-          </label>
-          <label><span>日期（北京时间）</span>
-            <input type="date" className="input" value={dayFilter} onChange={(e) => setDayFilter(e.target.value)} />
-          </label>
-          <label><span>来源</span>
-            <select className="input" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
-              <option value="all">全部</option><option value="auto">自动</option><option value="manual">手动</option>
-            </select>
-          </label>
-          <label><span>结果</span>
-            <select className="input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="all">全部</option>
-              <option value="attention">需关注</option>
-              <option value="failed">未完成</option>
-              <option value="waiting">待确认</option>
-              <option value="confirmed">已确认</option>
-            </select>
-          </label>
-        </div>
-      </section>
-      <div className="workflow-activity-summary">
-        <span>「已确认」表示该操作或状态已核实。经验和亲密度仍需以平台结算为准。</span>
-        <span className="spacer" />
-        <span className="tnum">{loading ? "读取中…" : `显示 ${events.length} 条${truncated ? "（仅显示最近 200 条）" : ""}`}</span>
-        <button type="button" className="link-btn" disabled={loading} onClick={() => setReload((n) => n + 1)}>刷新</button>
-      </div>
-      {error && <div className="banner" role="alert"><Icon name="alert" size={14} /><span>{error}</span></div>}
-      {partialWarn && <div className="banner" role="status"><Icon name="alert" size={14} /><span>{partialWarn}</span></div>}
-      {loading && !events.length ? (
-        <div className="empty card"><Icon name="refresh" size={20} className="spin" /><span>正在整理本地运行记录…</span></div>
-      ) : events.length ? (
-        <section className={`card workflow-activity-card ${loading ? "refreshing" : ""}`} aria-label="运行记录列表">
-          {events.map((item) => {
-            const meta = item.attention
-              ? { label: "需关注", cls: "warn" }
-              : item.status === "confirmed"
-                ? { label: "已确认", cls: "live" }
-                : item.status === "waiting"
-                  ? { label: "待确认", cls: "" }
-                  : item.status === "failed"
-                    ? { label: "未完成", cls: "warn" }
-                    : { label: "记录", cls: "muted" };
-            return (
-              <article key={`${item.account_id}-${item.id}`} className={`workflow-activity-row ${item.attention ? "attention" : ""}`}>
-                <div className="workflow-activity-time">
-                  <b className="tnum">{formatTs(item.ts)}</b>
-                  <span>{item.source === "manual" ? "手动" : "自动"} · {accountName(item.account_id)}</span>
-                </div>
-                <div className="workflow-activity-main">
-                  <div className="workflow-activity-title">
-                    <strong>{item.title}</strong>
-                    {item.count > 1 && <span className="mini-tag">合并 {item.count} 次</span>}
-                    <span className={`pill ${meta.cls}`}>{meta.label}</span>
-                  </div>
-                  {item.detail && <div className="workflow-activity-detail">{item.detail}</div>}
-                  <div className="workflow-activity-meta">
-                    {item.room ? (
-                      <button type="button" className="link-btn" onClick={() => setRoomFilter(String(item.room))}>
-                        {item.name ? `${item.name} · ` : ""}房间 {item.room}
-                      </button>
-                    ) : (
-                      <span>账号与系统</span>
-                    )}
-                    {item.room && onOpenRoom && (
-                      <button type="button" className="link-btn" onClick={() => onOpenRoom(item.room, item.account_id)}>查看房间 →</button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+      <div className="activity-inner">
+        <section className="card activity-filter-card">
+          <div className="activity-toolbar">
+            <div className="activity-quick-filters" role="group" aria-label="快捷筛选">
+              <button type="button"
+                className={`activity-chip${statusFilter === "all" && !dayFilter ? " active" : ""}`}
+                aria-pressed={statusFilter === "all" && !dayFilter}
+                onClick={() => { setStatusFilter("all"); setDayFilter(""); }}>
+                全部
+              </button>
+              <button type="button"
+                className={`activity-chip${statusFilter === "attention" ? " active" : ""}`}
+                aria-pressed={statusFilter === "attention"}
+                onClick={() => setStatusFilter((cur) => (cur === "attention" ? "all" : "attention"))}>
+                需关注
+              </button>
+              <button type="button"
+                className={`activity-chip${statusFilter === "failed" ? " active" : ""}`}
+                aria-pressed={statusFilter === "failed"}
+                onClick={() => setStatusFilter((cur) => (cur === "failed" ? "all" : "failed"))}>
+                未完成
+              </button>
+              <button type="button"
+                className={`activity-chip${dayFilter === todayStr ? " active" : ""}`}
+                aria-pressed={dayFilter === todayStr}
+                onClick={() => setDayFilter((cur) => (cur === todayStr ? "" : todayStr))}>
+                今天
+              </button>
+            </div>
+            <div className="activity-toolbar-actions">
+              <span className="activity-count tnum">
+                {loading ? "读取中…" : `${events.length} 条${truncated ? " · 最近 200 条" : ""}`}
+              </span>
+              <button type="button"
+                className={`btn ghost sm${showMoreFilters || extraFilterCount ? " active" : ""}`}
+                aria-expanded={showMoreFilters}
+                onClick={() => setShowMoreFilters((v) => !v)}>
+                <Icon name="sliders" size={12} />
+                <span>更多筛选{extraFilterCount ? ` (${extraFilterCount})` : ""}</span>
+              </button>
+              {hasFilter && (
+                <button type="button" className="btn ghost sm" onClick={clearFilters}>清除</button>
+              )}
+              <button type="button" className="btn sm" disabled={loading} onClick={() => setReload((n) => n + 1)}>
+                <Icon name="refresh" size={12} className={loading ? "spin" : ""} />刷新
+              </button>
+            </div>
+          </div>
+          <div className={`workflow-activity-filters${showMoreFilters ? " expanded" : ""}`}>
+            <label><span>账号</span>
+              <select className="input" value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)}>
+                <option value="all">全部账号</option>
+                {accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label><span>主播 / 房间号</span>
+              <input className="input" list="activity-room-hints" value={roomFilter}
+                onChange={(e) => setRoomFilter(e.target.value)} placeholder="输入房间号筛选" inputMode="numeric" />
+              <datalist id="activity-room-hints">
+                {roomOptions.map((opt) => (
+                  <option key={opt.room} value={opt.room}>{opt.name}</option>
+                ))}
+              </datalist>
+            </label>
+            {showMoreFilters && <>
+              <label><span>日期（北京时间）</span>
+                <input type="date" className="input" value={dayFilter} onChange={(e) => setDayFilter(e.target.value)} />
+              </label>
+              <label><span>来源</span>
+                <select className="input" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
+                  <option value="all">全部</option><option value="auto">自动</option><option value="manual">手动</option>
+                </select>
+              </label>
+              <label><span>结果</span>
+                <select className="input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                  <option value="all">全部</option>
+                  <option value="attention">需关注</option>
+                  <option value="failed">未完成</option>
+                  <option value="waiting">待确认</option>
+                  <option value="confirmed">已确认</option>
+                </select>
+              </label>
+            </>}
+          </div>
         </section>
-      ) : (
-        <div className="empty card workflow-activity-empty">
-          <Icon name="clock" size={24} />
-          <strong>{hasFilter ? "筛选无结果" : "尚无记录"}</strong>
-          <span>{hasFilter ? "当前筛选条件下没有匹配的记录，可尝试调整或清除筛选。" : "等待后台产生运行记录，任务执行后会汇总在这里。"}</span>
-          {hasFilter && <button type="button" className="btn sm" onClick={clearFilters}>清除全部筛选</button>}
-        </div>
-      )}
+        {error && <div className="banner" role="alert"><Icon name="alert" size={14} /><span>{error}</span></div>}
+        {partialWarn && <div className="banner" role="status"><Icon name="alert" size={14} /><span>{partialWarn}</span></div>}
+        {loading && !events.length ? (
+          <div className="empty card workflow-activity-empty"><Icon name="refresh" size={20} className="spin" /><span>正在整理本地运行记录…</span></div>
+        ) : events.length ? (
+          <section className={`card workflow-activity-card ${loading ? "refreshing" : ""}`} aria-label="运行记录列表">
+            {events.map((item) => {
+              const isConfirmed = !item.attention && item.status === "confirmed";
+              const meta = item.attention
+                ? { label: "需关注", cls: "warn" }
+                : item.status === "confirmed"
+                  ? { label: "已确认", cls: "muted-plain" }
+                  : item.status === "waiting"
+                    ? { label: "待确认", cls: "" }
+                    : item.status === "failed"
+                      ? { label: "未完成", cls: "warn" }
+                      : { label: "记录", cls: "muted-plain" };
+              const sourceText = `${item.source === "manual" ? "手动" : "自动"} · ${accountName(item.account_id)}`;
+              return (
+                <article key={`${item.account_id}-${item.id}`} className={`workflow-activity-row ${item.attention ? "attention" : ""}`}>
+                  <div className="workflow-activity-time">
+                    <b className="tnum">{formatTs(item.ts)}</b>
+                    <span title={sourceText}>{sourceText}</span>
+                  </div>
+                  <div className="workflow-activity-main">
+                    <div className="workflow-activity-title">
+                      <strong>{item.title}</strong>
+                      {item.count > 1 && <span className="mini-tag">合并 {item.count} 次</span>}
+                      {isConfirmed || meta.cls === "muted-plain"
+                        ? <span className="activity-status-muted">{isConfirmed ? "已确认" : meta.label}</span>
+                        : <span className={`pill ${meta.cls}`}>{meta.label}</span>}
+                    </div>
+                    {item.detail && <div className="workflow-activity-detail">{item.detail}</div>}
+                    <div className="workflow-activity-meta">
+                      {item.room ? (
+                        <button type="button" className="activity-meta-link" onClick={() => setRoomFilter(String(item.room))}>
+                          {item.name ? `${item.name} · ` : ""}房间 {item.room}
+                        </button>
+                      ) : (
+                        <span>账号与系统</span>
+                      )}
+                      {item.room && onOpenRoom && (
+                        <button type="button" className="activity-meta-link accent" onClick={() => onOpenRoom(item.room, item.account_id)}>查看房间 →</button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+            <div className="activity-card-foot">
+              <details className="info-disclosure">
+                <summary><Icon name="info" size={12} /><span>状态说明</span></summary>
+                <div className="info-disclosure-body">
+                  「已确认」表示该操作或状态已核实。经验和亲密度最终仍以 B 站平台结算为准。
+                </div>
+              </details>
+            </div>
+          </section>
+        ) : (
+          <div className="empty card workflow-activity-empty">
+            <Icon name="clock" size={24} />
+            <strong>{hasFilter ? "筛选无结果" : "尚无记录"}</strong>
+            <span>{hasFilter ? "当前筛选条件下没有匹配的记录，可尝试调整或清除筛选。" : "等待后台产生运行记录，任务执行后会汇总在这里。"}</span>
+            {hasFilter && <button type="button" className="btn sm" onClick={clearFilters}>清除全部筛选</button>}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

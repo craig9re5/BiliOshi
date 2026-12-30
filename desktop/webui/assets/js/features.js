@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"380352fdefda7494836fd7affedb4d101793359d16e290118b777e1023ed4004","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"0029c5fd97f96338de7dceaa998fddbec9558bae099ff58c8b297b9c02963aa3"} */
+/* BiliOshi JSX {"code_sha256":"60b16a2b5a7409faf22aa27190bd80f1181a4fe2a20d87b350921beb23996fc4","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"81bc9a6882a0a087053325c082a9bba8e8cf40b06c76fc3c83e6db102d768a10"} */
 (function () {
 "use strict";
 /* Account plans, action previews, setup and activity history. */
@@ -1380,6 +1380,7 @@ function ActivityPanel({
   const [dayFilter, setDayFilter] = useState(initialFilters.day || "");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [showMoreFilters, setShowMoreFilters] = useState(() => Boolean(initialFilters.day));
   const [events, setEvents] = useState([]);
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -1399,6 +1400,7 @@ function ActivityPanel({
     setAccountFilter(parsed.accountId || "all");
     setRoomFilter(parsed.room);
     setDayFilter(parsed.day);
+    if (parsed.day) setShowMoreFilters(true);
   }, [initialKey]);
   useEffect(() => {
     let cancelled = false;
@@ -1479,19 +1481,16 @@ function ActivityPanel({
       });
     }
   }
+  const extraFilterCount = (dayFilter ? 1 : 0) + (sourceFilter !== "all" ? 1 : 0) + (statusFilter === "waiting" || statusFilter === "confirmed" ? 1 : 0);
   return /*#__PURE__*/React.createElement("div", {
     className: "activity-panel"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "activity-inner"
   }, /*#__PURE__*/React.createElement("section", {
-    className: "group card"
-  }, /*#__PURE__*/React.createElement("header", {
-    className: "group-head group-head-action"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "group-head-title"
-  }, "\u7B5B\u9009\u8FD0\u884C\u8BB0\u5F55"), hasFilter && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn",
-    onClick: clearFilters
-  }, "\u6E05\u9664\u7B5B\u9009")), /*#__PURE__*/React.createElement("div", {
+    className: "card activity-filter-card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "activity-toolbar"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "activity-quick-filters",
     role: "group",
     "aria-label": "\u5FEB\u6377\u7B5B\u9009"
@@ -1519,7 +1518,32 @@ function ActivityPanel({
     "aria-pressed": dayFilter === todayStr,
     onClick: () => setDayFilter(cur => cur === todayStr ? "" : todayStr)
   }, "\u4ECA\u5929")), /*#__PURE__*/React.createElement("div", {
-    className: "workflow-activity-filters"
+    className: "activity-toolbar-actions"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "activity-count tnum"
+  }, loading ? "读取中…" : `${events.length} 条${truncated ? " · 最近 200 条" : ""}`), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: `btn ghost sm${showMoreFilters || extraFilterCount ? " active" : ""}`,
+    "aria-expanded": showMoreFilters,
+    onClick: () => setShowMoreFilters(v => !v)
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "sliders",
+    size: 12
+  }), /*#__PURE__*/React.createElement("span", null, "\u66F4\u591A\u7B5B\u9009", extraFilterCount ? ` (${extraFilterCount})` : "")), hasFilter && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    onClick: clearFilters
+  }, "\u6E05\u9664"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    disabled: loading,
+    onClick: () => setReload(n => n + 1)
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "refresh",
+    size: 12,
+    className: loading ? "spin" : ""
+  }), "\u5237\u65B0"))), /*#__PURE__*/React.createElement("div", {
+    className: `workflow-activity-filters${showMoreFilters ? " expanded" : ""}`
   }, /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, "\u8D26\u53F7"), /*#__PURE__*/React.createElement("select", {
     className: "input",
     value: accountFilter,
@@ -1534,14 +1558,14 @@ function ActivityPanel({
     list: "activity-room-hints",
     value: roomFilter,
     onChange: e => setRoomFilter(e.target.value),
-    placeholder: "\u5168\u90E8\u623F\u95F4",
+    placeholder: "\u8F93\u5165\u623F\u95F4\u53F7\u7B5B\u9009",
     inputMode: "numeric"
   }), /*#__PURE__*/React.createElement("datalist", {
     id: "activity-room-hints"
   }, roomOptions.map(opt => /*#__PURE__*/React.createElement("option", {
     key: opt.room,
     value: opt.room
-  }, opt.name)))), /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, "\u65E5\u671F\uFF08\u5317\u4EAC\u65F6\u95F4\uFF09"), /*#__PURE__*/React.createElement("input", {
+  }, opt.name)))), showMoreFilters && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, "\u65E5\u671F\uFF08\u5317\u4EAC\u65F6\u95F4\uFF09"), /*#__PURE__*/React.createElement("input", {
     type: "date",
     className: "input",
     value: dayFilter,
@@ -1570,18 +1594,7 @@ function ActivityPanel({
     value: "waiting"
   }, "\u5F85\u786E\u8BA4"), /*#__PURE__*/React.createElement("option", {
     value: "confirmed"
-  }, "\u5DF2\u786E\u8BA4"))))), /*#__PURE__*/React.createElement("div", {
-    className: "workflow-activity-summary"
-  }, /*#__PURE__*/React.createElement("span", null, "\u300C\u5DF2\u786E\u8BA4\u300D\u8868\u793A\u8BE5\u64CD\u4F5C\u6216\u72B6\u6001\u5DF2\u6838\u5B9E\u3002\u7ECF\u9A8C\u548C\u4EB2\u5BC6\u5EA6\u4ECD\u9700\u4EE5\u5E73\u53F0\u7ED3\u7B97\u4E3A\u51C6\u3002"), /*#__PURE__*/React.createElement("span", {
-    className: "spacer"
-  }), /*#__PURE__*/React.createElement("span", {
-    className: "tnum"
-  }, loading ? "读取中…" : `显示 ${events.length} 条${truncated ? "（仅显示最近 200 条）" : ""}`), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn",
-    disabled: loading,
-    onClick: () => setReload(n => n + 1)
-  }, "\u5237\u65B0")), error && /*#__PURE__*/React.createElement("div", {
+  }, "\u5DF2\u786E\u8BA4")))))), error && /*#__PURE__*/React.createElement("div", {
     className: "banner",
     role: "alert"
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -1594,7 +1607,7 @@ function ActivityPanel({
     name: "alert",
     size: 14
   }), /*#__PURE__*/React.createElement("span", null, partialWarn)), loading && !events.length ? /*#__PURE__*/React.createElement("div", {
-    className: "empty card"
+    className: "empty card workflow-activity-empty"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "refresh",
     size: 20,
@@ -1603,12 +1616,13 @@ function ActivityPanel({
     className: `card workflow-activity-card ${loading ? "refreshing" : ""}`,
     "aria-label": "\u8FD0\u884C\u8BB0\u5F55\u5217\u8868"
   }, events.map(item => {
+    const isConfirmed = !item.attention && item.status === "confirmed";
     const meta = item.attention ? {
       label: "需关注",
       cls: "warn"
     } : item.status === "confirmed" ? {
       label: "已确认",
-      cls: "live"
+      cls: "muted-plain"
     } : item.status === "waiting" ? {
       label: "待确认",
       cls: ""
@@ -1617,8 +1631,9 @@ function ActivityPanel({
       cls: "warn"
     } : {
       label: "记录",
-      cls: "muted"
+      cls: "muted-plain"
     };
+    const sourceText = `${item.source === "manual" ? "手动" : "自动"} · ${accountName(item.account_id)}`;
     return /*#__PURE__*/React.createElement("article", {
       key: `${item.account_id}-${item.id}`,
       className: `workflow-activity-row ${item.attention ? "attention" : ""}`
@@ -1626,13 +1641,17 @@ function ActivityPanel({
       className: "workflow-activity-time"
     }, /*#__PURE__*/React.createElement("b", {
       className: "tnum"
-    }, formatTs(item.ts)), /*#__PURE__*/React.createElement("span", null, item.source === "manual" ? "手动" : "自动", " \xB7 ", accountName(item.account_id))), /*#__PURE__*/React.createElement("div", {
+    }, formatTs(item.ts)), /*#__PURE__*/React.createElement("span", {
+      title: sourceText
+    }, sourceText)), /*#__PURE__*/React.createElement("div", {
       className: "workflow-activity-main"
     }, /*#__PURE__*/React.createElement("div", {
       className: "workflow-activity-title"
     }, /*#__PURE__*/React.createElement("strong", null, item.title), item.count > 1 && /*#__PURE__*/React.createElement("span", {
       className: "mini-tag"
-    }, "\u5408\u5E76 ", item.count, " \u6B21"), /*#__PURE__*/React.createElement("span", {
+    }, "\u5408\u5E76 ", item.count, " \u6B21"), isConfirmed || meta.cls === "muted-plain" ? /*#__PURE__*/React.createElement("span", {
+      className: "activity-status-muted"
+    }, isConfirmed ? "已确认" : meta.label) : /*#__PURE__*/React.createElement("span", {
       className: `pill ${meta.cls}`
     }, meta.label)), item.detail && /*#__PURE__*/React.createElement("div", {
       className: "workflow-activity-detail"
@@ -1640,14 +1659,23 @@ function ActivityPanel({
       className: "workflow-activity-meta"
     }, item.room ? /*#__PURE__*/React.createElement("button", {
       type: "button",
-      className: "link-btn",
+      className: "activity-meta-link",
       onClick: () => setRoomFilter(String(item.room))
     }, item.name ? `${item.name} · ` : "", "\u623F\u95F4 ", item.room) : /*#__PURE__*/React.createElement("span", null, "\u8D26\u53F7\u4E0E\u7CFB\u7EDF"), item.room && onOpenRoom && /*#__PURE__*/React.createElement("button", {
       type: "button",
-      className: "link-btn",
+      className: "activity-meta-link accent",
       onClick: () => onOpenRoom(item.room, item.account_id)
     }, "\u67E5\u770B\u623F\u95F4 \u2192"))));
-  })) : /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "activity-card-foot"
+  }, /*#__PURE__*/React.createElement("details", {
+    className: "info-disclosure"
+  }, /*#__PURE__*/React.createElement("summary", null, /*#__PURE__*/React.createElement(Icon, {
+    name: "info",
+    size: 12
+  }), /*#__PURE__*/React.createElement("span", null, "\u72B6\u6001\u8BF4\u660E")), /*#__PURE__*/React.createElement("div", {
+    className: "info-disclosure-body"
+  }, "\u300C\u5DF2\u786E\u8BA4\u300D\u8868\u793A\u8BE5\u64CD\u4F5C\u6216\u72B6\u6001\u5DF2\u6838\u5B9E\u3002\u7ECF\u9A8C\u548C\u4EB2\u5BC6\u5EA6\u6700\u7EC8\u4ECD\u4EE5 B \u7AD9\u5E73\u53F0\u7ED3\u7B97\u4E3A\u51C6\u3002")))) : /*#__PURE__*/React.createElement("div", {
     className: "empty card workflow-activity-empty"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "clock",
@@ -1656,7 +1684,7 @@ function ActivityPanel({
     type: "button",
     className: "btn sm",
     onClick: clearFilters
-  }, "\u6E05\u9664\u5168\u90E8\u7B5B\u9009")));
+  }, "\u6E05\u9664\u5168\u90E8\u7B5B\u9009"))));
 }
 Object.assign(window, {
   PLAN_MODES,

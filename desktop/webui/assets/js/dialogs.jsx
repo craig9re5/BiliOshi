@@ -271,7 +271,7 @@ const ConfirmModal = ({ title, desc, confirmLabel, danger, onConfirm, onClose, b
   </Modal>
 );
 
-const RoomMenu = ({ canDirectControl, menu, room, onClose, onOpen, onAction, onRemove }) => {
+const RoomMenu = ({ canDirectControl, menu, room, onClose, onOpen, onAction, onRemove, onCheckOnly, onOpenActivity, onSetRoomScope, scopeBusy = false }) => {
   const ref = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -380,8 +380,20 @@ const RoomMenu = ({ canDirectControl, menu, room, onClose, onOpen, onAction, onR
     ? [
       { key: "wear", icon: "medal", label: "佩戴粉丝牌",
         disabled: !canDirectControl || Boolean(room.actions.wear) || pending,
-        title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.wear,
+        title: !canDirectControl ? "需切为主控账号后操作" : room.actions.wear,
         run: () => onAction("wear", room.room) },
+      ...(onCheckOnly ? [{
+        key: "check", icon: "check", label: "仅核对进度",
+        disabled: pending,
+        title: "只读核对看播连接、任务进度与今日亲密度",
+        run: () => onCheckOnly(room.room),
+      }] : []),
+      ...(onOpenActivity ? [{
+        key: "activity", icon: "clock", label: "查看此房间记录",
+        disabled: false,
+        title: "查看此直播间的运行记录",
+        run: () => onOpenActivity({ room: room.room }),
+      }] : []),
     ]
     : [
       { key: "open", icon: "external", label: "打开直播间",
@@ -389,13 +401,31 @@ const RoomMenu = ({ canDirectControl, menu, room, onClose, onOpen, onAction, onR
         run: () => onOpen(room.room) },
       { key: "reconnect", icon: "reconnect", label: "重新连接",
         disabled: !canDirectControl || Boolean(room.actions.reconnect) || pending,
-        title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.reconnect,
+        title: !canDirectControl ? "需切为主控账号后操作" : room.actions.reconnect,
         run: () => onAction("reconnect", room.room) },
       { key: "wear", icon: "medal", label: "佩戴粉丝牌",
         disabled: !canDirectControl || Boolean(room.actions.wear) || pending,
-        title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.wear,
+        title: !canDirectControl ? "需切为主控账号后操作" : room.actions.wear,
         run: () => onAction("wear", room.room) },
+      ...(onCheckOnly ? [{
+        key: "check", icon: "check", label: "仅核对进度",
+        disabled: pending,
+        title: "只读核对看播连接、任务进度与今日亲密度",
+        run: () => onCheckOnly(room.room),
+      }] : []),
+      ...(onOpenActivity ? [{
+        key: "activity", icon: "clock", label: "查看此房间记录",
+        disabled: false,
+        title: "查看此直播间的运行记录",
+        run: () => onOpenActivity({ room: room.room }),
+      }] : []),
     ];
+  const scopeOptions = [
+    { key: "account", label: "跟随" },
+    { key: "notify", label: "仅提醒" },
+    { key: "watch", label: "仅观看" },
+  ];
+  const currentScope = room.watchMode || "account";
   return <div className={`room-menu${isOverflow ? " overflow" : ""}${coords.ready ? " ready" : ""}`} role="menu" aria-label="直播间操作"
     ref={ref} tabIndex={-1}
     style={{
@@ -410,6 +440,28 @@ const RoomMenu = ({ canDirectControl, menu, room, onClose, onOpen, onAction, onR
         <Icon name={item.icon} size={14} /><span>{item.label}</span>
       </button>
     ))}
+    {onSetRoomScope && (
+      <>
+        <hr className="menu-divider" />
+        <div className="room-menu-scope" role="group" aria-label="房间监控范围">
+          <div className="room-menu-scope-label">房间范围（仅可设得更保守）</div>
+          <div className="room-menu-scope-seg">
+            {scopeOptions.map((opt) => (
+              <button type="button" key={opt.key}
+                className={currentScope === opt.key ? "active" : ""}
+                aria-pressed={currentScope === opt.key}
+                disabled={pending || scopeBusy}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSetRoomScope(room.room, opt.key);
+                }}>
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </>
+    )}
     <hr className="menu-divider" />
     <button type="button" className="room-menu-item destructive-text" role="menuitem"
       onClick={() => invoke(() => onRemove(room))}>

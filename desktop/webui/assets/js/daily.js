@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"88ca029828d79604e480df1d27028ab839a23c931713e017fc9f8388448cb76e","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"daily.jsx","source_sha256":"e22a6c45e3a947550fb4c725ba07ebe2a7bf70c385954d952e67115b9c003bf0"} */
+/* BiliOshi JSX {"code_sha256":"d90d1d1748a781bebcbba0f4e570fb6e06140880ec487949192f26e8c0b51252","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"daily.jsx","source_sha256":"8ebaedd460fa0202ad0ef6c23838f96f335a696370ab5da684ceb4995ef3f021"} */
 (function () {
 "use strict";
 /* Main-site Daily EXP dashboard (login + watch + share + optional coin). */
@@ -162,7 +162,7 @@ function DailyPage({
     icon: "coin",
     name: "视频投币",
     gain: `${coinsExp} / 50 经验`,
-    sub: coinWaitHint || `${coinsCount} / 5 枚 · ${dailyCoinNote(settings)}`,
+    sub: coinWaitHint || dailyCoinNote(settings),
     done: coinDone,
     pending: coinPending,
     partial: coinsCount > 0 && coinsCount < 5,
@@ -338,7 +338,7 @@ function DailyPage({
     size: 13
   }), /*#__PURE__*/React.createElement("span", {
     className: "grow"
-  }, settings?.auto_daily_exp === false ? "自动签到：关" : "自动签到：开", settings?.auto_daily_exp !== false && settings?.do_coin ? " · 自动投币已授权" : ""), onOpenSettings && /*#__PURE__*/React.createElement("button", {
+  }, settings?.auto_daily_exp === false ? "自动签到已关闭，仅手动执行" : "自动签到已开启，每日后台执行", settings?.auto_daily_exp !== false && settings?.do_coin ? " · 自动投币已授权" : ""), onOpenSettings && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "link-btn",
     onClick: onOpenSettings

@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"9be45f9c3db32fe824264734fc500f18900c91537d97ae6691a6949b0c300d78","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"43178ced1f9c266fc8b4336796d4f22cb998ff5f44f804d5ef17d99d22715372"} */
+/* BiliOshi JSX {"code_sha256":"032c914d5c94e72a0250fd4e0f4b9a1580f28ae768e9a23b6ebb599244b769c5","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"e71a8745fd5416c0eb4a838f601e6f2592f54d3d153f1dd5a1af1459e87f89c3"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -355,7 +355,7 @@ const MobileSyncCard = ({
     size: 14
   }))), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u542F\u7528\u624B\u673A\u53EA\u8BFB\u540C\u6B65",
-    desc: "\u9700\u81EA\u5EFA\u670D\u52A1"
+    desc: "\u5B9A\u65F6\u5C06\u8131\u654F\u72B6\u6001\u63A8\u9001\u5230\u81EA\u5EFA\u770B\u677F"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u542F\u7528\u624B\u673A\u53EA\u8BFB\u540C\u6B65",
     checked: enabled,
@@ -365,7 +365,8 @@ const MobileSyncCard = ({
       setDirty(true);
     }
   })), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u670D\u52A1\u5730\u5740"
+    name: "\u670D\u52A1\u5730\u5740",
+    desc: "\u81EA\u5EFA\u53EA\u8BFB\u670D\u52A1\u7684 HTTPS \u5730\u5740"
   }, /*#__PURE__*/React.createElement("input", {
     type: "url",
     className: "input mobile-sync-input",
@@ -379,7 +380,7 @@ const MobileSyncCard = ({
     }
   })), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u540C\u6B65\u53E3\u4EE4",
-    desc: "\u672C\u673A\u52A0\u5BC6\u4FDD\u5B58"
+    desc: "\u4E0E\u670D\u52A1\u7AEF\u4E00\u81F4\uFF0C\u672C\u673A\u52A0\u5BC6\u4FDD\u5B58"
   }, /*#__PURE__*/React.createElement("div", {
     className: "mobile-sync-token-row"
   }, /*#__PURE__*/React.createElement("input", {
@@ -440,7 +441,7 @@ const MobileSyncCard = ({
     }
   })), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u9690\u79C1\u533F\u540D\u6A21\u5F0F",
-    desc: "\u9690\u85CF\u6635\u79F0\u3001UID \u4E0E\u4E3B\u64AD\u540D"
+    desc: "\u9690\u85CF\u8D26\u53F7\u6635\u79F0\u3001UID \u4E0E\u4E3B\u64AD\u540D"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u9690\u79C1\u533F\u540D\u6A21\u5F0F",
     checked: anonymous,
@@ -753,7 +754,7 @@ const SettingsPage = ({
     onChange: value => onSetting("auto_daily_exp", value)
   })), /*#__PURE__*/React.createElement(SettingRow, {
     name: "\u6BCF\u65E5\u81EA\u52A8\u6295\u5E01",
-    desc: dailyExpEnabled ? "默认关闭，按上限补齐" : "需先开启日常经验"
+    desc: dailyExpEnabled ? "默认关闭，消耗 B 站硬币且不可撤回" : "需先开启日常经验"
   }, /*#__PURE__*/React.createElement(Choice, {
     label: "\u6BCF\u65E5\u81EA\u52A8\u6295\u5E01",
     value: coinTarget,
@@ -809,7 +810,7 @@ const SettingsPage = ({
   })), watchEnabled && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(SettingRow, {
     className: "setting-sub",
     name: "\u70B9\u4EAE\u7C89\u4E1D\u724C",
-    desc: "\u6700\u591A 10 \u6761\u5F39\u5E55"
+    desc: "\u672A\u70B9\u4EAE\u65F6\u81EA\u52A8\u53D1\u5F39\u5E55\uFF08\u6700\u591A 10 \u6761\uFF09"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u70B9\u4EAE\u7C89\u4E1D\u724C",
     checked: settings.auto_revive,
@@ -892,14 +893,16 @@ const SettingsPage = ({
   }, /*#__PURE__*/React.createElement("header", {
     className: "group-head"
   }, "\u542F\u52A8\u4E0E\u66F4\u65B0"), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u5F00\u673A\u542F\u52A8"
+    name: "\u5F00\u673A\u542F\u52A8",
+    desc: "\u767B\u5F55\u540E\u5728\u6258\u76D8\u540E\u53F0\u542F\u52A8"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u5F00\u673A\u542F\u52A8",
     checked: settings.autostart,
     disabled: disabled("autostart"),
     onChange: value => onSetting("autostart", value)
   })), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u5173\u95ED\u7A97\u53E3\u65F6"
+    name: "\u5173\u95ED\u7A97\u53E3\u65F6",
+    desc: "\u70B9\u51FB \xD7 \u540E\u7684\u9ED8\u8BA4\u52A8\u4F5C"
   }, /*#__PURE__*/React.createElement(Choice, {
     label: "\u5173\u95ED\u7A97\u53E3\u65F6",
     value: closeBehavior,
@@ -916,7 +919,8 @@ const SettingsPage = ({
     }],
     onChange: value => onSetting("close_behavior", value)
   })), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u81EA\u52A8\u66F4\u65B0"
+    name: "\u81EA\u52A8\u66F4\u65B0",
+    desc: "\u81EA\u52A8\u68C0\u67E5\u65B0\u7248\uFF0C\u7A7A\u95F2\u65F6\u5B89\u88C5"
   }, /*#__PURE__*/React.createElement(Switch, {
     label: "\u81EA\u52A8\u66F4\u65B0",
     checked: settings.auto_update !== false,
@@ -962,7 +966,8 @@ const SettingsPage = ({
     name: "chevron",
     size: 14
   }))), scope && onLogs && /*#__PURE__*/React.createElement(SettingRow, {
-    name: `此账号日志${scope.name ? `（${scope.name}）` : ""}`
+    name: `此账号日志${scope.name ? `（${scope.name}）` : ""}`,
+    desc: "\u67E5\u770B\u8BE5\u8D26\u53F7\u72EC\u7ACB\u7684\u8FD0\u884C\u65E5\u5FD7\u76EE\u5F55"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
@@ -971,7 +976,8 @@ const SettingsPage = ({
     name: "folder",
     size: 13
   }), "\u6253\u5F00\u76EE\u5F55")), /*#__PURE__*/React.createElement(SettingRow, {
-    name: "\u4E3B\u7A0B\u5E8F\u65E5\u5FD7"
+    name: "\u4E3B\u7A0B\u5E8F\u65E5\u5FD7",
+    desc: "\u6253\u5F00\u684C\u9762\u5BBF\u4E3B\u4E0E\u5B88\u62A4\u8FDB\u7A0B\u65E5\u5FD7\u76EE\u5F55"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
@@ -1158,7 +1164,7 @@ const AccountRow = ({
     icon: "trash",
     danger: true,
     label: "移除账号",
-    title: "删除此账号与凭证，保留记录",
+    title: "从列表中移除此账号并清除凭证",
     disabled: busy,
     onClick: () => onRemove(account.id)
   });
@@ -1221,7 +1227,7 @@ const AccountRow = ({
     className: "btn sm",
     onClick: () => onView(account.id),
     disabled: busy,
-    title: "\u4EC5\u67E5\u770B\uFF0C\u4E0D\u5F71\u54CD\u6302\u673A",
+    title: "\u4EC5\u67E5\u770B\u6B64\u8D26\u53F7\u6570\u636E\uFF0C\u4E0D\u5F71\u54CD\u6302\u673A",
     "aria-label": `查看 ${account.name}`
   }, "\u67E5\u770B") : !needsLogin && !protection && onOpenPlan && /*#__PURE__*/React.createElement("button", {
     type: "button",

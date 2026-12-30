@@ -120,7 +120,7 @@ const RoomRow = React.memo(({ room, selected, onSelect, onContextMenu, image, ma
           {room.live && <i className="live-dot" title="直播中" />}
           <span>{room.name}</span>
           {room.watchMode && room.watchMode !== "account" && (
-            <span className="room-scope-tag">{formatRoomScope(room.watchMode)}</span>
+            <span className="room-scope-tag">{room.watchMode === "notify" ? "仅提醒" : "仅观看"}</span>
           )}
         </span>
         {room.live && room.title && <span className="room-title" title={room.title}>{room.title}</span>}
@@ -268,7 +268,12 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
         <div className="detail-heading">
           <Avatar room={room} image={image} />
           <div className="detail-identity">
-            <div className="detail-name">{room.name}</div>
+            <div className="detail-name-row">
+              <div className="detail-name">{room.name}</div>
+              {room.watchMode && room.watchMode !== "account" && (
+                <span className="room-scope-tag">{formatRoomScope(room.watchMode)}</span>
+              )}
+            </div>
             <div className="detail-title" title={room.title}>{room.live ? room.title || "直播中" : stateLabel}</div>
             <div className="detail-submeta">
               <span className="tnum">房间 <span id={`room-code-${room.room}`}>{room.room}</span></span>
@@ -335,9 +340,6 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
         <section className="block">
           <div className="block-head"><span className="block-title">今日任务</span>
             <span className="block-head-right">
-              {onCheckOnly && <button type="button" className="link-btn" aria-haspopup="dialog" disabled={pending}
-                title="只读查看看播连接、任务进度和今日亲密度"
-                onClick={() => onCheckOnly(room.room)}>仅核对进度</button>}
               <span className="block-note tnum">
                 {room.no_medal ? "未持有粉丝牌" : room.tasks_stale ? "等待更新" : `${taskCount} / ${room.tasks.length} 已完成`}
               </span>
@@ -398,26 +400,6 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
             </div>
           </>}
         </div>
-        <details className="info-disclosure">
-          <summary>
-            计划与范围 · {planLabel}{room.inactive && !room.updating ? "（未运行）" : ""} · {formatRoomScope(room.watchMode)}
-          </summary>
-          <div className="detail-plan">
-            <span className="detail-plan-label">账号计划</span>
-            <span className={`pill ${!room.inactive && !plan?.paused ? "live" : "muted"}`}>{planLabel}{room.inactive && !room.updating ? " · 未运行" : ""}</span>
-            <span className="spacer" />
-            {onOpenPlan && <button type="button" className="link-btn" onClick={() => onOpenPlan()}>管理任务 ›</button>}
-            {onOpenActivity && <button type="button" className="link-btn detail-activity-link" onClick={() => onOpenActivity({ room: room.room })}>运行记录 ›</button>}
-          </div>
-          <div className="detail-scope">
-            <div className="detail-scope-head">
-              <span>房间范围</span>
-              <small>{formatRoomScope(room.watchMode)}</small>
-            </div>
-            <window.ScopeSegment value={room.watchMode || "account"} ariaLabel={`${room.name} 房间范围`}
-              onChange={(mode) => onSetRoomScope?.(room.room, mode)} disabled={pending || scopeBusy || !onSetRoomScope} />
-          </div>
-        </details>
       </div>
       <div className="detail-action-area">
         {operation.message && <p className="action-hint" role="status">{operation.message}</p>}

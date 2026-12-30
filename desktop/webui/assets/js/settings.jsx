@@ -281,11 +281,11 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
           <Icon name="chevron" size={14} />
         </span>
       </summary>
-      <SettingRow name="启用手机只读同步" desc="需自建服务">
+      <SettingRow name="启用手机只读同步" desc="定时将脱敏状态推送到自建看板">
         <Switch label="启用手机只读同步" checked={enabled} disabled={busy}
           onChange={(value) => { setEnabled(value); setDirty(true); }} />
       </SettingRow>
-      <SettingRow name="服务地址">
+      <SettingRow name="服务地址" desc="自建只读服务的 HTTPS 地址">
         <input
           type="url"
           className="input mobile-sync-input"
@@ -296,7 +296,7 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
           onChange={(event) => { setEndpoint(event.target.value); setDirty(true); }}
         />
       </SettingRow>
-      <SettingRow name="同步口令" desc="本机加密保存">
+      <SettingRow name="同步口令" desc="与服务端一致，本机加密保存">
         <div className="mobile-sync-token-row">
           <input
             type={showToken ? "text" : "password"}
@@ -343,7 +343,7 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
           onChange={(value) => { setIntervalSeconds(value); setDirty(true); }}
         />
       </SettingRow>
-      <SettingRow name="隐私匿名模式" desc="隐藏昵称、UID 与主播名">
+      <SettingRow name="隐私匿名模式" desc="隐藏账号昵称、UID 与主播名">
         <Switch label="隐私匿名模式" checked={anonymous} disabled={busy}
           onChange={(value) => { setAnonymous(value); setDirty(true); }} />
       </SettingRow>
@@ -609,7 +609,7 @@ const SettingsPage = ({
                 <Switch label="自动完成日常经验" checked={dailyExpEnabled} disabled={disabled("auto_daily_exp")}
                   onChange={(value) => onSetting("auto_daily_exp", value)} />
               </SettingRow>
-              <SettingRow name="每日自动投币" desc={dailyExpEnabled ? "默认关闭，按上限补齐" : "需先开启日常经验"}>
+              <SettingRow name="每日自动投币" desc={dailyExpEnabled ? "默认关闭，消耗 B 站硬币且不可撤回" : "需先开启日常经验"}>
                 <Choice label="每日自动投币" value={coinTarget} disabled={!dailyExpEnabled || disabled("do_coin") || disabled("coin_target")}
                   options={[
                     { value: 0, label: "关闭" },
@@ -642,7 +642,7 @@ const SettingsPage = ({
               </SettingRow>
               {watchEnabled && (
                 <>
-                  <SettingRow className="setting-sub" name="点亮粉丝牌" desc="最多 10 条弹幕">
+                  <SettingRow className="setting-sub" name="点亮粉丝牌" desc="未点亮时自动发弹幕（最多 10 条）">
                     <Switch label="点亮粉丝牌" checked={settings.auto_revive} disabled={disabled("auto_revive")}
                       onChange={(value) => onSetting("auto_revive", value)} />
                   </SettingRow>
@@ -694,11 +694,11 @@ const SettingsPage = ({
           </section>
           <section className="group card">
             <header className="group-head">启动与更新</header>
-            <SettingRow name="开机启动">
+            <SettingRow name="开机启动" desc="登录后在托盘后台启动">
               <Switch label="开机启动" checked={settings.autostart} disabled={disabled("autostart")}
                 onChange={(value) => onSetting("autostart", value)} />
             </SettingRow>
-            <SettingRow name="关闭窗口时">
+            <SettingRow name="关闭窗口时" desc="点击 × 后的默认动作">
               <Choice
                 label="关闭窗口时"
                 value={closeBehavior}
@@ -711,7 +711,7 @@ const SettingsPage = ({
                 onChange={(value) => onSetting("close_behavior", value)}
               />
             </SettingRow>
-            <SettingRow name="自动更新">
+            <SettingRow name="自动更新" desc="自动检查新版，空闲时安装">
               <Switch label="自动更新" checked={settings.auto_update !== false} disabled={disabled("auto_update")}
                 onChange={(value) => onSetting("auto_update", value)} />
             </SettingRow>
@@ -748,13 +748,13 @@ const SettingsPage = ({
               </span>
             </summary>
             {scope && onLogs && (
-              <SettingRow name={`此账号日志${scope.name ? `（${scope.name}）` : ""}`}>
+              <SettingRow name={`此账号日志${scope.name ? `（${scope.name}）` : ""}`} desc="查看该账号独立的运行日志目录">
                 <button type="button" className="btn sm" onClick={onLogs}>
                   <Icon name="folder" size={13} />打开目录
                 </button>
               </SettingRow>
             )}
-            <SettingRow name="主程序日志">
+            <SettingRow name="主程序日志" desc="打开桌面宿主与守护进程日志目录">
               <button type="button" className="btn sm" onClick={onHostLogs || onLogs}>
                 <Icon name="folder" size={13} />打开目录
               </button>
@@ -895,7 +895,7 @@ const AccountRow = ({
   overflowItems.push({
     key: "remove", icon: "trash", danger: true,
     label: "移除账号",
-    title: "删除此账号与凭证，保留记录",
+    title: "从列表中移除此账号并清除凭证",
     disabled: busy, onClick: () => onRemove(account.id),
   });
 
@@ -941,7 +941,7 @@ const AccountRow = ({
         ) : null}
         {!isActive ? (
           <button type="button" className="btn sm" onClick={() => onView(account.id)} disabled={busy}
-            title="仅查看，不影响挂机" aria-label={`查看 ${account.name}`}>
+            title="仅查看此账号数据，不影响挂机" aria-label={`查看 ${account.name}`}>
             查看
           </button>
         ) : (!needsLogin && !protection && onOpenPlan && (

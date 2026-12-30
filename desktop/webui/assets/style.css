@@ -975,6 +975,27 @@ html[data-maximized="true"] .win-btn {
 }
 
 .room-name span { overflow: hidden; text-overflow: ellipsis; }
+.room-name .room-scope-tag,
+.room-scope-tag {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.detail-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
 
 .live-dot {
   width: 6px;
@@ -1953,7 +1974,7 @@ html[data-maximized="true"] .win-btn {
   --menu-icon-size: 14px;
   position: fixed;
   z-index: 35;
-  min-width: 164px;
+  min-width: 214px;
   max-width: 224px;
   padding: 5px;
   border: 1px solid var(--line-strong);
@@ -1967,7 +1988,46 @@ html[data-maximized="true"] .win-btn {
   visibility: visible;
   animation: menu-in 90ms var(--ease) both;
 }
-.room-menu.overflow { min-width: 150px; }
+.room-menu.overflow { min-width: 214px; }
+.room-menu-scope {
+  padding: 4px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.room-menu-scope-label {
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.35;
+}
+.room-menu-scope-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--wash);
+}
+.room-menu-scope-seg button {
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 90ms var(--ease), color 90ms var(--ease);
+}
+.room-menu-scope-seg button:hover:not(:disabled) { color: var(--ink); }
+.room-menu-scope-seg button.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.room-menu-scope-seg button:disabled { opacity: 0.5; cursor: not-allowed; }
 .room-menu:focus { outline: none; }
 .room-menu-head {
   padding: 4px 9px 6px;

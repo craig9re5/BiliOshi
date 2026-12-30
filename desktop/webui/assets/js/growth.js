@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"d9b135c1a5d39555025f3410f0e09e742993e0534f0afe181cc17cb95a7002f2","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"f40c0b576148534f45c2d4925d976c988d87b784548c100e1915c5d0d7ee16bf"} */
+/* BiliOshi JSX {"code_sha256":"c106d914f21a75063e791143f4f542e4474195b2bee5d28bec0cff41c7f3d213","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"e37ff9f2b2d6e0ac4eaddf28198390772d8e89354c76a5d0101362762801f91e"} */
 (function () {
 "use strict";
 /* Growth page: daily fan-medal intimacy per room, from Api.growth.
@@ -623,7 +623,7 @@ function GrowthPage({
       size: 12
     }), /*#__PURE__*/React.createElement("span", null, "\u7EDF\u8BA1\u8BF4\u660E")), /*#__PURE__*/React.createElement("div", {
       className: "info-disclosure-body"
-    }, /*#__PURE__*/React.createElement("p", null, "\u4EC5\u7EDF\u8BA1\u5F53\u524D\u76D1\u63A7\u4E3B\u64AD\uFF1B\u672A\u8BB0\u5F55\u65E5\u671F\u4E0D\u8865 +0\u3002"), recordedDays < rangeDays && /*#__PURE__*/React.createElement("p", null, "\u5F53\u524D\u8FD1 ", rangeDays, " \u65E5\u4E2D\u4EC5 ", recordedDays, " \u5929\u5B58\u5728\u8BB0\u5F55\uFF08\u975E\u5168\u5468\u671F\uFF09\u3002"), /*#__PURE__*/React.createElement("p", null, "\u5347\u7EA7\u9884\u4F30\u53D6\u8FD1 7 \u5929\u65E5\u672B\u8BB0\u5F55\uFF08\u542B +0\uFF0C\u4E0D\u542B\u4ECA\u5929\uFF09\u3002"), removedRooms.length > 0 && /*#__PURE__*/React.createElement("p", null, "\u53E6\u6709 ", removedRooms.length, " \u4F4D\u5DF2\u79FB\u9664\u4E3B\u64AD\u7684\u5386\u53F2\u8BB0\u5F55\uFF08\u8FD1 ", rangeDays, " \u65E5\u5171 +", numberText(removedTotal), "\uFF09\uFF0C\u672A\u8BA1\u5165\u4E0A\u65B9\u5408\u8BA1\u3002")))));
+    }, /*#__PURE__*/React.createElement("p", null, "\u4EC5\u7EDF\u8BA1\u5F53\u524D\u76D1\u63A7\u4E3B\u64AD\uFF1B\u672A\u8BB0\u5F55\u65E5\u671F\u4E0D\u8865 +0\u3002"), recordedDays < rangeDays && /*#__PURE__*/React.createElement("p", null, "\u5F53\u524D\u8FD1 ", rangeDays, " \u65E5\u4E2D\u4EC5 ", recordedDays, " \u5929\u5B58\u5728\u8BB0\u5F55\uFF08\u975E\u5168\u5468\u671F\uFF09\u3002"), removedRooms.length > 0 && /*#__PURE__*/React.createElement("p", null, "\u53E6\u6709 ", removedRooms.length, " \u4F4D\u5DF2\u79FB\u9664\u4E3B\u64AD\u7684\u5386\u53F2\u8BB0\u5F55\uFF08\u8FD1 ", rangeDays, " \u65E5\u5171 +", numberText(removedTotal), "\uFF09\uFF0C\u672A\u8BA1\u5165\u4E0A\u65B9\u5408\u8BA1\u3002")))));
   })()), /*#__PURE__*/React.createElement("section", {
     className: "growth-rooms card"
   }, /*#__PURE__*/React.createElement("div", {

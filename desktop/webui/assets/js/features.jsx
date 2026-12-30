@@ -4,9 +4,9 @@ const { useState, useEffect, useRef, useCallback } = React;
 const { Icon, Modal, Switch, call } = window;
 
 const PLAN_MODES = [
-  { key: "notify", label: "仅开播提醒", desc: "仅提醒，不进房", icon: "bell" },
-  { key: "watch", label: "自动观看", desc: "挂机看播，不发弹幕", icon: "monitor" },
-  { key: "interact", label: "观看与互动", desc: "看播 + 弹幕点亮（不含点赞）", icon: "chat" },
+  { key: "notify", label: "仅开播提醒", desc: "只提醒开播，不自动进房", icon: "bell" },
+  { key: "watch", label: "自动观看", desc: "自动挂机看播，不发弹幕或点赞", icon: "monitor" },
+  { key: "interact", label: "观看与互动", desc: "自动看播并发送弹幕点亮（不含点赞）", icon: "chat" },
 ];
 
 const planModeLabel = (mode) => (PLAN_MODES.find((m) => m.key === mode) || PLAN_MODES[0]).label;
@@ -409,7 +409,7 @@ function DailyPreviewModal({ onlyTask = null, accountId, accountName, onClose, o
       await onRefresh();
       onClose();
     } catch {
-      setError("请求异常，请刷新核对后再试。");
+      setError("网络请求异常，请刷新进度核对后再重试。");
     } finally {
       busyRef.current = false; setBusy(false);
     }
@@ -454,7 +454,7 @@ function DailyPreviewModal({ onlyTask = null, accountId, accountName, onClose, o
   }
 
   return (
-    <Modal title="预览每日签到" desc="仅执行基础经验任务，不含投币。"
+    <Modal title="预览每日签到" desc="本次仅执行基础经验任务，不含投币。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={actionsNode}>
       <Receipt pairs={[
         ["执行账号", preview?.account_name || accountName || "当前账号"],
@@ -475,7 +475,7 @@ function DailyPreviewModal({ onlyTask = null, accountId, accountName, onClose, o
           ))}
         </div>
       ) : null}
-      {done && <div className="notice neutral" role="status"><Icon name="check" size={14} /><span className="notice-body">今日已完成，不会提交写操作。</span></div>}
+      {done && <div className="notice neutral" role="status"><Icon name="check" size={14} /><span className="notice-body">所选任务今日已完成，不会提交写操作。</span></div>}
       {blocked && <div className="notice" role="status"><Icon name="alert" size={14} /><span className="notice-body">{preview.blocked_reason}</span></div>}
       {error && <div className="field-error" role="alert">{error}</div>}
     </Modal>
@@ -674,7 +674,7 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
 
 function AutoCoinAuthModal({ preview, onClose, onConfirm, busy }) {
   return (
-    <Modal title="确认自动投币授权" desc="后台消耗 B 站硬币且不可撤回，仅对本号与本次额度生效。"
+    <Modal title="确认自动投币授权" desc="授权后将在后台消耗 B 站硬币（不可撤回），仅对当前账号和额度生效。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
         <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
         <button type="button" className="btn primary" disabled={busy || !preview?.token} onClick={onConfirm}>
@@ -929,7 +929,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
               <details className="info-disclosure">
                 <summary><Icon name="info" size={12} /><span>状态说明</span></summary>
                 <div className="info-disclosure-body">
-                  「已确认」代表已核实；经验与亲密度以平台结算为准。
+                  「已确认」表示该操作或状态已核实，经验和亲密度仍以 B 站平台结算为准。
                 </div>
               </details>
             </div>
@@ -938,7 +938,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
           <div className="empty card workflow-activity-empty">
             <Icon name="clock" size={24} />
             <strong>{hasFilter ? "筛选无结果" : "尚无记录"}</strong>
-            <span>{hasFilter ? "无匹配记录，可调整筛选。" : "任务执行后将在此汇总。"}</span>
+            <span>{hasFilter ? "当前筛选条件下没有匹配的记录，可尝试调整或清除筛选。" : "后台执行任务后，记录会汇总在这里。"}</span>
             {hasFilter && <button type="button" className="btn sm" onClick={clearFilters}>清除全部筛选</button>}
           </div>
         )}

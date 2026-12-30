@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"cf06a0c8abf5af0f0c0a856a7b3532d073bd8737c60dfc03fb60dca837a92411","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"bd8762531bfa58a2735e0887b38c7f78edc195d90e4d77d0ddbb53bf45519aa3"} */
+/* BiliOshi JSX {"code_sha256":"e35163875db33fbbc8e611626bd0361ad6f2a0658c7daa5135aaf163dc93c5ed","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"10e3d36e4d8437467e8a827eef6c8143b6389cd0eda373f01890df6abf871d6a"} */
 (function () {
 "use strict";
 /* Dialogs keep focus inside the active view and restore it on close. */
@@ -411,7 +411,11 @@ const RoomMenu = ({
   onClose,
   onOpen,
   onAction,
-  onRemove
+  onRemove,
+  onCheckOnly,
+  onOpenActivity,
+  onSetRoomScope,
+  scopeBusy = false
 }) => {
   const ref = useRef(null);
   const closeRef = useRef(onClose);
@@ -528,9 +532,25 @@ const RoomMenu = ({
     icon: "medal",
     label: "佩戴粉丝牌",
     disabled: !canDirectControl || Boolean(room.actions.wear) || pending,
-    title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.wear,
+    title: !canDirectControl ? "需切为主控账号后操作" : room.actions.wear,
     run: () => onAction("wear", room.room)
-  }] : [{
+  }, ...(onCheckOnly ? [{
+    key: "check",
+    icon: "check",
+    label: "仅核对进度",
+    disabled: pending,
+    title: "只读核对看播连接、任务进度与今日亲密度",
+    run: () => onCheckOnly(room.room)
+  }] : []), ...(onOpenActivity ? [{
+    key: "activity",
+    icon: "clock",
+    label: "查看此房间记录",
+    disabled: false,
+    title: "查看此直播间的运行记录",
+    run: () => onOpenActivity({
+      room: room.room
+    })
+  }] : [])] : [{
     key: "open",
     icon: "external",
     label: "打开直播间",
@@ -542,16 +562,43 @@ const RoomMenu = ({
     icon: "reconnect",
     label: "重新连接",
     disabled: !canDirectControl || Boolean(room.actions.reconnect) || pending,
-    title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.reconnect,
+    title: !canDirectControl ? "需切为主控账号后操作" : room.actions.reconnect,
     run: () => onAction("reconnect", room.room)
   }, {
     key: "wear",
     icon: "medal",
     label: "佩戴粉丝牌",
     disabled: !canDirectControl || Boolean(room.actions.wear) || pending,
-    title: !canDirectControl ? "此操作仅限主挂机账号" : room.actions.wear,
+    title: !canDirectControl ? "需切为主控账号后操作" : room.actions.wear,
     run: () => onAction("wear", room.room)
+  }, ...(onCheckOnly ? [{
+    key: "check",
+    icon: "check",
+    label: "仅核对进度",
+    disabled: pending,
+    title: "只读核对看播连接、任务进度与今日亲密度",
+    run: () => onCheckOnly(room.room)
+  }] : []), ...(onOpenActivity ? [{
+    key: "activity",
+    icon: "clock",
+    label: "查看此房间记录",
+    disabled: false,
+    title: "查看此直播间的运行记录",
+    run: () => onOpenActivity({
+      room: room.room
+    })
+  }] : [])];
+  const scopeOptions = [{
+    key: "account",
+    label: "跟随"
+  }, {
+    key: "notify",
+    label: "仅提醒"
+  }, {
+    key: "watch",
+    label: "仅观看"
   }];
+  const currentScope = room.watchMode || "account";
   return /*#__PURE__*/React.createElement("div", {
     className: `room-menu${isOverflow ? " overflow" : ""}${coords.ready ? " ready" : ""}`,
     role: "menu",
@@ -578,7 +625,27 @@ const RoomMenu = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: item.icon,
     size: 14
-  }), /*#__PURE__*/React.createElement("span", null, item.label))), /*#__PURE__*/React.createElement("hr", {
+  }), /*#__PURE__*/React.createElement("span", null, item.label))), onSetRoomScope && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("hr", {
+    className: "menu-divider"
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "room-menu-scope",
+    role: "group",
+    "aria-label": "\u623F\u95F4\u76D1\u63A7\u8303\u56F4"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "room-menu-scope-label"
+  }, "\u623F\u95F4\u8303\u56F4\uFF08\u4EC5\u53EF\u8BBE\u5F97\u66F4\u4FDD\u5B88\uFF09"), /*#__PURE__*/React.createElement("div", {
+    className: "room-menu-scope-seg"
+  }, scopeOptions.map(opt => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: opt.key,
+    className: currentScope === opt.key ? "active" : "",
+    "aria-pressed": currentScope === opt.key,
+    disabled: pending || scopeBusy,
+    onClick: event => {
+      event.stopPropagation();
+      onSetRoomScope(room.room, opt.key);
+    }
+  }, opt.label))))), /*#__PURE__*/React.createElement("hr", {
     className: "menu-divider"
   }), /*#__PURE__*/React.createElement("button", {
     type: "button",

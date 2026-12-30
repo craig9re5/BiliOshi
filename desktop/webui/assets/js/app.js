@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"f331a9ea177728c0aa84d21914e7f82066d97d81799614c15248802b74f7df8a","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"42ce400fb164abb69ef1ae3f229a45211c75db7a75f418e0b46984d60ae95733"} */
+/* BiliOshi JSX {"code_sha256":"a8e44882f086d4a0b9e0359ed0d353f8ddb3905cf439adbb0a2ae74a5cf08d99","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"98c5e0f5132ba9556ca16d3e7c77d1133d0ba7d20b1ec3f32011c3f3dae07ee5"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -1613,23 +1613,23 @@ function App() {
     event.preventDefault?.();
     const fromKeyboard = mode === "overflow" ? event.detail === 0 : event.clientX === 0 && event.clientY === 0;
     if (mode === "overflow") {
-      setMenu(current => current?.mode === "overflow" && current?.room === id ? null : (() => {
-        const rect = event.currentTarget?.getBoundingClientRect?.();
-        const anchorRect = rect ? {
-          left: rect.left,
-          right: rect.right,
-          top: rect.top,
-          bottom: rect.bottom
-        } : null;
-        return {
-          room: id,
-          x: rect ? rect.right : event.clientX ?? 8,
-          y: rect ? rect.bottom + 6 : event.clientY ?? 8,
-          anchorRect,
-          mode,
-          fromKeyboard
-        };
-      })());
+      const rect = event.currentTarget?.getBoundingClientRect?.();
+      const anchorRect = rect ? {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom
+      } : null;
+      const nextX = rect ? rect.right : event.clientX ?? 8;
+      const nextY = rect ? rect.bottom + 6 : event.clientY ?? 8;
+      setMenu(current => current?.mode === "overflow" && current?.room === id ? null : {
+        room: id,
+        x: nextX,
+        y: nextY,
+        anchorRect,
+        mode,
+        fromKeyboard
+      });
       return;
     }
     select(id);
@@ -2172,7 +2172,11 @@ function App() {
     onClose: () => setMenu(null),
     onOpen: id => invoke("open_room", [id]),
     onAction: roomAction,
-    onRemove: remove
+    onRemove: remove,
+    onCheckOnly: checkOnlyRoom,
+    onOpenActivity: f => openActivity(f),
+    onSetRoomScope: setRoomScope,
+    scopeBusy: scopeBusy
   }));
 }
 class ErrorBoundary extends React.Component {

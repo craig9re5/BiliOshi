@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"3994424e7cdc8e9ae43065a8377e8059f652eabebaafa80ce48a8806d1fa5525","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"1e6613913f1e5d179c68ffc22d46e0ec17fed54ec796df3d92ff0ad10d6a976f"} */
+/* BiliOshi JSX {"code_sha256":"72c2c5c9eaffa5f475aa85a60c40b5ac97751112f0d54a5387c0549641c34fe4","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"90716d2f8a4577b934bc96b9c4916bb25f603fd79c28b78c78805ea752c6b8c8"} */
 (function () {
 "use strict";
 /* Account plans, action previews, setup and activity history. */
@@ -18,17 +18,17 @@ const {
 const PLAN_MODES = [{
   key: "notify",
   label: "仅开播提醒",
-  desc: "仅提醒，不进房",
+  desc: "只提醒开播，不自动进房",
   icon: "bell"
 }, {
   key: "watch",
   label: "自动观看",
-  desc: "挂机看播，不发弹幕",
+  desc: "自动挂机看播，不发弹幕或点赞",
   icon: "monitor"
 }, {
   key: "interact",
   label: "观看与互动",
-  desc: "看播 + 弹幕点亮（不含点赞）",
+  desc: "自动看播并发送弹幕点亮（不含点赞）",
   icon: "chat"
 }];
 const planModeLabel = mode => (PLAN_MODES.find(m => m.key === mode) || PLAN_MODES[0]).label;
@@ -613,7 +613,7 @@ function DailyPreviewModal({
       await onRefresh();
       onClose();
     } catch {
-      setError("请求异常，请刷新核对后再试。");
+      setError("网络请求异常，请刷新进度核对后再重试。");
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -682,7 +682,7 @@ function DailyPreviewModal({
   }
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u9884\u89C8\u6BCF\u65E5\u7B7E\u5230",
-    desc: "\u4EC5\u6267\u884C\u57FA\u7840\u7ECF\u9A8C\u4EFB\u52A1\uFF0C\u4E0D\u542B\u6295\u5E01\u3002",
+    desc: "\u672C\u6B21\u4EC5\u6267\u884C\u57FA\u7840\u7ECF\u9A8C\u4EFB\u52A1\uFF0C\u4E0D\u542B\u6295\u5E01\u3002",
     wide: true,
     className: "workflow-modal",
     busy: busy,
@@ -713,7 +713,7 @@ function DailyPreviewModal({
     size: 14
   }), /*#__PURE__*/React.createElement("span", {
     className: "notice-body"
-  }, "\u4ECA\u65E5\u5DF2\u5B8C\u6210\uFF0C\u4E0D\u4F1A\u63D0\u4EA4\u5199\u64CD\u4F5C\u3002")), blocked && /*#__PURE__*/React.createElement("div", {
+  }, "\u6240\u9009\u4EFB\u52A1\u4ECA\u65E5\u5DF2\u5B8C\u6210\uFF0C\u4E0D\u4F1A\u63D0\u4EA4\u5199\u64CD\u4F5C\u3002")), blocked && /*#__PURE__*/React.createElement("div", {
     className: "notice",
     role: "status"
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -970,7 +970,7 @@ function AutoCoinAuthModal({
 }) {
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u786E\u8BA4\u81EA\u52A8\u6295\u5E01\u6388\u6743",
-    desc: "\u540E\u53F0\u6D88\u8017 B \u7AD9\u786C\u5E01\u4E14\u4E0D\u53EF\u64A4\u56DE\uFF0C\u4EC5\u5BF9\u672C\u53F7\u4E0E\u672C\u6B21\u989D\u5EA6\u751F\u6548\u3002",
+    desc: "\u6388\u6743\u540E\u5C06\u5728\u540E\u53F0\u6D88\u8017 B \u7AD9\u786C\u5E01\uFF08\u4E0D\u53EF\u64A4\u56DE\uFF09\uFF0C\u4EC5\u5BF9\u5F53\u524D\u8D26\u53F7\u548C\u989D\u5EA6\u751F\u6548\u3002",
     wide: true,
     className: "workflow-modal",
     busy: busy,
@@ -1311,12 +1311,12 @@ function ActivityPanel({
     size: 12
   }), /*#__PURE__*/React.createElement("span", null, "\u72B6\u6001\u8BF4\u660E")), /*#__PURE__*/React.createElement("div", {
     className: "info-disclosure-body"
-  }, "\u300C\u5DF2\u786E\u8BA4\u300D\u4EE3\u8868\u5DF2\u6838\u5B9E\uFF1B\u7ECF\u9A8C\u4E0E\u4EB2\u5BC6\u5EA6\u4EE5\u5E73\u53F0\u7ED3\u7B97\u4E3A\u51C6\u3002")))) : /*#__PURE__*/React.createElement("div", {
+  }, "\u300C\u5DF2\u786E\u8BA4\u300D\u8868\u793A\u8BE5\u64CD\u4F5C\u6216\u72B6\u6001\u5DF2\u6838\u5B9E\uFF0C\u7ECF\u9A8C\u548C\u4EB2\u5BC6\u5EA6\u4ECD\u4EE5 B \u7AD9\u5E73\u53F0\u7ED3\u7B97\u4E3A\u51C6\u3002")))) : /*#__PURE__*/React.createElement("div", {
     className: "empty card workflow-activity-empty"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "clock",
     size: 24
-  }), /*#__PURE__*/React.createElement("strong", null, hasFilter ? "筛选无结果" : "尚无记录"), /*#__PURE__*/React.createElement("span", null, hasFilter ? "无匹配记录，可调整筛选。" : "任务执行后将在此汇总。"), hasFilter && /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("strong", null, hasFilter ? "筛选无结果" : "尚无记录"), /*#__PURE__*/React.createElement("span", null, hasFilter ? "当前筛选条件下没有匹配的记录，可尝试调整或清除筛选。" : "后台执行任务后，记录会汇总在这里。"), hasFilter && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: clearFilters

@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"58524b2672e369d7c181be93c2f1c7e9494f640d029cf833eb1583ec27fdaeed","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"ddebc0a38a4e979a3fffae1ede949c6114a563abb30f880e0f4dbc60f2cdf353"} */
+/* BiliOshi JSX {"code_sha256":"f2a45c848b574de32663f51b8f86d30cd9c711a4b0ce9950aa366d72769df46e","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"5382cd589f180530e775f2f75d3a5db976f4863e3123246fdc87ce1d17f244b5"} */
 (function () {
 "use strict";
 /* Overview and room detail. Labels describe verified state from the engine. */
@@ -153,7 +153,7 @@ const RoomRow = React.memo(({
     title: "\u76F4\u64AD\u4E2D"
   }), /*#__PURE__*/React.createElement("span", null, room.name), room.watchMode && room.watchMode !== "account" && /*#__PURE__*/React.createElement("span", {
     className: "room-scope-tag"
-  }, formatRoomScope(room.watchMode))), room.live && room.title && /*#__PURE__*/React.createElement("span", {
+  }, room.watchMode === "notify" ? "仅提醒" : "仅观看")), room.live && room.title && /*#__PURE__*/React.createElement("span", {
     className: "room-title",
     title: room.title
   }, room.title), metaParts.length > 0 && /*#__PURE__*/React.createElement("span", {
@@ -319,8 +319,12 @@ const DetailPanel = ({
   }), /*#__PURE__*/React.createElement("div", {
     className: "detail-identity"
   }, /*#__PURE__*/React.createElement("div", {
+    className: "detail-name-row"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "detail-name"
-  }, room.name), /*#__PURE__*/React.createElement("div", {
+  }, room.name), room.watchMode && room.watchMode !== "account" && /*#__PURE__*/React.createElement("span", {
+    className: "room-scope-tag"
+  }, formatRoomScope(room.watchMode))), /*#__PURE__*/React.createElement("div", {
     className: "detail-title",
     title: room.title
   }, room.live ? room.title || "直播中" : stateLabel), /*#__PURE__*/React.createElement("div", {
@@ -408,14 +412,7 @@ const DetailPanel = ({
     className: "block-title"
   }, "\u4ECA\u65E5\u4EFB\u52A1"), /*#__PURE__*/React.createElement("span", {
     className: "block-head-right"
-  }, onCheckOnly && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn",
-    "aria-haspopup": "dialog",
-    disabled: pending,
-    title: "\u53EA\u8BFB\u67E5\u770B\u770B\u64AD\u8FDE\u63A5\u3001\u4EFB\u52A1\u8FDB\u5EA6\u548C\u4ECA\u65E5\u4EB2\u5BC6\u5EA6",
-    onClick: () => onCheckOnly(room.room)
-  }, "\u4EC5\u6838\u5BF9\u8FDB\u5EA6"), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("span", {
     className: "block-note tnum"
   }, room.no_medal ? "未持有粉丝牌" : room.tasks_stale ? "等待更新" : `${taskCount} / ${room.tasks.length} 已完成`))), room.no_medal ? /*#__PURE__*/React.createElement("p", {
     className: "action-hint"
@@ -481,36 +478,7 @@ const DetailPanel = ({
     className: "gain-foot"
   }, /*#__PURE__*/React.createElement("span", null, "\u7B49\u7EA7\u7ECF\u9A8C\uFF08", Math.round(progress), "%\uFF09"), /*#__PURE__*/React.createElement("span", {
     className: "tnum"
-  }, numberLabel(room.intimacy), " / ", numberLabel(room.next_intimacy))))), /*#__PURE__*/React.createElement("details", {
-    className: "info-disclosure"
-  }, /*#__PURE__*/React.createElement("summary", null, "\u8BA1\u5212\u4E0E\u8303\u56F4 \xB7 ", planLabel, room.inactive && !room.updating ? "（未运行）" : "", " \xB7 ", formatRoomScope(room.watchMode)), /*#__PURE__*/React.createElement("div", {
-    className: "detail-plan"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "detail-plan-label"
-  }, "\u8D26\u53F7\u8BA1\u5212"), /*#__PURE__*/React.createElement("span", {
-    className: `pill ${!room.inactive && !plan?.paused ? "live" : "muted"}`
-  }, planLabel, room.inactive && !room.updating ? " · 未运行" : ""), /*#__PURE__*/React.createElement("span", {
-    className: "spacer"
-  }), onOpenPlan && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn",
-    onClick: () => onOpenPlan()
-  }, "\u7BA1\u7406\u4EFB\u52A1 \u203A"), onOpenActivity && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn detail-activity-link",
-    onClick: () => onOpenActivity({
-      room: room.room
-    })
-  }, "\u8FD0\u884C\u8BB0\u5F55 \u203A")), /*#__PURE__*/React.createElement("div", {
-    className: "detail-scope"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "detail-scope-head"
-  }, /*#__PURE__*/React.createElement("span", null, "\u623F\u95F4\u8303\u56F4"), /*#__PURE__*/React.createElement("small", null, formatRoomScope(room.watchMode))), /*#__PURE__*/React.createElement(window.ScopeSegment, {
-    value: room.watchMode || "account",
-    ariaLabel: `${room.name} 房间范围`,
-    onChange: mode => onSetRoomScope?.(room.room, mode),
-    disabled: pending || scopeBusy || !onSetRoomScope
-  })))), /*#__PURE__*/React.createElement("div", {
+  }, numberLabel(room.intimacy), " / ", numberLabel(room.next_intimacy)))))), /*#__PURE__*/React.createElement("div", {
     className: "detail-action-area"
   }, operation.message && /*#__PURE__*/React.createElement("p", {
     className: "action-hint",

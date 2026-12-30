@@ -195,7 +195,7 @@ function DailyPage({
       icon: "coin",
       name: "视频投币",
       gain: `${coinsExp} / 50 经验`,
-      sub: coinWaitHint || `${coinsCount} / 5 枚 · ${dailyCoinNote(settings)}`,
+      sub: coinWaitHint || dailyCoinNote(settings),
       done: coinDone,
       pending: coinPending,
       partial: coinsCount > 0 && coinsCount < 5,
@@ -369,8 +369,8 @@ function DailyPage({
             <Icon name="info" size={13} />
             <span className="grow">
               {settings?.auto_daily_exp === false
-                ? "自动签到：关"
-                : "自动签到：开"}
+                ? "自动签到已关闭，仅手动执行"
+                : "自动签到已开启，每日后台执行"}
               {settings?.auto_daily_exp !== false && settings?.do_coin ? " · 自动投币已授权" : ""}
             </span>
             {onOpenSettings && (

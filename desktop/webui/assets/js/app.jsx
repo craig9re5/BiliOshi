@@ -1206,22 +1206,22 @@ function App() {
       ? event.detail === 0
       : (event.clientX === 0 && event.clientY === 0);
     if (mode === "overflow") {
+      const rect = event.currentTarget?.getBoundingClientRect?.();
+      const anchorRect = rect
+        ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+        : null;
+      const nextX = rect ? rect.right : (event.clientX ?? 8);
+      const nextY = rect ? rect.bottom + 6 : (event.clientY ?? 8);
       setMenu((current) => (current?.mode === "overflow" && current?.room === id
         ? null
-        : (() => {
-          const rect = event.currentTarget?.getBoundingClientRect?.();
-          const anchorRect = rect
-            ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
-            : null;
-          return {
-            room: id,
-            x: rect ? rect.right : (event.clientX ?? 8),
-            y: rect ? rect.bottom + 6 : (event.clientY ?? 8),
-            anchorRect,
-            mode,
-            fromKeyboard,
-          };
-        })()));
+        : {
+          room: id,
+          x: nextX,
+          y: nextY,
+          anchorRect,
+          mode,
+          fromKeyboard,
+        }));
       return;
     }
     select(id);
@@ -1512,7 +1512,9 @@ function App() {
         onConfirm={confirmAction} onClose={closeDialog} busy={dialogBusy} />}
       {menu && <window.RoomMenu canDirectControl={viewId === activeId} key={`${menu.room}-${menu.mode}-${menu.x}-${menu.y}`} menu={menu}
         room={rooms.find((room) => room.room === menu.room)} onClose={() => setMenu(null)}
-        onOpen={(id) => invoke("open_room", [id])} onAction={roomAction} onRemove={remove} />}
+        onOpen={(id) => invoke("open_room", [id])} onAction={roomAction} onRemove={remove}
+        onCheckOnly={checkOnlyRoom} onOpenActivity={(f) => openActivity(f)}
+        onSetRoomScope={setRoomScope} scopeBusy={scopeBusy} />}
     </div>
   );
 }

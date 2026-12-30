@@ -580,7 +580,6 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                     {recordedDays < rangeDays && (
                       <p>当前近 {rangeDays} 日中仅 {recordedDays} 天存在记录（非全周期）。</p>
                     )}
-                    <p>升级预估取近 7 天日末记录（含 +0，不含今天）。</p>
                     {removedRooms.length > 0 && (
                       <p>另有 {removedRooms.length} 位已移除主播的历史记录（近 {rangeDays} 日共 +{numberText(removedTotal)}），未计入上方合计。</p>
                     )}

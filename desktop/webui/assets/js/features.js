@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"60b16a2b5a7409faf22aa27190bd80f1181a4fe2a20d87b350921beb23996fc4","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"81bc9a6882a0a087053325c082a9bba8e8cf40b06c76fc3c83e6db102d768a10"} */
+/* BiliOshi JSX {"code_sha256":"f1b53005fcb833367f1a2ce7d53bff0536d95db7f39859e445569090556751f9","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"92a03284618aaac40e625b24284d5fad486273225fd0b64ed96fd86dd9b9a21f"} */
 (function () {
 "use strict";
 /* Account plans, action previews, setup and activity history. */
@@ -984,7 +984,7 @@ function AutoCoinAuthModal({
 }) {
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u786E\u8BA4\u81EA\u52A8\u6295\u5E01\u6388\u6743",
-    desc: "\u81EA\u52A8\u6295\u5E01\u4F1A\u5728\u540E\u53F0\u6D88\u8017\u771F\u5B9E\u786C\u5E01\u3002\u6388\u6743\u53EA\u7ED1\u5B9A\u5F53\u524D\u8D26\u53F7\u4E0E\u672C\u6B21\u6838\u5BF9\u7684\u989D\u5EA6\u3002",
+    desc: "\u81EA\u52A8\u6295\u5E01\u4F1A\u5728\u540E\u53F0\u6D88\u8017 B \u7AD9\u786C\u5E01\u4E14\u4E0D\u53EF\u64A4\u56DE\uFF0C\u6388\u6743\u4EC5\u5BF9\u5F53\u524D\u8D26\u53F7\u4E0E\u672C\u6B21\u989D\u5EA6\u751F\u6548\u3002",
     wide: true,
     className: "workflow-modal",
     busy: busy,

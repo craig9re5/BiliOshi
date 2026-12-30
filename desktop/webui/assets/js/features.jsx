@@ -679,7 +679,7 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
 
 function AutoCoinAuthModal({ preview, onClose, onConfirm, busy }) {
   return (
-    <Modal title="确认自动投币授权" desc="自动投币会在后台消耗真实硬币。授权只绑定当前账号与本次核对的额度。"
+    <Modal title="确认自动投币授权" desc="自动投币会在后台消耗 B 站硬币且不可撤回，授权仅对当前账号与本次额度生效。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
         <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
         <button type="button" className="btn primary" disabled={busy || !preview?.token} onClick={onConfirm}>

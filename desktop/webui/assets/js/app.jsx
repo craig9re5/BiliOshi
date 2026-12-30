@@ -86,18 +86,18 @@ const ClosePromptModal = ({ runningCount = 0, trayAvailable = true, onChoose, on
       ? `当前有 ${runningCount} 个账号正在挂机。隐藏到托盘可继续在后台运行，完全退出会停止所有任务。`
       : "隐藏到托盘可保留后台驻留，完全退出会关闭应用。";
   return (
-    <window.Modal title="关闭窗口时希望怎么做？" desc={desc} onClose={onClose}
+    <window.Modal title="关闭窗口时希望怎么做？" desc={desc} className="close-prompt-modal" onClose={onClose}
       actions={<>
         <button type="button" className="btn" autoFocus={!trayAvailable} onClick={() => onChoose("exit", remember)}>
-          完全退出应用（停止挂机）
+          完全退出
         </button>
         <button type="button" className="btn primary" autoFocus={trayAvailable} disabled={!trayAvailable}
           title={!trayAvailable ? "当前系统托盘不可用" : undefined}
           onClick={() => onChoose("tray", remember)}>
-          隐藏到系统托盘（继续挂机）
+          隐藏到托盘
         </button>
       </>}>
-      <label className="diag-check" htmlFor="close-prompt-remember">
+      <label className="diag-check close-prompt-remember" htmlFor="close-prompt-remember">
         <input type="checkbox" id="close-prompt-remember" checked={remember}
           onChange={(event) => setRemember(event.target.checked)} />
         <span>记住我的选择</span>

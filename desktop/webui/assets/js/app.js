@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"94f80c5e7a980d9f97d441ca6b2c29f6caf892a1a76e570cad7f3a0d09f75f1a","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"de4aa050fcadf6d314901441cebb2f57b8621b31a18f6f77c7b4e3249b13f973"} */
+/* BiliOshi JSX {"code_sha256":"84621908c72ef44d548a914370820fd9acc69d9024673275237a3f9ae71bd769","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"41d3806ce43279f219eebc984c054daeeb100f0f43cc7758877cd1cccac6fea9"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -199,22 +199,23 @@ const ClosePromptModal = ({
   return /*#__PURE__*/React.createElement(window.Modal, {
     title: "\u5173\u95ED\u7A97\u53E3\u65F6\u5E0C\u671B\u600E\u4E48\u505A\uFF1F",
     desc: desc,
+    className: "close-prompt-modal",
     onClose: onClose,
     actions: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn",
       autoFocus: !trayAvailable,
       onClick: () => onChoose("exit", remember)
-    }, "\u5B8C\u5168\u9000\u51FA\u5E94\u7528\uFF08\u505C\u6B62\u6302\u673A\uFF09"), /*#__PURE__*/React.createElement("button", {
+    }, "\u5B8C\u5168\u9000\u51FA"), /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn primary",
       autoFocus: trayAvailable,
       disabled: !trayAvailable,
       title: !trayAvailable ? "当前系统托盘不可用" : undefined,
       onClick: () => onChoose("tray", remember)
-    }, "\u9690\u85CF\u5230\u7CFB\u7EDF\u6258\u76D8\uFF08\u7EE7\u7EED\u6302\u673A\uFF09"))
+    }, "\u9690\u85CF\u5230\u6258\u76D8"))
   }, /*#__PURE__*/React.createElement("label", {
-    className: "diag-check",
+    className: "diag-check close-prompt-remember",
     htmlFor: "close-prompt-remember"
   }, /*#__PURE__*/React.createElement("input", {
     type: "checkbox",

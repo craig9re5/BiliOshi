@@ -60,24 +60,27 @@ const AccountTabs = ({ accounts, viewId, activeId, avatars = {}, onSelect, onAdd
       <div className="account-tablist" role="tablist" aria-label="账号列表">
         {accounts.map((account, index) => {
           const selected = currentId === account.id;
+          const isMaster = accounts.length > 1 && account.id === activeId;
           const state = accountStateLabel(account);
           const image = avatars[account.id];
           const live = account.live_room_count || 0;
           const liveText = live ? ` · ${live} 个开播` : "";
-          const actionText = selected ? "当前查看" : "仅切换查看，不改变后台运行状态";
+          const masterText = isMaster ? " · 主控" : "";
+          const actionText = selected ? "当前查看" : "仅切换查看 · 后台照常运行";
           return <button type="button" key={account.id} id={`account-tab-${account.id}`} role="tab"
             aria-selected={selected} aria-controls="monitor-body" tabIndex={selected ? 0 : -1}
             className={`account-tab ${selected ? "active" : ""}`}
-            title={`${account.name} · ${state.label}${liveText}（${actionText}）`}
+            title={`${account.name}${masterText} · ${state.label}${liveText}（${actionText}）`}
             aria-description={selected ? undefined : actionText}
-            aria-label={`${account.name} · ${state.label}${liveText}`}
+            aria-label={`${account.name}${masterText} · ${state.label}${liveText}`}
             onClick={() => onSelect(account.id)} onKeyDown={(event) => move(event, index)}>
             <span className="tab-avatar" style={{ background: accountColor(account.id) }} aria-hidden="true">
               {image ? <img src={image} alt="" /> : accountInitial(account.name)}
             </span>
             <span className="tab-name">{account.name}</span>
+            {isMaster && <span className="tab-master-badge" title="主控账号">主控</span>}
             <i className={`tab-state ${state.tone}`} aria-hidden="true" />
-            {account.auto_watch !== false && live > 0 && <span className="tab-count" title="直播中的直播间数">{live}</span>}
+            {live > 0 && <span className="tab-count" title="直播中的直播间数">{live}</span>}
           </button>;
         })}
         <button type="button" className="account-tab add" onClick={onAdd} title="添加账号" aria-label="添加账号">

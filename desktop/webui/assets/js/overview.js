@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"b9e3442f014d3bc9748fd5da508c5d60706162c2b9e9fa0e3fd0befa2037f025","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"ea22bc3c04918d48117818f0c7f9f6aa6d0cbc924555348814cd574d5bd8d10c"} */
+/* BiliOshi JSX {"code_sha256":"a1518e3ae42cb95e4885ab8a37ba13da1759eedf1401fd32f29381c87cd08cb1","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"overview.jsx","source_sha256":"9a5ab671a4699d86f0e48ef4c8ba7e56c600850b73886c03048a436dd8e4c0ff"} */
 (function () {
 "use strict";
 /* Overview and room detail. Labels describe verified state from the engine. */
@@ -92,6 +92,12 @@ const TASK_ICONS = {
   watch: "monitor",
   light: "medal"
 };
+const ROOM_SCOPE_LABELS = {
+  account: "跟随账号",
+  notify: "仅开播提醒",
+  watch: "仅自动观看"
+};
+const formatRoomScope = mode => ROOM_SCOPE_LABELS[mode] || "跟随账号";
 const RoomRow = React.memo(({
   room,
   selected,
@@ -103,6 +109,8 @@ const RoomRow = React.memo(({
   onToggleCheck,
   focusable
 }) => {
+  const displayState = room.protectedAccount ? room.live ? room.daily_complete ? "今日已完成" : "直播中" : "未开播" : room.state;
+  const displayTone = room.protectedAccount ? "muted" : room.tone;
   const metaParts = [];
   if (room.healthy) metaParts.push(`已连接 ${durationLabel(room.minutes)}`);else if (room.live && room.live_duration) metaParts.push(room.live_duration);
   if (room.gain !== null && (room.gain > 0 || room.healthy)) {
@@ -143,7 +151,7 @@ const RoomRow = React.memo(({
     title: "\u76F4\u64AD\u4E2D"
   }), /*#__PURE__*/React.createElement("span", null, room.name), room.watchMode && room.watchMode !== "account" && /*#__PURE__*/React.createElement("span", {
     className: "room-scope-tag"
-  }, room.watchMode === "notify" ? "只提醒" : "只看播")), room.live && room.title && /*#__PURE__*/React.createElement("span", {
+  }, formatRoomScope(room.watchMode))), room.live && room.title && /*#__PURE__*/React.createElement("span", {
     className: "room-title",
     title: room.title
   }, room.title), metaParts.length > 0 && /*#__PURE__*/React.createElement("span", {
@@ -152,11 +160,11 @@ const RoomRow = React.memo(({
     key: idx
   }, idx > 0 && /*#__PURE__*/React.createElement("span", {
     className: "sep"
-  }, "\xB7"), /*#__PURE__*/React.createElement("span", null, part))))), room.state !== "未开播" && /*#__PURE__*/React.createElement("span", {
+  }, "\xB7"), /*#__PURE__*/React.createElement("span", null, part))))), displayState !== "未开播" && /*#__PURE__*/React.createElement("span", {
     className: "room-side"
   }, /*#__PURE__*/React.createElement("span", {
-    className: `pill ${room.tone}`
-  }, room.state)));
+    className: `pill ${displayTone}`
+  }, displayState)));
 });
 const DetailPanel = ({
   room,
@@ -194,17 +202,104 @@ const DetailPanel = ({
     size: 24
   }), /*#__PURE__*/React.createElement("strong", null, "\u9009\u62E9\u4E00\u4E2A\u76F4\u64AD\u95F4"), /*#__PURE__*/React.createElement("span", null, "\u67E5\u770B\u8FDE\u63A5\u72B6\u6001\u4E0E\u4ECA\u65E5\u4EFB\u52A1")));
   const taskCount = room.tasks.filter(task => task.done).length;
-  const reason = room.actions.redo || "";
   const operation = room.operation;
   const pending = busy || operation.pending || room.updating;
   const knownExperience = !room.tasks_stale && room.next_intimacy > 0;
   const progress = knownExperience ? Math.min(100, Math.max(0, room.intimacy / room.next_intimacy * 100)) : 0;
   const note = room.watch_note || "";
+  const lastRecordSummary = (() => {
+    if (!room.inactive) return "";
+    const statusText = room.last_live_status === 1 ? "直播中" : room.last_live_status === 0 ? "未开播" : "";
+    const timeText = room.last_checked_at > 0 ? relativeTime(room.last_checked_at) : "";
+    if (!statusText && !timeText) return "";
+    return `上次记录：${[statusText, timeText].filter(Boolean).join(" · ")}`;
+  })();
   const showStateRow = room.live || room.active || room.reconnecting || room.worker_retry?.attempt || room.tone === "warn" || room.inactive;
+  const stateLabel = room.protectedAccount ? room.live ? room.daily_complete ? "今日已完成" : "直播中" : "未开播" : room.state;
   const planLabel = plan?.mode_label || (autoWatch ? "自动观看" : "仅开播提醒");
-  const showReason = reason && (room.live || room.tone === "warn");
   const medalLit = !room.tasks_stale && room.is_lighted === 1;
   const medalUnlit = !room.tasks_stale && room.is_lighted === 0;
+  const notices = [];
+  if (room.protectedAccount || room.interactionPaused) {
+    notices.push({
+      key: "safety",
+      className: "notice notice-action warn",
+      icon: "shield",
+      title: room.protectedAccount ? "保护暂停中" : room.healthy ? "互动暂停（看播继续）" : "互动暂停",
+      body: safetyHold?.reason || (room.interactionPaused ? "公开互动已暂停，仍可按计划看播。" : "账号自动化操作已暂停。"),
+      actionLabel: onOpenSafety ? "查看原因与恢复" : "",
+      actionDisabled: pending,
+      onAction: onOpenSafety ? () => onOpenSafety() : null
+    });
+  }
+  if (room.connection_warning) {
+    notices.push({
+      key: "conn-warn",
+      className: "notice",
+      icon: "alert",
+      body: room.connection_warning
+    });
+  }
+  if (room.task_error) {
+    notices.push({
+      key: "task-error",
+      className: `notice${onDismissTaskError ? " notice-action" : ""}`,
+      icon: "alert",
+      body: room.task_error,
+      actionLabel: onDismissTaskError ? "知道了" : "",
+      actionDisabled: pending || !canDirectControl,
+      actionTitle: !canDirectControl ? "需切为主控账号后操作" : "",
+      onAction: onDismissTaskError ? () => onDismissTaskError(room.room) : null
+    });
+  }
+  if (room.watch_warning) {
+    const waiting = room.watch_diagnosis?.tone === "waiting";
+    notices.push({
+      key: "watch-warn",
+      className: `notice${onDismissWatchWarning ? " notice-action" : ""}${waiting ? " neutral" : ""}`,
+      icon: waiting ? "info" : "alert",
+      body: waiting ? room.watch_diagnosis?.title || room.watch_warning : room.watch_warning,
+      actionLabel: onDismissWatchWarning ? "知道了" : "",
+      actionDisabled: pending || !canDirectControl,
+      actionTitle: !canDirectControl ? "需切为主控账号后操作" : "",
+      onAction: onDismissWatchWarning ? () => onDismissWatchWarning(room.room) : null
+    });
+  }
+  if (Array.isArray(room.room_blocks)) {
+    for (const block of room.room_blocks) {
+      notices.push({
+        key: `block-${block.kind || "cap"}-${block.since || 0}`,
+        className: `notice${onClearRoomBlock ? " notice-action" : ""}`,
+        icon: "alert",
+        title: block.kind_label || "单房间互动受限",
+        body: block.reason || "该直播间互动权限受限，不影响挂机看播。",
+        actionLabel: onClearRoomBlock ? "解除限制" : "",
+        actionDisabled: pending || !canDirectControl,
+        actionTitle: !canDirectControl ? "需切为主控账号后操作" : "",
+        onAction: onClearRoomBlock ? () => onClearRoomBlock(room.room, block.kind || null) : null
+      });
+    }
+  }
+  const visibleNotices = notices.slice(0, 2);
+  const extraNotices = notices.slice(2);
+  const renderNotice = item => /*#__PURE__*/React.createElement("div", {
+    className: item.className,
+    key: item.key,
+    role: "status"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: item.icon,
+    size: 14
+  }), item.title ? /*#__PURE__*/React.createElement("div", {
+    className: "notice-body"
+  }, /*#__PURE__*/React.createElement("strong", null, item.title), /*#__PURE__*/React.createElement("span", null, item.body)) : /*#__PURE__*/React.createElement("span", {
+    className: "notice-body"
+  }, item.body), item.actionLabel && item.onAction && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    disabled: item.actionDisabled,
+    title: item.actionTitle || "",
+    onClick: item.onAction
+  }, item.actionLabel));
   return /*#__PURE__*/React.createElement("aside", {
     className: classes,
     "aria-label": "\u76F4\u64AD\u95F4\u8BE6\u60C5",
@@ -226,7 +321,7 @@ const DetailPanel = ({
   }, room.name), /*#__PURE__*/React.createElement("div", {
     className: "detail-title",
     title: room.title
-  }, room.live ? room.title || "直播中" : room.state), /*#__PURE__*/React.createElement("div", {
+  }, room.live ? room.title || "直播中" : stateLabel), /*#__PURE__*/React.createElement("div", {
     className: "detail-submeta"
   }, /*#__PURE__*/React.createElement("span", {
     className: "tnum"
@@ -280,131 +375,30 @@ const DetailPanel = ({
   }))), showStateRow && /*#__PURE__*/React.createElement("div", {
     className: "state-row"
   }, /*#__PURE__*/React.createElement("span", {
-    className: `state-label ${room.tone === "warn" ? "warn" : ""}`
-  }, room.state, /*#__PURE__*/React.createElement("span", {
+    className: `state-label ${!room.protectedAccount && room.tone === "warn" ? "warn" : ""}`
+  }, stateLabel, /*#__PURE__*/React.createElement("span", {
     className: "state-sub",
-    title: absoluteTime(room.last_heartbeat)
-  }, room.updating ? "正在读取该账号的最新状态" : room.inactive ? "此账号未运行直播监控 · 显示最近快照" : room.wake_grace ? "唤醒后正在确认连接" : room.worker_retry?.attempt && !room.active ? room.worker_retry.retry_at ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查" : room.interactionPaused && room.healthy ? "看播正常继续 · 公开互动已暂停" : room.healthy ? `已连接 ${durationLabel(room.minutes)}` : room.daily_complete && !room.active ? "今日计划已完成，已结束看播" : !autoWatch ? "已关闭此账号直播自动挂机" : room.live ? "开播后自动建立连接" : "等待恢复正常", room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}心跳` : "")), /*#__PURE__*/React.createElement("button", {
+    title: room.inactive && room.last_checked_at > 0 ? absoluteTime(room.last_checked_at) : absoluteTime(room.last_heartbeat)
+  }, room.updating ? "正在读取该账号的最新状态" : room.inactive ? lastRecordSummary || "暂未开启监控" : room.wake_grace ? "唤醒后正在确认连接" : room.worker_retry?.attempt && !room.active ? room.worker_retry.retry_at ? `预计 ${new Date(room.worker_retry.retry_at * 1000).toTimeString().slice(0, 8)} 再次检查` : "正在等待直播状态检查" : room.interactionPaused && room.healthy ? "看播正常继续 · 公开互动已暂停" : room.healthy ? `已连接 ${durationLabel(room.minutes)}` : room.daily_complete && !room.active ? "今日计划已完成，已结束看播" : !autoWatch ? "已关闭此账号直播自动挂机" : room.live ? "开播后自动建立连接" : "等待恢复正常", room.last_heartbeat && room.active && !room.wake_grace ? ` · ${relativeTime(room.last_heartbeat)}心跳` : "")), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "link-btn state-action",
     onClick: () => onAction("reconnect", room.room),
     disabled: pending || !canDirectControl || Boolean(room.actions.reconnect),
-    title: !canDirectControl ? "重新连接仅作用于主挂机账号；可在账号计划或设置中管理此账号" : room.actions.reconnect || "重新建立看播连接"
+    title: !canDirectControl ? "需切为主控账号后操作" : room.actions.reconnect || "重新建立看播连接"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "reconnect",
     size: 11,
     className: room.reconnecting ? "spin" : ""
-  }), room.reconnecting ? "重连中…" : "重新连接")), /*#__PURE__*/React.createElement("div", {
-    className: "detail-plan"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "detail-plan-label"
-  }, "\u8D26\u53F7\u8BA1\u5212"), /*#__PURE__*/React.createElement("span", {
-    className: `pill ${!room.inactive && !plan?.paused ? "live" : "muted"}`
-  }, planLabel, room.inactive && !room.updating ? " · 未运行" : ""), /*#__PURE__*/React.createElement("span", {
-    className: "spacer"
-  }), onOpenPlan && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn",
-    onClick: () => onOpenPlan()
-  }, "\u7BA1\u7406\u4EFB\u52A1 \u203A"), onOpenActivity && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "link-btn detail-activity-link",
-    onClick: () => onOpenActivity({
-      room: room.room
-    })
-  }, "\u8FD0\u884C\u8BB0\u5F55 \u203A")), /*#__PURE__*/React.createElement("div", {
-    className: "gain-card"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "gain-head"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "gain-label"
-  }, "\u4ECA\u65E5\u4EB2\u5BC6\u5EA6"), room.medal_name && /*#__PURE__*/React.createElement("span", {
-    className: `gain-medal ${medalLit ? "lit" : medalUnlit ? "unlit" : ""}`
-  }, room.medal_name, " Lv.", room.medal_level, medalUnlit ? " · 未点亮" : "")), /*#__PURE__*/React.createElement("div", {
-    className: "gain-value"
-  }, room.gain === null ? "—" : `+${numberLabel(room.gain)}`), /*#__PURE__*/React.createElement("div", {
-    className: "gain-foot"
-  }, /*#__PURE__*/React.createElement("span", null, room.gain === null ? room.no_medal ? "无此主播粉丝牌" : "等待更新" : "今日已获得"), room.day_limit > 0 && /*#__PURE__*/React.createElement("span", {
-    className: "tnum"
-  }, "\u6BCF\u65E5\u4E0A\u9650 ", numberLabel(room.day_limit))), knownExperience && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
-    className: "bar level-bar",
-    role: "progressbar",
-    "aria-label": "\u7C89\u4E1D\u724C\u5347\u7EA7\u8FDB\u5EA6",
-    "aria-valuenow": room.intimacy,
-    "aria-valuemin": 0,
-    "aria-valuemax": room.next_intimacy
-  }, /*#__PURE__*/React.createElement("i", {
-    style: {
-      width: `${progress}%`
-    }
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "gain-foot"
-  }, /*#__PURE__*/React.createElement("span", null, "\u7B49\u7EA7\u7ECF\u9A8C\uFF08", Math.round(progress), "%\uFF09"), /*#__PURE__*/React.createElement("span", {
-    className: "tnum"
-  }, numberLabel(room.intimacy), " / ", numberLabel(room.next_intimacy))))), /*#__PURE__*/React.createElement("div", {
-    className: "detail-scope"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "detail-scope-head"
-  }, /*#__PURE__*/React.createElement("span", null, "\u623F\u95F4\u8303\u56F4"), /*#__PURE__*/React.createElement("small", null, room.watchMode === "account" ? "跟随账号计划" : `已收窄为${room.watchMode === "notify" ? "只提醒" : "只看播"}`, " \xB7 \u4E0D\u4F1A\u653E\u5927\u8D26\u53F7\u8BA1\u5212")), /*#__PURE__*/React.createElement(window.ScopeSegment, {
-    value: room.watchMode || "account",
-    ariaLabel: `${room.name} 房间范围`,
-    onChange: mode => onSetRoomScope?.(room.room, mode),
-    disabled: pending || scopeBusy || !onSetRoomScope
-  })), (room.protectedAccount || room.interactionPaused) && /*#__PURE__*/React.createElement("div", {
-    className: "notice notice-action warn",
-    role: "status"
-  }, /*#__PURE__*/React.createElement(Icon, {
-    name: "shield",
-    size: 14
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "notice-body"
-  }, /*#__PURE__*/React.createElement("strong", null, room.protectedAccount ? "保护暂停中" : room.healthy ? "互动暂停（看播继续）" : "互动暂停"), /*#__PURE__*/React.createElement("span", null, safetyHold?.reason || (room.interactionPaused ? "公开互动已暂停，仍可按计划看播。" : "账号自动化操作已暂停。"))), onOpenSafety && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn sm",
-    onClick: () => onOpenSafety(),
-    disabled: pending
-  }, "\u67E5\u770B\u539F\u56E0\u4E0E\u6062\u590D")), (room.connection_warning || room.watch_warning || room.task_error) && (() => {
-    const pendingReward = !room.connection_warning && room.watch_warning && room.watch_diagnosis?.tone === "waiting";
-    const waiting = pendingReward && !room.task_error;
-    const dismissHandler = room.connection_warning || room.protectedAccount ? null : room.watch_warning && (!pendingReward || !room.task_error) ? onDismissWatchWarning : room.task_error ? onDismissTaskError : null;
-    return /*#__PURE__*/React.createElement("div", {
-      className: `notice${dismissHandler ? " notice-action" : ""}${waiting ? " neutral" : ""}`,
-      role: "status"
-    }, /*#__PURE__*/React.createElement(Icon, {
-      name: waiting ? "info" : "alert",
-      size: 14
-    }), /*#__PURE__*/React.createElement("span", {
-      className: "notice-body"
-    }, pendingReward ? room.task_error || room.watch_diagnosis.title : room.connection_warning || room.watch_warning || room.task_error), dismissHandler && /*#__PURE__*/React.createElement("button", {
-      type: "button",
-      className: "btn sm",
-      disabled: pending || !canDirectControl,
-      onClick: () => dismissHandler(room.room)
-    }, "\u77E5\u9053\u4E86"));
-  })(), note && /*#__PURE__*/React.createElement("div", {
-    className: "notice neutral"
-  }, /*#__PURE__*/React.createElement(Icon, {
-    name: "info",
-    size: 14
-  }), /*#__PURE__*/React.createElement("span", null, note)), Array.isArray(room.room_blocks) && room.room_blocks.map(block => /*#__PURE__*/React.createElement("div", {
-    className: "notice notice-action",
-    key: `${block.kind || "cap"}-${block.since || 0}`,
-    role: "status"
-  }, /*#__PURE__*/React.createElement(Icon, {
-    name: "alert",
-    size: 14
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "notice-body"
-  }, /*#__PURE__*/React.createElement("strong", null, block.kind_label || "单房间互动受限"), /*#__PURE__*/React.createElement("span", null, block.reason || "该直播间互动权限受限，不影响挂机看播。")), onClearRoomBlock && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn sm",
-    disabled: pending || !canDirectControl,
-    title: !canDirectControl ? "仅主挂机账号可直接解除房间限制" : "",
-    onClick: () => onClearRoomBlock(room.room, block.kind || null)
-  }, "\u89E3\u9664\u9650\u5236"))), room.reconnect_message && /*#__PURE__*/React.createElement("div", {
+  }), room.reconnecting ? "重连中…" : "重新连接")), room.reconnect_message && /*#__PURE__*/React.createElement("div", {
     className: "inline-status",
     role: "status"
-  }, room.reconnect_message), /*#__PURE__*/React.createElement("section", {
+  }, room.reconnect_message), visibleNotices.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "detail-error-stack"
+  }, visibleNotices.map(renderNotice), extraNotices.length > 0 && /*#__PURE__*/React.createElement("details", {
+    className: "info-disclosure"
+  }, /*#__PURE__*/React.createElement("summary", null, "\u8FD8\u6709 ", extraNotices.length, " \u6761\u63D0\u793A"), /*#__PURE__*/React.createElement("div", {
+    className: "detail-error-stack"
+  }, extraNotices.map(renderNotice)))), /*#__PURE__*/React.createElement("section", {
     className: "block"
   }, /*#__PURE__*/React.createElement("div", {
     className: "block-head"
@@ -449,8 +443,71 @@ const DetailPanel = ({
       className: "task-redo-btn",
       disabled: pending || room.watchMode !== "account",
       onClick: () => onAction("redo", room.room, task.key),
-      title: room.watchMode !== "account" ? "房间范围已限制公开互动" : `预览并补做${task.name}任务（确认后才会执行）`
+      title: room.watchMode !== "account" ? "房间范围已限制公开互动" : `先确认再补做${task.name}任务`
     }, "\u8865\u505A")));
+  }))), note && /*#__PURE__*/React.createElement("div", {
+    className: "notice neutral"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "info",
+    size: 14
+  }), /*#__PURE__*/React.createElement("span", null, note)), /*#__PURE__*/React.createElement("div", {
+    className: "gain-card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "gain-head"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "gain-label"
+  }, "\u4ECA\u65E5\u4EB2\u5BC6\u5EA6"), room.medal_name && /*#__PURE__*/React.createElement("span", {
+    className: `gain-medal ${medalLit ? "lit" : medalUnlit ? "unlit" : ""}`
+  }, room.medal_name, " Lv.", room.medal_level, medalUnlit ? " · 未点亮" : "")), /*#__PURE__*/React.createElement("div", {
+    className: "gain-value"
+  }, room.gain === null ? "—" : `+${numberLabel(room.gain)}`), /*#__PURE__*/React.createElement("div", {
+    className: "gain-foot"
+  }, /*#__PURE__*/React.createElement("span", null, room.gain === null ? room.no_medal ? "无此主播粉丝牌" : "等待更新" : "今日已获得"), room.day_limit > 0 && /*#__PURE__*/React.createElement("span", {
+    className: "tnum"
+  }, "\u6BCF\u65E5\u4E0A\u9650 ", numberLabel(room.day_limit))), knownExperience && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "bar level-bar",
+    role: "progressbar",
+    "aria-label": "\u7C89\u4E1D\u724C\u5347\u7EA7\u8FDB\u5EA6",
+    "aria-valuenow": room.intimacy,
+    "aria-valuemin": 0,
+    "aria-valuemax": room.next_intimacy
+  }, /*#__PURE__*/React.createElement("i", {
+    style: {
+      width: `${progress}%`
+    }
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "gain-foot"
+  }, /*#__PURE__*/React.createElement("span", null, "\u7B49\u7EA7\u7ECF\u9A8C\uFF08", Math.round(progress), "%\uFF09"), /*#__PURE__*/React.createElement("span", {
+    className: "tnum"
+  }, numberLabel(room.intimacy), " / ", numberLabel(room.next_intimacy))))), /*#__PURE__*/React.createElement("details", {
+    className: "info-disclosure"
+  }, /*#__PURE__*/React.createElement("summary", null, "\u8BA1\u5212\u4E0E\u8303\u56F4 \xB7 ", planLabel, room.inactive && !room.updating ? "（未运行）" : "", " \xB7 ", formatRoomScope(room.watchMode)), /*#__PURE__*/React.createElement("div", {
+    className: "detail-plan"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "detail-plan-label"
+  }, "\u8D26\u53F7\u8BA1\u5212"), /*#__PURE__*/React.createElement("span", {
+    className: `pill ${!room.inactive && !plan?.paused ? "live" : "muted"}`
+  }, planLabel, room.inactive && !room.updating ? " · 未运行" : ""), /*#__PURE__*/React.createElement("span", {
+    className: "spacer"
+  }), onOpenPlan && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "link-btn",
+    onClick: () => onOpenPlan()
+  }, "\u7BA1\u7406\u4EFB\u52A1 \u203A"), onOpenActivity && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "link-btn detail-activity-link",
+    onClick: () => onOpenActivity({
+      room: room.room
+    })
+  }, "\u8FD0\u884C\u8BB0\u5F55 \u203A")), /*#__PURE__*/React.createElement("div", {
+    className: "detail-scope"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "detail-scope-head"
+  }, /*#__PURE__*/React.createElement("span", null, "\u623F\u95F4\u8303\u56F4"), /*#__PURE__*/React.createElement("small", null, formatRoomScope(room.watchMode))), /*#__PURE__*/React.createElement(window.ScopeSegment, {
+    value: room.watchMode || "account",
+    ariaLabel: `${room.name} 房间范围`,
+    onChange: mode => onSetRoomScope?.(room.room, mode),
+    disabled: pending || scopeBusy || !onSetRoomScope
   })))), /*#__PURE__*/React.createElement("div", {
     className: "detail-action-area"
   }, operation.message && /*#__PURE__*/React.createElement("p", {
@@ -471,32 +528,31 @@ const DetailPanel = ({
     className: "btn primary",
     onClick: () => onAction("redo", room.room, "all"),
     disabled: pending,
-    title: "\u5148\u53EA\u8BFB\u9884\u89C8\u672C\u6B21\u5C06\u6267\u884C\u7684\u52A8\u4F5C\uFF0C\u786E\u8BA4\u540E\u624D\u4F1A\u5199\u5165"
+    title: "\u5148\u786E\u8BA4\u8981\u6267\u884C\u7684\u4EFB\u52A1\uFF0C\u518D\u5F00\u59CB"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: pending ? "refresh" : "check",
     size: 13,
     className: pending ? "spin" : ""
-  }), room.updating ? "更新中…" : pending ? "正在打开预览…" : "预览补做…"))));
+  }), room.updating ? "更新中…" : pending ? "正在打开预览…" : "补做今日任务…"))));
 };
 const OverviewActions = ({
   paused,
   globalPaused,
+  hideGlobalResume = false,
   signedIn = true,
-  blocked = false,
   multiAccount = false,
   viewedRunning = true,
   onTogglePause,
-  onStartWatch,
   onStopWatch,
-  onOpenLogin,
-  onOpenSafety,
   onCheck,
+  onSwitchAndCheck,
   checking,
   controlBusy,
   closing,
   canDirectControl = true
 }) => {
   if (globalPaused) {
+    if (hideGlobalResume) return null;
     return /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn primary",
@@ -507,53 +563,27 @@ const OverviewActions = ({
       size: 13
     }), "\u6062\u590D\u5168\u90E8");
   }
-  if (multiAccount && !viewedRunning) {
-    if (!signedIn) {
-      return /*#__PURE__*/React.createElement("button", {
-        type: "button",
-        className: "btn primary",
-        onClick: onOpenLogin,
-        disabled: closing
-      }, /*#__PURE__*/React.createElement(Icon, {
-        name: "qr",
-        size: 13
-      }), "\u626B\u7801\u767B\u5F55");
-    }
-    if (blocked) {
-      return /*#__PURE__*/React.createElement("button", {
-        type: "button",
-        className: "btn",
-        onClick: onOpenSafety,
-        disabled: closing
-      }, /*#__PURE__*/React.createElement(Icon, {
-        name: "alert",
-        size: 13
-      }), "\u67E5\u770B\u539F\u56E0");
-    }
-    return /*#__PURE__*/React.createElement("button", {
-      type: "button",
-      className: "btn primary",
-      onClick: onStartWatch,
-      disabled: controlBusy || closing,
-      title: "\u5F00\u542F\u5F53\u524D\u8D26\u53F7\u7684\u76F4\u64AD\u6302\u673A\u4E0E\u81EA\u52A8\u5DE1\u68C0"
-    }, /*#__PURE__*/React.createElement(Icon, {
-      name: "play",
-      size: 13
-    }), "\u5F00\u542F\u6302\u673A");
+  if (multiAccount && !viewedRunning || !signedIn) {
+    return null;
   }
   const effectivelyPaused = Boolean(paused);
-  const noAccountReady = !signedIn && !effectivelyPaused;
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn",
     onClick: onCheck,
-    title: !canDirectControl ? "立即检查仅作用于当前主挂机账号；可在账号计划中管理此账号" : noAccountReady ? "请先登录 B 站账号" : "检查开播状态与任务进度",
-    disabled: checking || controlBusy || closing || noAccountReady || !canDirectControl
+    title: !canDirectControl ? "需切为主控账号后操作" : "检查开播状态与任务进度",
+    disabled: checking || controlBusy || closing || !canDirectControl
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "refresh",
     size: 13,
     className: checking ? "spin" : ""
-  }), checking ? "检查中…" : "立即检查"), multiAccount && !effectivelyPaused && onStopWatch ? /*#__PURE__*/React.createElement("button", {
+  }), checking ? "检查中…" : "立即检查"), !canDirectControl && !effectivelyPaused && onSwitchAndCheck && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn",
+    onClick: onSwitchAndCheck,
+    title: "\u5C06\u6B64\u8D26\u53F7\u5207\u4E3A\u4E3B\u63A7\u5E76\u7ACB\u5373\u68C0\u67E5\uFF08\u4E0D\u505C\u6B62\u5176\u4ED6\u8FD0\u884C\u4E2D\u7684\u8D26\u53F7\uFF09",
+    disabled: checking || controlBusy || closing
+  }, "\u5207\u4E3A\u4E3B\u63A7\u5E76\u68C0\u67E5"), multiAccount && !effectivelyPaused && onStopWatch ? /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn",
     onClick: onStopWatch,
@@ -566,8 +596,7 @@ const OverviewActions = ({
     type: "button",
     className: `btn ${effectivelyPaused ? "primary" : ""}`,
     onClick: onTogglePause,
-    title: noAccountReady ? "请先登录 B 站账号" : "",
-    disabled: controlBusy || closing || noAccountReady
+    disabled: controlBusy || closing
   }, /*#__PURE__*/React.createElement(Icon, {
     name: effectivelyPaused ? "play" : "pause",
     size: 13
@@ -628,10 +657,10 @@ const Overview = ({
   const [roomFilter, setRoomFilter] = React.useState("all");
   const searchInputRef = React.useRef(null);
   const liveCount = rooms.filter(r => r.live).length;
-  const warnCount = rooms.filter(r => r.tone === "warn").length;
-  const activeFilter = roomFilter === "live" && liveCount === 0 || roomFilter === "warn" && warnCount === 0 ? "all" : roomFilter;
+  const warnCount = rooms.filter(r => !r.protectedAccount && r.tone === "warn").length;
+  const activeFilter = roomFilter;
   const keyword = roomQuery.trim().toLowerCase();
-  const showToolbar = managing || rooms.length >= 4;
+  const showToolbar = managing || rooms.length >= 1;
   React.useEffect(() => {
     if (!showToolbar) return undefined;
     const onKeyDown = event => {
@@ -646,10 +675,14 @@ const Overview = ({
   }, [showToolbar]);
   const filteredRooms = React.useMemo(() => showToolbar ? rooms.filter(r => {
     if (activeFilter === "live" && !r.live) return false;
-    if (activeFilter === "warn" && r.tone !== "warn") return false;
+    if (activeFilter === "warn" && (r.protectedAccount || r.tone !== "warn")) return false;
     if (!keyword) return true;
     return [r.name, r.title, r.medal_name, r.area_name, r.room, r.uid].some(field => String(field || "").toLowerCase().includes(keyword));
   }) : rooms, [showToolbar, rooms, activeFilter, keyword]);
+  const validSelectedRooms = rooms.filter(r => selectedBatch.has(r.room));
+  const visibleRoomIds = new Set(filteredRooms.map(r => r.room));
+  const hiddenSelectedCount = validSelectedRooms.filter(r => !visibleRoomIds.has(r.room)).length;
+  const batchRemoveLabel = validSelectedRooms.length ? hiddenSelectedCount > 0 ? `批量移除 (${validSelectedRooms.length}，含 ${hiddenSelectedCount} 个隐藏项)` : `批量移除 (${validSelectedRooms.length})` : "批量移除";
   const filteredAllChecked = filteredRooms.length > 0 && filteredRooms.every(r => selectedBatch.has(r.room));
   const toggleFilteredAll = () => {
     setSelectedBatch(current => {
@@ -670,10 +703,9 @@ const Overview = ({
     });
   }, []);
   const handleBatchRemove = () => {
-    if (selectedBatch.size === 0 || typeof onBatchRemove !== "function") return;
-    const targetRooms = rooms.filter(r => selectedBatch.has(r.room));
+    if (validSelectedRooms.length === 0 || typeof onBatchRemove !== "function") return;
     // Selection stays intact until App confirms the backend removal succeeded.
-    onBatchRemove(targetRooms);
+    onBatchRemove(validSelectedRooms);
   };
   const onRoomKey = event => {
     if (!filteredRooms.length) return;
@@ -696,30 +728,26 @@ const Overview = ({
   const status = closing ? "正在退出…" : !bridgeConnected ? "正在连接后台…" : globalPaused ? "全部挂机已暂停" : !signedIn ? "等待登录" : blocked ? "保护暂停中" : readOnlyInactive ? "当前账号未挂机" : paused ? "已暂停挂机" : watchDisabled ? plan?.mode_label || "已关闭直播挂机" : error ? "需要处理" : healthy ? `${healthy} 个直播间挂机中` : doneCount ? `${doneCount} 个直播间今日已完成` : unknown ? "等待检查" : "等待开播";
   // The cadence and the last check belong together: the title bar keeps only
   // the page name, so the footer is the single place this is reported.
-  const cadence = readOnlyInactive ? lastCheck ? `仅查看模式 · 上次同步 ${relativeTime(lastCheck)}` : "仅查看模式 · 不会自动开始挂机" : watchDisabled ? lastCheck ? `上次检查 ${relativeTime(lastCheck)}` : "不会自动进入直播间" : `每 ${interval} 分钟检查一次${lastCheck ? ` · 上次检查 ${relativeTime(lastCheck)}` : ""}`;
+  const cadence = readOnlyInactive ? lastCheck ? `上次检查 ${relativeTime(lastCheck)}` : "未开启自动检查" : watchDisabled ? lastCheck ? `上次检查 ${relativeTime(lastCheck)}` : "不自动进房" : `每 ${interval} 分钟检查一次${lastCheck ? ` · 上次检查 ${relativeTime(lastCheck)}` : ""}`;
   const showErrorBanner = Boolean(error || recovery?.action === "login" || recovery?.action === "resume_global");
   const showInactiveStrip = !showErrorBanner && readOnlyInactive;
-  const showWatchDisabledStrip = !showErrorBanner && !showInactiveStrip && watchDisabled;
+  const showBlockedStrip = !showErrorBanner && !showInactiveStrip && blocked;
+  const showWatchDisabledStrip = !showErrorBanner && !showInactiveStrip && !showBlockedStrip && watchDisabled;
   const bannerMessage = error || recovery?.message || (!signedIn ? "请先登录 B 站账号以开始挂机" : "");
   const listMutationDisabled = closing;
-  const inactiveTip = `仅修改「${accountName}」的关注列表，不开启挂机`;
+  const inactiveTip = `仅修改「${accountName}」的监控列表，不开启挂机`;
+  const isNotifyOnly = plan?.mode === "notify" || plan?.raw_mode === "notify" || plan?.mode_label === "仅开播提醒";
   return /*#__PURE__*/React.createElement(React.Fragment, null, showErrorBanner && /*#__PURE__*/React.createElement("div", {
     className: "banner",
     role: "status"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: recovery?.action === "login" ? "user" : "alert",
     size: 14
-  }), /*#__PURE__*/React.createElement("span", null, bannerMessage), recovery?.action && /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("span", null, bannerMessage), recovery?.action ? /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: onRecovery
-  }, recovery.label || "查看详情")), showInactiveStrip && /*#__PURE__*/React.createElement("div", {
-    className: `view-status-bar ${!signedIn || blocked ? "warn" : ""}`,
-    role: "status"
-  }, /*#__PURE__*/React.createElement(Icon, {
-    name: !signedIn ? "user" : blocked ? "alert" : "info",
-    size: 14
-  }), /*#__PURE__*/React.createElement("span", null, !signedIn ? `「${accountName || "此账号"}」尚未登录或登录已失效，当前仅展示上次记录。` : blocked ? `「${accountName || "此账号"}」处于保护暂停状态，当前仅展示上次记录。` : `「${accountName || "此账号"}」当前未开启挂机，仍可预览任务、调整房间范围或管理关注。`), !signedIn && onOpenLogin ? /*#__PURE__*/React.createElement("button", {
+  }, recovery.label || "查看详情") : !signedIn && onOpenLogin ? /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm primary",
     onClick: onOpenLogin,
@@ -727,7 +755,21 @@ const Overview = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "qr",
     size: 12
-  }), "\u91CD\u65B0\u626B\u7801") : blocked && onOpenSafety ? /*#__PURE__*/React.createElement("button", {
+  }), "\u626B\u7801\u767B\u5F55") : null), showInactiveStrip && /*#__PURE__*/React.createElement("div", {
+    className: `view-status-bar ${!signedIn || blocked ? "warn" : ""}`,
+    role: "status"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: !signedIn ? "user" : blocked ? "alert" : "info",
+    size: 14
+  }), /*#__PURE__*/React.createElement("span", null, !signedIn ? `「${accountName || "此账号"}」未登录或已失效，仅显示上次记录。` : blocked ? `「${accountName || "此账号"}」保护暂停中，仅显示上次记录。` : `「${accountName || "此账号"}」未开启挂机。`), !signedIn && onOpenLogin ? /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm primary",
+    onClick: onOpenLogin,
+    disabled: closing
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "qr",
+    size: 12
+  }), "\u626B\u7801\u767B\u5F55") : blocked && onOpenSafety ? /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: onOpenSafety,
@@ -740,19 +782,30 @@ const Overview = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "play",
     size: 12
-  }), "\u5F00\u542F\u6302\u673A") : null), showWatchDisabledStrip && /*#__PURE__*/React.createElement("div", {
+  }), "\u5F00\u542F\u6302\u673A") : null), showBlockedStrip && /*#__PURE__*/React.createElement("div", {
+    className: "view-status-bar warn",
+    role: "status"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "alert",
+    size: 14
+  }), /*#__PURE__*/React.createElement("span", null, "\u300C", accountName || "此账号", "\u300D\u4FDD\u62A4\u6682\u505C\u4E2D\u3002"), onOpenSafety && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    onClick: onOpenSafety,
+    disabled: closing
+  }, "\u67E5\u770B\u539F\u56E0")), showWatchDisabledStrip && /*#__PURE__*/React.createElement("div", {
     className: "view-status-bar",
     role: "status"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "info",
     size: 14
-  }), /*#__PURE__*/React.createElement("span", null, "\u300C", accountName || "此账号", "\u300D\u5F53\u524D\u4E3A\u300C", plan?.mode_label || "未开启直播挂机", "\u300D\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u8FDB\u5165\u76F4\u64AD\u95F4\u3002"), onEnableAutoWatch && /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("span", null, isNotifyOnly ? "仅提醒开播，不自动进房。" : `「${accountName || "此账号"}」当前为「${plan?.mode_label || "未开启直播挂机"}」，不自动进房。`), onEnableAutoWatch && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm primary",
     onClick: onEnableAutoWatch,
     disabled: controlBusy || closing
   }, /*#__PURE__*/React.createElement(Icon, {
-    name: "play",
+    name: "sliders",
     size: 12
   }), "\u8C03\u6574\u8D26\u53F7\u8BA1\u5212")), /*#__PURE__*/React.createElement("div", {
     className: "workspace"
@@ -806,21 +859,21 @@ const Overview = ({
   }, filteredAllChecked && /*#__PURE__*/React.createElement(Icon, {
     name: "check",
     size: 11
-  })), /*#__PURE__*/React.createElement("span", null, "\u5168\u9009\u5F53\u524D\u7ED3\u679C (", filteredRooms.length, ")")), /*#__PURE__*/React.createElement("button", {
+  })), /*#__PURE__*/React.createElement("span", null, "\u5168\u9009\u5F53\u524D (", filteredRooms.length, ")")), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "link-btn",
     onClick: () => setSelectedBatch(new Set(rooms.map(r => r.room)))
-  }, "\u5168\u90E8\u5173\u6CE8 (", rooms.length, ")")), /*#__PURE__*/React.createElement("span", {
+  }, "\u5168\u90E8 (", rooms.length, ")")), /*#__PURE__*/React.createElement("span", {
     className: "spacer"
   }), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn danger sm",
-    disabled: selectedBatch.size === 0 || closing,
+    disabled: validSelectedRooms.length === 0 || closing,
     onClick: handleBatchRemove
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "trash",
     size: 12
-  }), "\u6279\u91CF\u79FB\u9664 ", selectedBatch.size ? `(${selectedBatch.size})` : ""), /*#__PURE__*/React.createElement("button", {
+  }), batchRemoveLabel), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn ghost sm",
     onClick: () => {
@@ -855,7 +908,7 @@ const Overview = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "close",
     size: 11
-  }))), (liveCount > 0 || warnCount > 0) && /*#__PURE__*/React.createElement("div", {
+  }))), (liveCount > 0 || warnCount > 0 || activeFilter !== "all") && /*#__PURE__*/React.createElement("div", {
     className: "list-filters",
     role: "group",
     "aria-label": "\u72B6\u6001\u7B5B\u9009"
@@ -864,12 +917,12 @@ const Overview = ({
     className: "growth-filter-btn",
     "aria-pressed": activeFilter === "all",
     onClick: () => setRoomFilter("all")
-  }, "\u5168\u90E8"), liveCount > 0 && /*#__PURE__*/React.createElement("button", {
+  }, "\u5168\u90E8"), (liveCount > 0 || activeFilter === "live") && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "growth-filter-btn",
     "aria-pressed": activeFilter === "live",
     onClick: () => setRoomFilter("live")
-  }, "\u76F4\u64AD\u4E2D ", liveCount), warnCount > 0 && /*#__PURE__*/React.createElement("button", {
+  }, "\u76F4\u64AD\u4E2D ", liveCount), (warnCount > 0 || activeFilter === "warn") && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "growth-filter-btn",
     "aria-pressed": activeFilter === "warn",
@@ -906,14 +959,14 @@ const Overview = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "search",
     size: 22
-  }), /*#__PURE__*/React.createElement("strong", null, "\u6CA1\u6709\u5339\u914D\u7684\u76F4\u64AD\u95F4"), /*#__PURE__*/React.createElement("span", null, "\u8BD5\u8BD5\u5176\u4ED6\u5173\u952E\u8BCD\u6216\u5207\u6362\u7B5B\u9009\u6761\u4EF6"), /*#__PURE__*/React.createElement("button", {
+  }), /*#__PURE__*/React.createElement("strong", null, activeFilter === "live" && liveCount === 0 && !keyword ? "当前没有直播中的主播" : activeFilter === "warn" && warnCount === 0 && !keyword ? "当前没有需关注的直播间" : "没有匹配的直播间"), /*#__PURE__*/React.createElement("span", null, activeFilter !== "all" && !keyword ? "可以切回全部直播间查看" : "试试其他关键词或切换筛选条件"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm",
     onClick: () => {
       setRoomQuery("");
       setRoomFilter("all");
     }
-  }, "\u6E05\u9664\u7B5B\u9009")) : filteredRooms.map(room => /*#__PURE__*/React.createElement(RoomRow, {
+  }, "\u663E\u793A\u5168\u90E8")) : filteredRooms.map(room => /*#__PURE__*/React.createElement(RoomRow, {
     key: room.room,
     room: room,
     selected: room.room === selectedId,

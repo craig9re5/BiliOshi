@@ -214,6 +214,8 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
   const [intervalSeconds, setIntervalSeconds] = useState(Number(data.interval_seconds || 180));
   const [anonymous, setAnonymous] = useState(Boolean(data.anonymous));
   const [writeToken, setWriteToken] = useState("");
+  const [showToken, setShowToken] = useState(false);
+  const [confirmClearToken, setConfirmClearToken] = useState(false);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
@@ -227,19 +229,19 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
   const hasToken = Boolean(data.has_token);
   const canSyncNow = Boolean(hasToken && data.endpoint && !dirty && !busy && !data.syncing);
   const statusText = data.syncing
-    ? "正在同步只读快照至云端…"
+    ? "正在同步只读快照…"
     : dirty
-      ? "有未保存的修改，请先点击「保存配置」"
+      ? "有未保存的修改，请点击「保存配置」"
       : data.last_error
         ? data.last_error
         : data.last_sync_at
           ? `上次同步 ${relativeTime(data.last_sync_at)}（${absoluteTime(data.last_sync_at)}）`
           : hasToken && data.endpoint
             ? "配置已就绪，等待首次同步"
-            : "仅上传脱敏后的只读状态（不含任何 B 站 Cookie），可通过 Cloudflare Worker 在手机浏览器查看";
+            : "仅上传脱敏后的只读状态，不包含任何登录凭证";
 
   const handleSave = async () => {
-    if (!onSave || busy) return;
+    if (!onSave || busy || !dirty) return;
     const result = await onSave({
       enabled,
       endpoint,
@@ -265,47 +267,69 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
     if (result?.ok) {
       setEnabled(false);
       setWriteToken("");
+      setConfirmClearToken(false);
       setDirty(false);
     }
   };
 
   return (
-    <section className="group card">
-      <header className="group-head">手机只读同步</header>
-      <SettingRow name="启用云端只读同步" desc="定时将脱敏账号状态推送到自建 Cloudflare Worker，仅供手机浏览器只读查看">
-        <Switch label="启用云端只读同步" checked={enabled} disabled={busy}
+    <details className="group card settings-advanced">
+      <summary className="group-head group-head-meta dev-summary">
+        <span>高级 · 手机只读同步（需自建服务）</span>
+        <span className="dev-summary-right">
+          <span className="dev-summary-hint">{data.enabled ? "已启用" : "未启用"}</span>
+          <Icon name="chevron" size={14} />
+        </span>
+      </summary>
+      <SettingRow name="启用手机只读同步" desc="定时将脱敏状态推送到你自建的只读看板，方便手机查看">
+        <Switch label="启用手机只读同步" checked={enabled} disabled={busy}
           onChange={(value) => { setEnabled(value); setDirty(true); }} />
       </SettingRow>
-      <SettingRow name="Worker 地址" desc="部署好 cloud/mobile-readonly/worker.js 后的 HTTPS 地址">
+      <SettingRow name="服务地址" desc="你自建只读服务的 HTTPS 访问地址">
         <input
           type="url"
           className="input mobile-sync-input"
-          aria-label="Worker 地址"
-          placeholder="https://your-worker.workers.dev"
+          aria-label="服务地址"
+          placeholder="https://your-service.example.com"
           value={endpoint}
           disabled={busy}
           onChange={(event) => { setEndpoint(event.target.value); setDirty(true); }}
         />
       </SettingRow>
-      <SettingRow name="写入口令" desc="与 Worker 环境变量 WRITE_TOKEN 一致；本机使用系统凭据库加密保存">
+      <SettingRow name="同步口令" desc="与服务端配置的口令保持一致，本机通过系统凭据库加密保存">
         <div className="mobile-sync-token-row">
           <input
-            type="password"
+            type={showToken ? "text" : "password"}
             className="input mobile-sync-input"
-            aria-label="写入口令"
-            placeholder={hasToken ? "已安全保存（留空则保持不变）" : "输入 16 位以上 WRITE_TOKEN"}
+            aria-label="同步口令"
+            placeholder={hasToken ? "已安全保存（留空则保持不变）" : "输入 16 位以上同步口令"}
             value={writeToken}
             disabled={busy}
             onChange={(event) => { setWriteToken(event.target.value); setDirty(true); }}
           />
-          {hasToken && (
-            <button type="button" className="btn sm" disabled={busy} onClick={handleClearToken}>
+          <button type="button" className="btn sm ghost" disabled={busy}
+            aria-pressed={showToken}
+            onClick={() => setShowToken((cur) => !cur)}>
+            {showToken ? "隐藏" : "显示"}
+          </button>
+          {hasToken && !confirmClearToken && (
+            <button type="button" className="btn sm" disabled={busy} onClick={() => setConfirmClearToken(true)}>
               清除口令
             </button>
           )}
+          {hasToken && confirmClearToken && (
+            <>
+              <button type="button" className="btn sm danger" disabled={busy} onClick={handleClearToken}>
+                确认清除
+              </button>
+              <button type="button" className="btn sm ghost" disabled={busy} onClick={() => setConfirmClearToken(false)}>
+                取消
+              </button>
+            </>
+          )}
         </div>
       </SettingRow>
-      <SettingRow name="同步间隔" desc="状态无变化时自动跳过写入，减少免费额度消耗">
+      <SettingRow name="同步间隔" desc="状态无变化时自动跳过写入">
         <Choice
           label="同步间隔"
           value={intervalSeconds}
@@ -328,7 +352,7 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
         desc={<span className={`mobile-sync-status${data.last_error && !dirty ? " warn" : ""}`}>{statusText}</span>}
       >
         <div className="btn-row">
-          <button type="button" className="btn sm primary" disabled={busy} onClick={handleSave}>
+          <button type="button" className="btn sm primary" disabled={busy || !dirty} onClick={handleSave}>
             保存配置
           </button>
           {onSyncNow && (
@@ -339,7 +363,15 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
           )}
         </div>
       </SettingRow>
-    </section>
+      <div className="setting">
+        <details className="info-disclosure">
+          <summary><Icon name="info" size={12} /><span>自建部署说明</span></summary>
+          <div className="info-disclosure-body">
+            可使用仓库内的 Cloudflare Worker 脚本（<code>cloud/mobile-readonly/worker.js</code>）部署只读服务，并将环境变量 <code>WRITE_TOKEN</code> 填入上方同步口令。仅同步脱敏状态，不会上传 Cookie。
+          </div>
+        </details>
+      </div>
+    </details>
   );
 };
 
@@ -348,19 +380,79 @@ const SettingsPage = ({
   tab = "account", onTab, scope, scopeAvatar, onSetRunning, onOpenLogin, onOpenSafety,
   onLogs, onHostLogs, onDiagnostics, version, update, onCheckUpdate, onApplyUpdate, updateBusy,
   mobileSync, onSaveMobileSync, onSyncMobileNow, mobileSyncBusy, busy,
-  accounts = [], onOpenPlan, onOpenOnboarding, onOpenActivityFilters, onOpenRoomFromActivity, onRequestAutoCoin, activityFilters
+  accounts = [], onOpenPlan, onOpenOnboarding, onRequestAutoCoin
 }) => {
   const systemDark = useSystemDark();
+  const [confirmInteract, setConfirmInteract] = useState(false);
+  const [saveState, setSaveState] = useState("idle");
+  const prevPendingSizeRef = useRef(pendingSettings.size);
+  const saveTimerRef = useRef(0);
+
+  useEffect(() => {
+    setConfirmInteract(false);
+  }, [scope?.id]);
+
+  useEffect(() => {
+    const size = pendingSettings.size;
+    if (size > 0) {
+      window.clearTimeout(saveTimerRef.current);
+      setSaveState("saving");
+    } else if (prevPendingSizeRef.current > 0) {
+      setSaveState("saved");
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(() => setSaveState("idle"), 2200);
+    }
+    prevPendingSizeRef.current = size;
+  }, [pendingSettings.size]);
+
+  useEffect(() => () => window.clearTimeout(saveTimerRef.current), []);
+
   const disabled = (key) => pendingSettings.has(key);
   const runMode = settings.run_mode || "stable";
+  const dailyExpEnabled = settings.auto_daily_exp !== false;
+  const watchEnabled = settings.auto_watch !== false;
+  const danmakuEnabled = Boolean(settings.auto_revive) || Boolean(settings.auto_danmaku_intimacy);
   const coinEnabled = Boolean(settings.do_coin);
   const coinTarget = coinEnabled ? Math.max(1, Math.min(5, Number(settings.coin_target ?? 5))) : 0;
   const dayThemeName = (DAY_THEME_CHOICES.find((item) => item.key === dayTheme) || DAY_THEME_CHOICES[0]).name;
-  const activeTab = tab === "app" || tab === "activity" ? tab : "account";
+  const activeTab = tab === "app" ? "app" : "account";
   const scopeState = scope && window.accountStateLabel ? window.accountStateLabel(scope) : null;
   const scopeNeedsLogin = Boolean(scope && (!scope.signed_in || scope.status === "needs_login"));
   const scopeBlocked = Boolean(scope && (scope.status === "blocked" || scope.safety?.blocked));
   const scopeRunning = Boolean(scope && (scope.engine_active || scope.running));
+  const currentPlanMode = !watchEnabled
+    ? "notify"
+    : (settings.auto_revive || settings.auto_danmaku_intimacy || settings.auto_like)
+      ? "interact"
+      : "watch";
+  const closeBehavior = ["ask", "tray", "exit"].includes(settings.close_behavior) ? settings.close_behavior : "tray";
+  const planModes = window.PLAN_MODES || [
+    { key: "notify", label: "仅开播提醒" },
+    { key: "watch", label: "自动观看" },
+    { key: "interact", label: "观看与互动" },
+  ];
+
+  const applyModePreset = (mode) => {
+    setConfirmInteract(false);
+    if (typeof onSettingsBatch !== "function") return;
+    onSettingsBatch({
+      auto_watch: mode === "watch" || mode === "interact",
+      notify_on_live: true,
+      auto_revive: mode === "interact",
+      auto_danmaku_intimacy: mode === "interact",
+      auto_wear: mode === "interact",
+      auto_like: false,
+    });
+  };
+
+  const selectMode = (mode) => {
+    if (mode === currentPlanMode) return;
+    if (mode === "interact") {
+      setConfirmInteract(true);
+      return;
+    }
+    applyModePreset(mode);
+  };
   const updateState = update?.status || "idle";
   const updateChecking = Boolean(updateBusy || ["checking", "downloading", "verifying", "applying"].includes(updateState));
   const updateDesc = updateState === "checking"
@@ -420,23 +512,22 @@ const SettingsPage = ({
             <Icon name="sliders" size={13} />
             <span>应用设置</span>
           </button>
-          <button type="button" role="tab" aria-selected={activeTab === "activity"}
-            className={`settings-tab ${activeTab === "activity" ? "active" : ""}`}
-            onClick={() => selectTab("activity")}>
-            <Icon name="clock" size={13} />
-            <span>运行记录</span>
-          </button>
         </div>
         <span className="settings-scope-hint">
-          {activeTab === "account"
-            ? (scope?.name ? `以下配置仅对「${scope.name}」独立生效` : "以下配置按账号独立保存")
-            : activeTab === "activity" ? "跨账号只读汇总，区分已提交与平台已确认" : "以下配置对整个应用与本机全局生效"}
+          {saveState !== "idle" && (
+            <span className={`save-hint ${saveState}`} role="status" aria-live="polite">
+              {saveState === "saving" ? "保存中…" : <><Icon name="check" size={11} />已保存</>}
+            </span>
+          )}
+          <span>
+            {activeTab === "account"
+              ? (scope?.name ? `仅对「${scope.name}」生效` : "按账号独立保存")
+              : "对整个应用全局生效"}
+          </span>
         </span>
       </div>
 
-      {activeTab === "activity" ? (
-        <window.ActivityPanel accounts={accounts} viewId={scope?.id || ""} initialFilters={activityFilters || {}} onOpenRoom={onOpenRoomFromActivity} />
-      ) : activeTab === "account" ? (
+      {activeTab === "account" ? (
         !scope ? (
           <section className="group card">
             <div className="empty list-empty">
@@ -478,25 +569,51 @@ const SettingsPage = ({
             </section>
             <section className="group card plan-summary-card">
               <header className="group-head group-head-action">
-                <span className="group-head-title">运行计划</span>
+                <span className="group-head-title">运行方式</span>
                 <div className="btn-row">
-                  <button type="button" className="btn ghost sm" onClick={() => onOpenOnboarding?.(scope.id)} disabled={busy}>首次配置向导</button>
-                  <button type="button" className="btn sm" onClick={() => onOpenPlan?.(scope.id)} disabled={busy}>管理任务</button>
+                  <button type="button" className="btn ghost sm" onClick={() => onOpenOnboarding?.(scope.id)} disabled={busy}>配置向导</button>
+                  <button type="button" className="btn ghost sm" onClick={() => onOpenPlan?.(scope.id)} disabled={busy}>管理任务</button>
                 </div>
               </header>
               <div className="plan-summary-body">
-                <div className="plan-summary-scope">{scope.plan?.scope_text || `${scope.plan?.mode_label || "未开启直播监控"}${scopeRunning ? "" : "（当前未运行）"}`}</div>
-                <div className="plan-summary-sub">范围可在下方微调；选择预设计划会按「仅提醒 / 自动观看 / 观看与互动」统一设定直播能力。</div>
+                <div className="scope-segment" role="group" aria-label="账号运行方式">
+                  {planModes.map((item) => {
+                    const active = confirmInteract ? item.key === "interact" : currentPlanMode === item.key;
+                    return (
+                      <button type="button" key={item.key} aria-pressed={currentPlanMode === item.key}
+                        className={active ? "active" : ""} disabled={busy}
+                        onClick={() => selectMode(item.key)}>
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {confirmInteract ? (
+                  <div className="notice daily-notice notice-action" role="status">
+                    <Icon name="info" size={14} />
+                    <span className="notice-body">
+                      切换为「观看与互动」将允许发送日常短句弹幕（开播时最多 10 条点亮）并佩戴粉丝牌，不含点赞与投币。
+                    </span>
+                    <div className="btn-row">
+                      <button type="button" className="btn sm" onClick={() => setConfirmInteract(false)}>取消</button>
+                      <button type="button" className="btn sm primary" onClick={() => applyModePreset("interact")}>确认开启</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="plan-summary-sub">
+                    {scope.plan?.scope_text || `${scope.plan?.mode_label || "未开启直播监控"}${scopeRunning ? "" : "（当前未运行）"}`}
+                  </div>
+                )}
               </div>
             </section>
             <section className="group card">
               <header className="group-head">每日签到</header>
               <SettingRow name="自动完成日常经验" desc="每日自动领取登录、观看与分享经验">
-                <Switch label="自动完成日常经验" checked={settings.auto_daily_exp !== false} disabled={disabled("auto_daily_exp")}
+                <Switch label="自动完成日常经验" checked={dailyExpEnabled} disabled={disabled("auto_daily_exp")}
                   onChange={(value) => onSetting("auto_daily_exp", value)} />
               </SettingRow>
-              <SettingRow name="每日自动投币" desc="默认关闭以保护硬币，开启后按每日上限自动补齐">
-                <Choice label="每日自动投币" value={coinTarget} disabled={disabled("do_coin") || disabled("coin_target")}
+              <SettingRow name="每日自动投币" desc={dailyExpEnabled ? "默认关闭以保护硬币，开启后按每日上限自动补齐" : "需先开启「自动完成日常经验」"}>
+                <Choice label="每日自动投币" value={coinTarget} disabled={!dailyExpEnabled || disabled("do_coin") || disabled("coin_target")}
                   options={[
                     { value: 0, label: "关闭" },
                     { value: 1, label: "1 枚" },
@@ -507,10 +624,10 @@ const SettingsPage = ({
                   ]}
                   onChange={changeAutoCoin} />
               </SettingRow>
-              {coinTarget > 0 && (
+              {dailyExpEnabled && coinTarget > 0 && (
                 <>
-                  <SettingRow className="setting-sub" name="优先投给关注主播" desc="优先从当前关注列表和粉丝牌主播的投稿中挑选视频">
-                    <Switch label="优先投给关注主播" checked={settings.prefer_medals !== false} disabled={disabled("prefer_medals")}
+                  <SettingRow className="setting-sub" name="优先投给监控主播" desc="优先从当前监控列表和粉丝牌主播的投稿中挑选视频">
+                    <Switch label="优先投给监控主播" checked={settings.prefer_medals !== false} disabled={disabled("prefer_medals")}
                       onChange={(value) => onSetting("prefer_medals", value)} />
                   </SettingRow>
                   <SettingRow className="setting-sub" name="投币时同时点赞" desc="每次投币时顺便为该视频点赞">
@@ -523,12 +640,12 @@ const SettingsPage = ({
             <section className="group card">
               <header className="group-head">直播应援</header>
               <SettingRow name="直播自动挂机" desc="主播开播后自动进入直播间看播挂机；关闭后不监控也不连接直播间，仅保留每日签到">
-                <Switch label="直播自动挂机" checked={settings.auto_watch !== false} disabled={disabled("auto_watch")}
+                <Switch label="直播自动挂机" checked={watchEnabled} disabled={disabled("auto_watch")}
                   onChange={(value) => onSetting("auto_watch", value)} />
               </SettingRow>
-              {settings.auto_watch !== false && (
+              {watchEnabled && (
                 <>
-                  <SettingRow className="setting-sub" name="点亮粉丝牌" desc="仅在主播开播时发送弹幕重新点亮熄灭的牌子">
+                  <SettingRow className="setting-sub" name="点亮粉丝牌" desc="开播时最多发送 10 条弹幕点亮熄灭的粉丝牌">
                     <Switch label="点亮粉丝牌" checked={settings.auto_revive} disabled={disabled("auto_revive")}
                       onChange={(value) => onSetting("auto_revive", value)} />
                   </SettingRow>
@@ -536,8 +653,8 @@ const SettingsPage = ({
                     <Switch label="完成弹幕任务" checked={settings.auto_danmaku_intimacy} disabled={disabled("auto_danmaku_intimacy")}
                       onChange={(value) => onSetting("auto_danmaku_intimacy", value)} />
                   </SettingRow>
-                  <SettingRow className="setting-sub" name="发弹幕前佩戴粉丝牌" desc="开播执行弹幕任务前自动佩戴对应主播的粉丝牌">
-                    <Switch label="发弹幕前佩戴粉丝牌" checked={settings.auto_wear !== false} disabled={disabled("auto_wear")}
+                  <SettingRow className="setting-sub" name="发弹幕前佩戴粉丝牌" desc={danmakuEnabled ? "开播执行弹幕任务前自动佩戴对应主播的粉丝牌" : "需先开启「点亮粉丝牌」或「完成弹幕任务」"}>
+                    <Switch label="发弹幕前佩戴粉丝牌" checked={settings.auto_wear !== false} disabled={!danmakuEnabled || disabled("auto_wear")}
                       onChange={(value) => onSetting("auto_wear", value)} />
                   </SettingRow>
                   <SettingRow className="setting-sub" name="直播点赞" desc="进入开播直播间后自动完成点赞">
@@ -548,8 +665,8 @@ const SettingsPage = ({
               )}
             </section>
             <section className="group card">
-              <header className="group-head">提醒与记录</header>
-              <SettingRow name="开播通知" desc="该账号关注的主播开播时弹出桌面提醒">
+              <header className="group-head">提醒</header>
+              <SettingRow name="开播通知" desc="该账号监控的主播开播时弹出桌面提醒">
                 <Switch label="开播通知" checked={settings.notify_on_live} disabled={disabled("notify_on_live")}
                   onChange={(value) => onSetting("notify_on_live", value)} />
               </SettingRow>
@@ -558,18 +675,6 @@ const SettingsPage = ({
                   <Choice label="运行模式" value={runMode} disabled={disabled("run_mode")}
                     options={[{ value: "stable", label: "稳健" }, { value: "aggressive", label: "激进" }]}
                     onChange={(value) => onSetting("run_mode", value)} />
-                </SettingRow>
-              )}
-              <SettingRow name="运行记录" desc="查看自动与手动任务的提交、待确认与已确认记录，可按房间和日期筛选">
-                <button type="button" className="btn sm" onClick={() => onOpenActivityFilters ? onOpenActivityFilters({ accountId: scope.id }) : selectTab("activity")}>
-                  <Icon name="clock" size={13} />查看记录
-                </button>
-              </SettingRow>
-              {onLogs && (
-                <SettingRow name="此账号日志" desc="查看该账号独立的运行与任务记录目录">
-                  <button type="button" className="btn sm" onClick={onLogs}>
-                    <Icon name="folder" size={13} />打开目录
-                  </button>
                 </SettingRow>
               )}
             </section>
@@ -595,6 +700,19 @@ const SettingsPage = ({
             <SettingRow name="开机启动" desc="登录后在系统托盘静默运行">
               <Switch label="开机启动" checked={settings.autostart} disabled={disabled("autostart")}
                 onChange={(value) => onSetting("autostart", value)} />
+            </SettingRow>
+            <SettingRow name="关闭窗口时" desc="点击主窗口右上角关闭按钮后的默认行为">
+              <Choice
+                label="关闭窗口时"
+                value={closeBehavior}
+                disabled={disabled("close_behavior")}
+                options={[
+                  { value: "tray", label: "隐藏到系统托盘" },
+                  { value: "exit", label: "完全退出" },
+                  { value: "ask", label: "每次询问" },
+                ]}
+                onChange={(value) => onSetting("close_behavior", value)}
+              />
             </SettingRow>
             <SettingRow name="自动更新" desc="后台自动获取新版并在空闲时安装">
               <Switch label="自动更新" checked={settings.auto_update !== false} disabled={disabled("auto_update")}
@@ -628,10 +746,17 @@ const SettingsPage = ({
             <summary className="group-head group-head-meta dev-summary">
               <span>开发者与诊断</span>
               <span className="dev-summary-right">
-                <span className="dev-summary-hint">主程序日志 · 脱敏诊断包</span>
+                <span className="dev-summary-hint">日志目录 · 脱敏诊断包</span>
                 <Icon name="chevron" size={14} />
               </span>
             </summary>
+            {scope && onLogs && (
+              <SettingRow name={`此账号日志${scope.name ? `（${scope.name}）` : ""}`} desc="查看该账号独立的运行与任务记录目录">
+                <button type="button" className="btn sm" onClick={onLogs}>
+                  <Icon name="folder" size={13} />打开目录
+                </button>
+              </SettingRow>
+            )}
             <SettingRow name="主程序日志" desc="打开桌面宿主与守护进程日志目录，便于排障">
               <button type="button" className="btn sm" onClick={onHostLogs || onLogs}>
                 <Icon name="folder" size={13} />打开目录
@@ -649,6 +774,89 @@ const SettingsPage = ({
   </>);
 };
 
+const AccountOverflowMenu = ({ account, items, disabled }) => {
+  const [open, setOpen] = useState(false);
+  const [menuStyle, setMenuStyle] = useState(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current) return undefined;
+    const place = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const width = 188;
+      const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+      const estH = items.length * 36 + 16;
+      const flip = window.innerHeight - rect.bottom < estH + 12 && rect.top > estH + 12;
+      setMenuStyle(
+        flip
+          ? { position: "fixed", left, bottom: Math.max(8, window.innerHeight - rect.top + 6), top: "auto", minWidth: width }
+          : { position: "fixed", left, top: Math.min(window.innerHeight - 16, rect.bottom + 6), bottom: "auto", minWidth: width }
+      );
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open, items.length]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (event) => {
+      if (!triggerRef.current?.contains(event.target) && !menuRef.current?.contains(event.target)) setOpen(false);
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    const focusTimer = window.setTimeout(() => menuRef.current?.querySelector('[role="menuitem"]:not([disabled])')?.focus(), 0);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.clearTimeout(focusTimer);
+    };
+  }, [open]);
+
+  const menuNode = open && (
+    <div ref={menuRef} className="room-menu overflow ready" role="menu" aria-label={`更多操作 ${account.name}`} style={menuStyle || { position: "fixed", visibility: "hidden" }}>
+      {items.map((item) => (
+        <React.Fragment key={item.key}>
+          {item.divider && <hr className="menu-divider" />}
+          <button type="button" className={`room-menu-item${item.danger ? " destructive-text" : ""}`} role="menuitem"
+            disabled={item.disabled} title={item.title || ""}
+            onClick={() => { setOpen(false); item.onClick(); }}>
+            {item.icon && <Icon name={item.icon} size={14} />}
+            <span>{item.label}</span>
+          </button>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+
+  return (
+    <>
+      <button type="button" ref={triggerRef} className="btn sm ghost icon-button"
+        disabled={disabled} aria-haspopup="menu" aria-expanded={open}
+        aria-label={`更多操作 ${account.name}`} title="更多操作"
+        onClick={() => setOpen((cur) => !cur)}>
+        <Icon name="more" size={14} />
+      </button>
+      {menuNode && (typeof ReactDOM !== "undefined" && ReactDOM.createPortal
+        ? ReactDOM.createPortal(menuNode, document.body)
+        : menuNode)}
+    </>
+  );
+};
+
 const AccountRow = ({
   account, isActive, image, runningCount = 0,
   onView, onSetRunning, onSwitchExclusive, onScan, onLogout, onRemove, onProtection, busy, onOpenPlan
@@ -664,6 +872,36 @@ const AccountRow = ({
       ? "登录已失效，请重新扫码"
       : null;
 
+  const overflowItems = [];
+  if (!needsLogin && !protection && !isActive && onOpenPlan) {
+    overflowItems.push({ key: "plan", icon: "sliders", label: "管理任务", disabled: busy, onClick: () => onOpenPlan(account.id) });
+  }
+  if (!needsLogin && !protection && !engineActive && runningCount > 0 && onSwitchExclusive) {
+    overflowItems.push({
+      key: "exclusive", icon: "play", label: "仅挂此号",
+      title: "停止其他账号，仅运行此账号", disabled: busy,
+      onClick: () => onSwitchExclusive(account.id),
+    });
+  }
+  if (!needsLogin) {
+    overflowItems.push({
+      key: "scan", icon: "qr", label: "重新扫码",
+      disabled: busy, onClick: () => onScan(account.id),
+    });
+  }
+  overflowItems.push({
+    key: "logout", icon: "power", divider: overflowItems.length > 0,
+    label: needsLogin ? "清除登录（保留监控列表）" : "退出登录（保留监控列表）",
+    title: needsLogin ? "清除本机保存的失效登录凭证，监控列表仍会保留" : "退出此账号登录，保留监控列表",
+    disabled: busy, onClick: () => onLogout(account.id),
+  });
+  overflowItems.push({
+    key: "remove", icon: "trash", danger: true,
+    label: "移除（从列表删除）",
+    title: "从账号列表中移除此账号并清除凭证",
+    disabled: busy, onClick: () => onRemove(account.id),
+  });
+
   return (
     <div className={`account-item ${isActive ? "current" : ""}`}>
       <window.AccountAvatar account={account} size="lg" image={image} />
@@ -676,62 +914,46 @@ const AccountRow = ({
           {protection && <span className="mini-tag warn">需在平台处理</span>}
         </div>
         <div className="account-item-meta">
-          UID {account.uid}{account.room_count > 0 ? ` · 关注 ${account.room_count} 位` : ""}
+          UID {account.uid}{account.room_count > 0 ? ` · 监控 ${account.room_count} 位` : ""}
           {account.auto_watch !== false && account.live_room_count > 0 ? ` · ${account.live_room_count} 房直播中` : ""}
         </div>
         <div className="account-item-plan">{account.plan?.scope_text || state.label}</div>
         {issueText && <div className="account-item-sub warn">{issueText}</div>}
       </div>
       <div className="account-item-actions">
-        {protection && (
-          <button type="button" className="btn sm" onClick={() => onProtection(account.id)}
+        {protection ? (
+          <button type="button" className="btn sm primary" onClick={() => onProtection(account.id)}
             aria-label={`查看原因 ${account.name}`}>
             查看原因
           </button>
-        )}
-        {needsLogin && (
+        ) : needsLogin ? (
           <button type="button" className="btn sm primary" onClick={() => onScan(account.id)}
             aria-label={`重新扫码 ${account.name}`}>
             <Icon name="qr" size={12} />重新扫码
           </button>
-        )}
-        {!needsLogin && !protection && onOpenPlan && (
-          <button type="button" className="btn sm" onClick={() => onOpenPlan(account.id)} disabled={busy} aria-label={`管理任务 ${account.name}`}>管理任务</button>
-        )}
-        {!isActive && (
-          <button type="button" className="btn sm" onClick={() => onView(account.id)} disabled={busy}
-            title="只读查看此账号数据，不会改变其挂机状态" aria-label={`查看 ${account.name}`}>
-            查看
-          </button>
-        )}
-        {!needsLogin && !protection && engineActive && onSetRunning && (
+        ) : engineActive && onSetRunning ? (
           <button type="button" className="btn sm" onClick={() => onSetRunning(account.id, false)} disabled={busy}
             aria-label={`停止挂机 ${account.name}`}>
             停止挂机
           </button>
-        )}
-        {!needsLogin && !protection && !engineActive && onSetRunning && (
+        ) : onSetRunning ? (
           <button type="button" className="btn sm primary" onClick={() => onSetRunning(account.id, true)} disabled={busy}
             aria-label={`${startLabel} ${account.name}`}>
             <Icon name="play" size={12} />{startLabel}
           </button>
-        )}
-        {!needsLogin && !protection && !engineActive && runningCount > 0 && onSwitchExclusive && (
-          <button type="button" className="btn sm" onClick={() => onSwitchExclusive(account.id)} disabled={busy}
-            title="停止其他账号，仅运行此账号" aria-label={`仅挂此号 ${account.name}`}>
-            仅挂此号
+        ) : null}
+        {!isActive ? (
+          <button type="button" className="btn sm" onClick={() => onView(account.id)} disabled={busy}
+            title="只读查看此账号数据，不会改变其挂机状态" aria-label={`查看 ${account.name}`}>
+            查看
           </button>
-        )}
-        <button type="button" className="btn sm" onClick={() => onLogout(account.id)}
-          disabled={busy} title={needsLogin ? "清除本机保存的失效登录凭证" : "退出此账号登录"}
-          aria-label={`${needsLogin ? "清除登录" : "退出登录"} ${account.name}`}>
-          <Icon name="power" size={13} />
-          <span>{needsLogin ? "清除登录" : "退出登录"}</span>
-        </button>
-        <button type="button" className="btn ghost sm danger-hover" onClick={() => onRemove(account.id)}
-          disabled={busy} title="移除账号" aria-label={`移除 ${account.name}`}>
-          <span>移除</span>
-        </button>
+        ) : (!needsLogin && !protection && onOpenPlan && (
+          <button type="button" className="btn sm" onClick={() => onOpenPlan(account.id)} disabled={busy}
+            aria-label={`管理任务 ${account.name}`}>
+            管理任务
+          </button>
+        ))}
+        <AccountOverflowMenu account={account} items={overflowItems} disabled={busy} />
       </div>
     </div>
   );
@@ -775,7 +997,7 @@ const AccountPage = ({ accounts, activeId, account, avatar, avatars = {}, maxCon
               <Icon name="qr" size={12} />扫码添加账号</button></div>}
       </section>
       <section className="group card">
-        <header className="group-head">账号安全</header>
+        <header className="group-head">{account.name ? `账号安全 · ${account.name}` : "账号安全"}</header>
         <div className="safety-row">
           <div className="safety-info">
             <div className="safety-status">
@@ -807,7 +1029,7 @@ const AccountPage = ({ accounts, activeId, account, avatar, avatars = {}, maxCon
               <>
                 <button type="button" className="btn sm" onClick={() => onResumeSafety()} disabled={busy || checkingSafety}>
                   <Icon name="shield" size={13} />
-                  <span>查看详情</span>
+                  <span>查看原因</span>
                 </button>
                 {!cooldown && onCheckSafety && (
                   <button type="button" className="btn sm primary" onClick={() => onCheckSafety(true)} disabled={busy || checkingSafety}>

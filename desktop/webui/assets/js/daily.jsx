@@ -1,7 +1,9 @@
 /* Main-site Daily EXP dashboard (login + watch + share + optional coin). */
 
-const { useEffect, useRef } = React;
+const { useState, useEffect, useRef } = React;
 const { Icon, numberLabel, relativeTime } = window;
+
+const SETTLE_BACKOFF_MS = [8000, 18000, 32000];
 
 function dailyCoinNote(settings) {
   if (!settings?.do_coin) return "自动投币已关闭";
@@ -48,18 +50,21 @@ function DailyPage({
   const loginDone = Boolean(isToday && ledger.login);
   const watchDone = Boolean(isToday && ledger.watch);
   const shareDone = Boolean(isToday && ledger.share);
+  const baseEarned = (loginDone ? 5 : 0) + (watchDone ? 5 : 0) + (shareDone ? 5 : 0);
   const coinsExp = isToday && Number.isFinite(ledger.coins_exp) ? ledger.coins_exp : 0;
   const coinsCount = isToday && Number.isFinite(ledger.coins_count) ? ledger.coins_count : Math.floor(coinsExp / 10);
   const earnedExp = isToday && Number.isFinite(ledger.earned_exp)
     ? ledger.earned_exp
-    : (loginDone ? 5 : 0) + (watchDone ? 5 : 0) + (shareDone ? 5 : 0) + coinsExp;
+    : baseEarned + coinsExp;
   const daysLeft = isToday && Number.isFinite(validDaily.days_to_next_level) ? validDaily.days_to_next_level : null;
   const pendingSettlement = Boolean(isToday && validDaily.pending_settlement);
   const working = Boolean(busy || dailyRunning);
   const canExecute = signedIn && !blocked && !working;
-  const targetCoins = settings?.do_coin ? Math.max(0, Math.min(5, Number(settings?.coin_target ?? 5))) : 0;
+  const targetCoins = settings?.auto_daily_exp !== false && settings?.do_coin
+    ? Math.max(0, Math.min(5, Number(settings?.coin_target ?? 5)))
+    : 0;
   const allEnabledDone = Boolean(
-    isToday && loginDone && watchDone && shareDone && (!settings?.do_coin || coinsCount >= targetCoins)
+    settings?.auto_daily_exp !== false && isToday && loginDone && watchDone && shareDone && coinsCount >= targetCoins
   );
 
   const taskResults = isToday && Array.isArray(validDaily.tasks)
@@ -69,42 +74,66 @@ function DailyPage({
     ? (validDaily.error || Object.values(taskResults).find((t) => t && t.success === false && t.error)?.error || "")
     : "";
 
-  const autoRefreshedRef = useRef("");
+  const [settleAttempt, setSettleAttempt] = useState(0);
+  const [settleTimedOut, setSettleTimedOut] = useState(false);
+  const settleGroupRef = useRef("");
   const onRefreshRef = useRef(onRefresh);
   onRefreshRef.current = onRefresh;
   const accountKey = String(user.uid || account?.name || "");
-  const settleStamp = pendingSettlement && signedIn && !blocked
-    ? `${accountKey}:${validDaily.day || ""}:${validDaily.updated || ""}`
+  const settleGroupKey = pendingSettlement && signedIn && !blocked
+    ? `${accountKey}:${validDaily.day || ""}`
     : "";
 
   useEffect(() => {
-    autoRefreshedRef.current = "";
+    settleGroupRef.current = "";
+    setSettleAttempt(0);
+    setSettleTimedOut(false);
   }, [accountKey]);
 
   useEffect(() => {
-    if (!pendingSettlement) {
-      autoRefreshedRef.current = "";
+    if (!pendingSettlement || !settleGroupKey) {
+      settleGroupRef.current = "";
+      setSettleAttempt(0);
+      setSettleTimedOut(false);
       return undefined;
     }
-    if (!settleStamp || working) return undefined;
-    if (autoRefreshedRef.current) return undefined;
+    if (settleGroupRef.current !== settleGroupKey) {
+      settleGroupRef.current = settleGroupKey;
+      if (settleAttempt !== 0 || settleTimedOut) {
+        setSettleAttempt(0);
+        setSettleTimedOut(false);
+        return undefined;
+      }
+    }
+    if (working || settleTimedOut) return undefined;
+    if (settleAttempt >= SETTLE_BACKOFF_MS.length) {
+      setSettleTimedOut(true);
+      return undefined;
+    }
     const timer = window.setTimeout(() => {
-      autoRefreshedRef.current = settleStamp;
+      setSettleAttempt((n) => n + 1);
       if (typeof onRefreshRef.current === "function") {
         onRefreshRef.current();
       }
-    }, 12000);
+    }, SETTLE_BACKOFF_MS[settleAttempt]);
     return () => window.clearTimeout(timer);
-  }, [pendingSettlement, settleStamp, working]);
+  }, [pendingSettlement, settleGroupKey, working, settleAttempt, settleTimedOut]);
+
+  const handleManualRefresh = () => {
+    setSettleAttempt(0);
+    setSettleTimedOut(false);
+    if (typeof onRefresh === "function") onRefresh();
+  };
 
   const handleRun = (taskKey) => {
-    autoRefreshedRef.current = "";
+    setSettleAttempt(0);
+    setSettleTimedOut(false);
     if (taskKey === "coin") onOpenCoin();
     else onPreviewDaily(taskKey);
   };
-  const planTarget = dailyPlan?.plan_target_exp ?? (15 + (settings?.auto_daily_exp !== false && settings?.do_coin ? Math.min(5, settings?.coin_target || 0) * 10 : 0));
-  const planProgress = dailyPlan?.plan_progress ?? Math.min(earnedExp, planTarget);
-  const planDone = dailyPlan?.plan_done ?? allEnabledDone;
+  const fallbackPlanTarget = settings?.auto_daily_exp === false ? 0 : (15 + targetCoins * 10);
+  const planTarget = dailyPlan?.plan_target_exp ?? fallbackPlanTarget;
+  const planDone = dailyPlan?.plan_done ?? (planTarget > 0 && allEnabledDone);
 
   const loginPending = Boolean(isToday && !loginDone && taskResults.login?.submitted);
   const watchPending = Boolean(isToday && !watchDone && taskResults.watch?.submitted);
@@ -116,6 +145,7 @@ function DailyPage({
   const coinPending = Boolean(
     isToday && !coinDone && taskResults.coin?.submitted && pendingSettlement && coinsCount < Math.max(1, coinExpected)
   );
+  const coinWaitHint = pendingSettlement && !coinDone ? "等待上笔结算确认后再投币" : "";
 
   const tasks = [
     {
@@ -155,7 +185,7 @@ function DailyPage({
           : sharePending
             ? "已提交，待到账"
             : shareLimited
-              ? "接口受限已跳过"
+              ? "平台限制，今日跳过"
               : "未完成",
       actionLabel: shareDone ? "" : "去完成",
       actionDisabled: sharePending,
@@ -165,7 +195,7 @@ function DailyPage({
       icon: "coin",
       name: "视频投币",
       gain: `${coinsExp} / 50 经验`,
-      sub: pendingSettlement && coinsCount < 5 ? `已提交待核对到账 · ${dailyCoinNote(settings)}` : `${coinsCount} / 5 枚 · ${dailyCoinNote(settings)}`,
+      sub: coinWaitHint || `${coinsCount} / 5 枚 · ${dailyCoinNote(settings)}`,
       done: coinDone,
       pending: coinPending,
       partial: coinsCount > 0 && coinsCount < 5,
@@ -176,8 +206,8 @@ function DailyPage({
           : coinPending
             ? "已提交，待到账"
             : `${coinsCount} / 5 枚`,
-      actionLabel: coinPending ? "" : (coinsCount >= 5 ? (pendingSettlement ? "" : "今日已达平台上限") : (coinsCount > 0 ? "额外投币…" : "选择投币对象…")),
-      actionDisabled: coinPending || coinsCount >= 5,
+      actionLabel: coinsCount >= 5 ? "" : (coinsCount > 0 ? "继续投币…" : "选择投币对象…"),
+      actionDisabled: coinPending || pendingSettlement || coinsCount >= 5,
     },
   ];
 
@@ -202,9 +232,18 @@ function DailyPage({
             <span>{failedError}</span>
           </div>
         ) : pendingSettlement ? (
-          <div className="notice neutral daily-notice" role="status">
-            <Icon name="info" size={14} />
-            <span>今日任务已提交，B 站经验到账存在几秒延迟，将稍后自动刷新确认。</span>
+          <div className="notice neutral daily-notice notice-action" role="status">
+            <Icon name={settleTimedOut ? "alert" : "info"} size={14} />
+            <span className="notice-body">
+              {settleTimedOut
+                ? "暂未确认到账，请手动刷新"
+                : `今日任务已提交，等待 B 站结算确认，将自动刷新（${Math.min(settleAttempt + 1, SETTLE_BACKOFF_MS.length)} / ${SETTLE_BACKOFF_MS.length}）。`}
+            </span>
+            {settleTimedOut && (
+              <button type="button" className="btn sm" disabled={!signedIn || working} onClick={handleManualRefresh}>
+                手动刷新
+              </button>
+            )}
           </div>
         ) : null}
 
@@ -241,10 +280,20 @@ function DailyPage({
           </div>
           <div className="daily-hero-right">
             <div className="daily-kpi">
-              <span className="daily-kpi-label">今日经验</span>
-              <strong className="daily-kpi-val tnum">{earnedExp}<small> / 65</small></strong>
-              <span className="daily-plan-progress tnum" title="计划经验只计入已开启的签到项目，平台上限固定为 65">
-                签到计划 <b>{planProgress} / {planTarget}</b>{planDone ? " · 计划已完成" : ""}
+              <div className="daily-split-metrics">
+                <div className="daily-split-item">
+                  <span className="daily-kpi-label">基础签到</span>
+                  <strong className="daily-kpi-val tnum">{isToday ? `${baseEarned} / 15` : "— / 15"}</strong>
+                </div>
+                <div className="daily-split-item">
+                  <span className="daily-kpi-label">可选投币</span>
+                  <strong className="daily-kpi-val tnum">{isToday ? `${coinsCount} / 5 枚` : "— / 5 枚"}</strong>
+                </div>
+              </div>
+              <span className="daily-plan-progress tnum" title="平台每日经验上限为 65（基础 15 + 投币 50）">
+                总计 {isToday ? `${earnedExp} / 65` : "— / 65"}
+                {isToday && planTarget > 0 && planDone ? " · 已达当前计划" : ""}
+                {settings?.auto_daily_exp === false ? " · 自动签到已关" : ""}
               </span>
               <span className="daily-kpi-time">
                 {!isToday
@@ -255,18 +304,18 @@ function DailyPage({
               </span>
             </div>
             <div className="daily-actions">
-              <button type="button" className="btn" disabled={!signedIn || working} onClick={onRefresh}>
+              <button type="button" className="btn" disabled={!signedIn || working} onClick={handleManualRefresh}>
                 <Icon name="refresh" size={13} className={working ? "spin" : ""} />刷新进度
               </button>
               <button
                 type="button"
                 className="btn primary"
                 disabled={!canExecute}
-                title="先只读预览本次登录、观看与分享内容，确认后执行；不包含投币"
+                title="核对本次登录、观看与分享内容，确认后执行；不包含投币"
                 onClick={() => handleRun(null)}
               >
                 <Icon name={working ? "refresh" : "sparkles"} size={13} className={working ? "spin" : ""} />
-                {working ? "处理中…" : "预览签到…"}
+                {working ? "处理中…" : "立即签到…"}
               </button>
             </div>
           </div>
@@ -289,22 +338,23 @@ function DailyPage({
                     {task.statusText}
                   </span>
                 </div>
-                {(task.sub || err || task.actionLabel) && (
+                {(task.sub || err || task.actionLabel || (task.key === "coin" && pendingSettlement)) && (
                   <div className="daily-task-foot">
                     <span className={`daily-task-sub ${err ? "warn" : ""}`} title={err || task.sub || ""}>
                       {err || task.sub || ""}
                     </span>
                     {task.key === "coin" && !task.actionLabel && pendingSettlement && (
-                      <button type="button" className="btn sm" disabled={working} onClick={onRefresh}>核对到账</button>
+                      <button type="button" className="btn sm" disabled={working} onClick={handleManualRefresh}>核对到账</button>
                     )}
                     {task.actionLabel && (
                       <button
                         type="button"
                         className="btn sm"
                         disabled={!canExecute || task.actionDisabled}
+                        title={task.key === "coin" && pendingSettlement ? coinWaitHint : undefined}
                         onClick={() => handleRun(task.key)}
                       >
-                        {task.key === "watch" || task.key === "share" ? `预览${task.name}…` : task.actionLabel}
+                        {task.actionLabel}
                       </button>
                     )}
                   </div>
@@ -315,16 +365,16 @@ function DailyPage({
         </section>
 
         {signedIn && (
-          <div className="notice neutral daily-notice notice-action" role="status">
-            <Icon name="info" size={14} />
-            <span className="notice-body">
+          <div className="statusbar daily-status-bar" role="status">
+            <Icon name="info" size={13} />
+            <span className="grow">
               {settings?.auto_daily_exp === false
-                ? "已关闭自动签到，仅支持手动执行"
-                : "已开启自动签到：每日会在后台自动完成，即使未开启直播挂机也会照常执行。"}
-              {" "}{settings?.do_coin ? "自动投币已单独授权，与上方手动签到预览互不混用。" : ""}
+                ? "自动签到已关闭（仅手动执行）"
+                : "自动签到已开启（每日后台执行）"}
+              {settings?.auto_daily_exp !== false && settings?.do_coin ? " · 自动投币已单独授权" : ""}
             </span>
             {onOpenSettings && (
-              <button type="button" className="btn sm" onClick={onOpenSettings}>签到设置</button>
+              <button type="button" className="link-btn" onClick={onOpenSettings}>签到设置</button>
             )}
           </div>
         )}

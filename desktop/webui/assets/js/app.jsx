@@ -31,28 +31,23 @@ const EMPTY_SNAPSHOT = { rows: [], daily: {}, daily_running: false, profile: {},
   mobile_sync: { enabled: false, endpoint: "", interval_seconds: 180, anonymous: false, has_token: false, syncing: false, last_sync_at: 0, last_error: "" },
   accountInfo: { signed_in: false, name: "", confirmed: false, safety: {} } };
 
-const Sidebar = ({ page, onPage, account, activeAccount, runningCount = 0, paused, avatar, onQuit, brandHidden, collapsed, inert }) => {
+const Sidebar = ({ page, onPage, account, activeAccount, accountsCount = 0, runningCount = 0, avatar, onQuit, brandHidden, collapsed, inert }) => {
   const baseState = activeAccount && window.accountStateLabel
     ? window.accountStateLabel(activeAccount)
     : account.safety?.blocked
       ? { label: "保护暂停", tone: "warn" }
       : !account.signed_in
         ? { label: "点击扫码登录", tone: "muted" }
-        : paused
-          ? { label: "已暂停", tone: "muted" }
-          : { label: "挂机中", tone: "live" };
-  const state = baseState.tone === "live" && runningCount > 1
-    ? { ...baseState, label: `挂机中 · ${runningCount} 号并发` }
-    : baseState.tone !== "live" && runningCount > 0
-      ? { ...baseState, label: `${baseState.label} · ${runningCount} 号挂机中` }
-      : baseState;
+        : { label: "挂机中", tone: "live" };
+  const showGlobalSummary = accountsCount > 1;
+  const globalSummaryText = runningCount > 0 ? `全局：${runningCount} 号挂机中` : "全局：暂无挂机";
   return (
     <aside className="side" inert={inert ? "" : undefined}>
       {!brandHidden && <div className="brand"><div className="logo"><Pulse size={26} /></div>
         <div className="brand-text"><span className="brand-name">ビリ推し</span></div>
       </div>}
       <nav className="nav" aria-label="主导航">
-        {[ ["monitor", "monitor", "直播总览"], ["daily", "sparkles", "每日签到"], ["growth", "trend", "成长记录"], ["automation", "sliders", "设置"] ].map(([key, icon, text]) =>
+        {[ ["monitor", "monitor", "直播总览"], ["daily", "sparkles", "每日签到"], ["growth", "trend", "成长记录"], ["activity", "clock", "运行记录"], ["automation", "sliders", "设置"] ].map(([key, icon, text]) =>
           <button type="button" key={key} className="nav-item" aria-current={page === key ? "page" : undefined}
             aria-label={text} title={text} onClick={() => onPage(key)}><Icon name={icon} /><span>{text}</span></button>)}
       </nav>
@@ -66,10 +61,11 @@ const Sidebar = ({ page, onPage, account, activeAccount, runningCount = 0, pause
           <span className="sidebar-avatar">{avatar ? <img src={avatar} alt="" /> : Array.from(account.name || "?")[0]}</span>
           <span className="sidebar-account-text">
             <strong>{account.name || (account.signed_in ? "等待验证" : "尚未登录")}</strong>
-            <small className={`sidebar-state ${state.tone}`}>
-              <i className={`sidebar-dot ${state.tone}`} aria-hidden="true" />
-              <span>{state.label}</span>
+            <small className={`sidebar-state ${baseState.tone}`}>
+              <i className={`sidebar-dot ${baseState.tone}`} aria-hidden="true" />
+              <span>{baseState.label}</span>
             </small>
+            {showGlobalSummary && <small className="sidebar-global-state">{globalSummaryText}</small>}
           </span>
         </button>
       </div>
@@ -77,9 +73,37 @@ const Sidebar = ({ page, onPage, account, activeAccount, runningCount = 0, pause
   );
 };
 
-const pageTitles = { monitor: "直播总览", daily: "每日签到", growth: "成长记录", automation: "设置", account: "账号" };
+const pageTitles = { monitor: "直播总览", daily: "每日签到", growth: "成长记录", activity: "运行记录", automation: "设置", account: "账号" };
 
-const WindowButtons = () => {
+const ClosePromptModal = ({ runningCount = 0, trayAvailable = true, onChoose, onClose }) => {
+  const [remember, setRemember] = useState(false);
+  const desc = !trayAvailable
+    ? "当前系统托盘不可用，建议完全退出应用或取消关闭。"
+    : runningCount > 0
+      ? `当前有 ${runningCount} 个账号正在挂机。隐藏到托盘可继续在后台运行，完全退出会停止所有任务。`
+      : "隐藏到托盘可保留后台驻留，完全退出会关闭应用。";
+  return (
+    <window.Modal title="关闭窗口时希望怎么做？" desc={desc} onClose={onClose}
+      actions={<>
+        <button type="button" className="btn" autoFocus={!trayAvailable} onClick={() => onChoose("exit", remember)}>
+          完全退出应用（停止挂机）
+        </button>
+        <button type="button" className="btn primary" autoFocus={trayAvailable} disabled={!trayAvailable}
+          title={!trayAvailable ? "当前系统托盘不可用" : undefined}
+          onClick={() => onChoose("tray", remember)}>
+          隐藏到系统托盘（继续挂机）
+        </button>
+      </>}>
+      <label className="diag-check" htmlFor="close-prompt-remember">
+        <input type="checkbox" id="close-prompt-remember" checked={remember}
+          onChange={(event) => setRemember(event.target.checked)} />
+        <span>记住我的选择</span>
+      </label>
+    </window.Modal>
+  );
+};
+
+const WindowButtons = ({ closeBehavior = "ask" }) => {
   const [maximized, setMaximized] = useState(false);
   // The real state lives in the native window: resizing it by double click,
   // snap or keyboard also has to flip the icon, so read it back after any
@@ -109,7 +133,9 @@ const WindowButtons = () => {
             : <rect x="2.6" y="2.6" width="6.8" height="6.8" rx="1.2" fill="none" stroke="currentColor" strokeWidth="1.2" />}
         </svg>
       </button>
-      <button type="button" className="win-btn close" aria-label="关闭" title="关闭到托盘" onClick={() => act("close")}>
+      <button type="button" className="win-btn close" aria-label="关闭"
+        title={closeBehavior === "tray" ? "关闭到托盘" : closeBehavior === "exit" ? "退出应用" : "关闭窗口"}
+        onClick={() => act("close")}>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg>
       </button>
     </div>
@@ -142,20 +168,24 @@ function App() {
   );
   const chooseTheme = useCallback((value) => {
     if (!THEME_KEYS.includes(value)) return;
-    setTheme(applyDocumentTheme(value));
+    const next = applyDocumentTheme(value);
+    setTheme(next);
+    window.__syncThemeHint?.(next, dayTheme);
     try {
       if (value === "system") window.localStorage.removeItem("bilioshi.theme");
       else window.localStorage.setItem("bilioshi.theme", value);
     } catch {}
-  }, []);
+  }, [dayTheme]);
   const chooseDayTheme = useCallback((value) => {
     if (!DAY_THEME_KEYS.includes(value)) return;
-    setDayTheme(applyDocumentDayTheme(value));
+    const nextDay = applyDocumentDayTheme(value);
+    setDayTheme(nextDay);
+    window.__syncThemeHint?.(theme, nextDay);
     try {
       if (value === "white") window.localStorage.removeItem("bilioshi.dayTheme");
       else window.localStorage.setItem("bilioshi.dayTheme", value);
     } catch {}
-  }, []);
+  }, [theme]);
   useEffect(() => {
     const onStorage = (event) => {
       if (event.key === "bilioshi.theme") {
@@ -187,6 +217,7 @@ function App() {
   const [busyRoom, setBusyRoom] = useState(null);
   const [pendingSettings, setPendingSettings] = useState(new Set());
   const [dialog, setDialog] = useState(null);
+  const [closePrompt, setClosePrompt] = useState(null);
   const [dialogBusy, setDialogBusy] = useState(false);
   const [safetyProbe, setSafetyProbe] = useState({ loading: false, result: null });
   const [query, setQuery] = useState("");
@@ -301,7 +332,7 @@ function App() {
 
   const refresh = async () => {
     try { receiveSnapshot(await call("snapshot")); }
-    catch { toast("无法更新状态，稍后重试", "error"); }
+    catch { toast("无法更新状态，请稍后重试或查看运行记录", "error"); }
   };
 
   useEffect(() => {
@@ -328,8 +359,14 @@ function App() {
             return { ...current, ...payload };
           });
         } else if (event.type === "open_login") handlers.current.openQr?.();
+        else if (event.type === "close_prompt") {
+          setClosePrompt({
+            runningCount: Number(payload.running_count) || 0,
+            trayAvailable: payload.tray_available !== false,
+          });
+        }
         else if (event.type === "show_page" || event.type === "navigate") {
-          if (["monitor", "daily", "growth", "automation", "account"].includes(payload.page)) setPage(payload.page);
+          if (["monitor", "daily", "growth", "activity", "automation", "account"].includes(payload.page)) setPage(payload.page);
         } else if (event.type === "add_member") handlers.current.openAdd?.();
         else if (event.type === "sync_medals") handlers.current.openMedals?.();
         else if (event.type === "open_diagnostic") handlers.current.openDiagnostics?.();
@@ -369,7 +406,6 @@ function App() {
   const viewId = (rawViewId && rawViewId !== "all" && accounts.some((item) => item.id === rawViewId))
     ? rawViewId
     : (activeId || accounts[0]?.id || "");
-  const isAllView = false;
   const viewed = (snap.view && snap.view.account_id === viewId) ? snap.view : snap;
   const viewedAccountObj = accounts.find((item) => item.id === viewId) || null;
   const viewedRunning = Boolean(
@@ -543,11 +579,11 @@ function App() {
   const invoke = async (method, args = [], success = "") => {
     try {
       const result = await call(method, ...args);
-      if (result?.ok === false) { toast(result.error || result.message || "操作未完成，稍后重试", "warn"); return result; }
+      if (result?.ok === false) { toast(result.error || result.message || "操作未完成，请稍后重试或查看运行记录", "warn"); return result; }
       if (result?.warning) toast(result.warning, "warn");
       else if (result?.message || success) toast(result.message || success);
       return result || { ok: true };
-    } catch { toast("无法完成操作，稍后重试", "error"); return { ok: false }; }
+    } catch { toast("无法连接后台完成操作，请稍后重试或重启应用", "error"); return { ok: false }; }
   };
 
   const control = async (method, args = [], success = "") => {
@@ -602,7 +638,7 @@ function App() {
       return;
     }
     if (roomPending.current.has(roomId) || closing) return;
-    if (viewId !== activeId) { toast("该操作仅作用于当前主挂机账号", "warn"); return; }
+    if (viewId !== activeId) { toast("需切为主控账号后操作", "warn"); return; }
     roomPending.current.add(roomId);
     setBusyRoom(roomId);
     try {
@@ -706,8 +742,7 @@ function App() {
       accountId: filters.accountId || viewId,
       room: filters.room || "", day: filters.day || "",
     });
-    setSettingsTab("activity");
-    setPage("automation");
+    setPage("activity");
   };
   const jumpToRoom = async (roomId, accountId) => {
     if (accountId && accountId !== viewId && !await selectAccountTab(accountId)) return;
@@ -882,7 +917,7 @@ function App() {
       if (!alive.current) return;
       if (result?.ok) {
         setDiagExported(result);
-        setDiagStatus("脱敏诊断包已生成，可打开文件夹或复制摘要反馈给开发者。");
+        setDiagStatus("诊断包已生成，可打开文件夹或复制摘要反馈。");
       } else {
         setDiagStatus(result?.error || "导出诊断包失败，请查看日志目录。");
       }
@@ -900,7 +935,7 @@ function App() {
       } else {
         throw new Error("no clipboard");
       }
-      setDiagStatus("已复制 Markdown 问题摘要，可直接粘贴到反馈中。");
+      setDiagStatus("已复制问题摘要，可直接粘贴反馈。");
       toast("问题摘要已复制到剪贴板");
     } catch {
       try {
@@ -912,10 +947,10 @@ function App() {
         box.select();
         document.execCommand("copy");
         document.body.removeChild(box);
-        setDiagStatus("已复制 Markdown 问题摘要，可直接粘贴到反馈中。");
+        setDiagStatus("已复制问题摘要，可直接粘贴反馈。");
         toast("问题摘要已复制到剪贴板");
       } catch {
-        setDiagStatus("剪贴板复制受限，请直接打开诊断包内的 summary.md。");
+        setDiagStatus("剪贴板复制受限，请打开诊断包内的摘要文件。");
       }
     }
   };
@@ -1160,7 +1195,7 @@ function App() {
         toast(result.error || "授权已失效，请重新选择额度并确认预览", "warn");
         await refresh();
       } else toast(result?.error || "授权未保存", "warn");
-    } catch { toast("授权请求失败", "error"); }
+    } catch { toast("授权请求失败，请检查后台状态后重试", "error"); }
     finally { if (alive.current) setDialogBusy(false); }
   };
   const handleGrowthSelection = useCallback((sel) => {
@@ -1209,17 +1244,42 @@ function App() {
     setMenu({ room: id, x: event.clientX, y: event.clientY, anchorRect: null, mode: "context", fromKeyboard });
   }, [select]);
 
+  const switchMasterAndCheck = async () => {
+    if (!viewId || controlBusy || closing) return;
+    setControlBusy(true);
+    try {
+      const switched = await invoke("switch_account", [viewId, false]);
+      if (switched?.ok) {
+        await invoke("check_now");
+      }
+      await refresh();
+    } finally {
+      if (alive.current) setControlBusy(false);
+    }
+  };
+
+  const resolveCloseChoice = async (action, remember) => {
+    setClosePrompt(null);
+    try {
+      const result = await call("resolve_close_choice", action, Boolean(remember));
+      if (result?.ok === false) toast(result.error || "操作未完成，请稍后重试", "warn");
+    } catch {
+      toast("无法保存关闭选项，请重试", "error");
+    }
+  };
+
   const dialogCopy = {
-    remove: { title: "移除主播？", desc: `将从关注列表中移除「${dialog?.room?.name || ""}」，后续可随时重新添加。`, confirmLabel: "移除主播", danger: true },
-    batchRemove: { title: `批量移除 ${dialog?.rooms?.length || 0} 位主播？`, desc: `将从账号「${dialog?.accountName || ""}」的关注列表中移除以下主播，移除后 120 秒内可撤销。`, confirmLabel: "确认批量移除", danger: true },
+    remove: { title: "移除主播？", desc: `将从监控列表中移除「${dialog?.room?.name || ""}」，后续可随时重新添加。`, confirmLabel: "移除主播", danger: true },
+    batchRemove: { title: `批量移除 ${dialog?.rooms?.length || 0} 位主播？`, desc: `将从账号「${dialog?.accountName || ""}」的监控列表中移除以下主播，移除后 2 分钟内可撤销。`, confirmLabel: "确认批量移除", danger: true },
     switchExclusive: { title: `仅挂机「${dialog?.account?.name || ""}」？`, desc: "此操作会改变后台运行账号，与单纯切换查看不同。", confirmLabel: "停止其他号并仅挂此号" },
-    logout: { title: "退出当前账号？", desc: "退出后将停止挂机并清除登录凭证，关注列表与记录仍会保留。", confirmLabel: "退出登录", danger: true },
+    logout: { title: "退出当前账号？", desc: "退出后将停止挂机并清除登录凭证，监控列表与记录仍会保留。", confirmLabel: "退出登录", danger: true },
     quit: { title: "退出 ビリ推し？", desc: "将停止所有任务并退出程序。如需后台挂机，直接关闭窗口即可。", confirmLabel: "退出应用", danger: true },
-    removeAccount: { title: "移除这个账号？", desc: "将从列表中移除此账号并清除凭证，关注列表与记录仍会保留。", confirmLabel: "移除账号", danger: true },
+    removeAccount: { title: "移除这个账号？", desc: "将从列表中移除此账号并清除凭证，监控列表与记录仍会保留。", confirmLabel: "移除账号", danger: true },
   };
 
   const nativeModal = dialog === "diagnostic" || dialog?.type === "safety";
-  const modalOpen = Boolean(qr || (dialog && !nativeModal));
+  const modalOpen = Boolean(qr || closePrompt || (dialog && !nativeModal));
+  const closeBehavior = snap.close_behavior || snap.settings?.close_behavior || "ask";
   const activeAccountObj = viewedAccountObj || accounts.find((item) => item.id === activeId) || null;
   const modalAvatar = dialog?.account?.id
     ? (dialog.account.id === viewId ? (accountAvatar || accountAvatars[dialog.account.id]) : accountAvatars[dialog.account.id])
@@ -1239,7 +1299,7 @@ function App() {
   return (
     <div className={`app ${collapsed ? "side-collapsed" : ""}`}>
       <Sidebar page={page} onPage={setPage} account={account} activeAccount={viewedAccountObj}
-        runningCount={liveWatchAccountsCount} paused={viewed.paused}
+        accountsCount={accounts.length} runningCount={liveWatchAccountsCount}
         avatar={accountAvatar || accountAvatars[viewId]}
         onQuit={() => setDialog({ type: "quit" })} brandHidden collapsed={collapsed} inert={modalOpen} />
       <main className="main" aria-busy={!connected} inert={modalOpen ? "" : undefined}>
@@ -1259,20 +1319,19 @@ function App() {
               </button>
             )}
             {page === "monitor" && <window.OverviewActions paused={viewed.paused}
-              globalPaused={Boolean(snap.global_paused)} signedIn={account.signed_in}
-              blocked={viewedBlocked}
+              globalPaused={Boolean(snap.global_paused)}
+              hideGlobalResume={viewed.recovery?.action === "resume_global"}
+              signedIn={account.signed_in}
               multiAccount={accounts.length > 0}
               viewedRunning={viewedRunning}
               onTogglePause={toggleViewedPause}
               canDirectControl={viewId === activeId}
-              onStartWatch={() => setAccountRunning(viewId, true)}
               onStopWatch={() => setAccountRunning(viewId, false)}
-              onOpenLogin={() => openQr(viewId)}
-              onOpenSafety={() => openSafety(viewedAccountObj)}
+              onSwitchAndCheck={switchMasterAndCheck}
               onCheck={() => control("check_now")} checking={viewed.checking}
               controlBusy={controlBusy} closing={closing} />}
           </div>
-          <WindowButtons />
+          <WindowButtons closeBehavior={closeBehavior} />
         </header>
         {((page === "monitor" && accounts.length > 0)
           || ((page === "daily" || page === "growth") && accounts.length > 1)
@@ -1333,6 +1392,9 @@ function App() {
           onOpenAccount={() => setPage("account")} onOpenMonitor={() => setPage("monitor")}
           onSummary={(roomId) => setDialog({ type: "support", accountId: viewId, roomId })}
           onOpenActivity={(f) => openActivity(f)} selection={growthSelection} onSelectionChange={handleGrowthSelection} />}
+        {page === "activity" && <window.ActivityPanel accounts={accounts} viewId={viewId}
+          initialFilters={activityFilters}
+          onOpenRoom={(roomId, accId) => jumpToRoom(roomId, accId)} />}
         {page === "automation" && <window.SettingsPage settings={viewedSettings} onSetting={setSetting}
           onSettingsBatch={setSettingsBatch}
           pendingSettings={pendingSettings} theme={theme} onTheme={chooseTheme}
@@ -1361,7 +1423,7 @@ function App() {
           onOpenRoomFromActivity={(roomId, accId) => jumpToRoom(roomId, accId)}
           onRequestAutoCoin={requestAutoCoin} activityFilters={activityFilters}
           busy={closing || controlBusy} />}
-        {page === "account" && <window.AccountPage accounts={accounts} activeId={viewId} viewId={viewId}
+        {page === "account" && <window.AccountPage accounts={accounts} activeId={activeId} viewId={viewId}
           maxConcurrent={maxConcurrent}
           account={account} avatar={accountAvatar} avatars={accountAvatars} onScan={openQr}
           onView={async (id) => { if (id === viewId || await selectAccountTab(id)) setPage("monitor"); }}
@@ -1384,7 +1446,15 @@ function App() {
           item.action.run();
         }}>{item.action.label}</button>}
       </div>)}</div>
-      {qr && <window.QrModal qr={qr} onClose={closeQr} onRetry={() => openQr(qr.account_id || "")} />}
+      {qr && <window.QrModal qr={qr} targetAccountName={accountNameForId(qr.account_id || "")}
+        onOpenSafety={(id) => {
+          closeQr();
+          openSafety(accounts.find((item) => item.id === id) || viewedAccountObj);
+        }}
+        onClose={closeQr} onRetry={() => openQr(qr.account_id || "")} />}
+      {closePrompt && <ClosePromptModal runningCount={closePrompt.runningCount || runningAccountsCount}
+        trayAvailable={closePrompt.trayAvailable !== false}
+        onChoose={resolveCloseChoice} onClose={() => setClosePrompt(null)} />}
       {dialog === "add" && <window.AddMemberModal query={query} onQuery={onQuery} result={searchResult} loading={searching}
         adding={dialogBusy} onSearch={search} onAdd={add} onClose={closeDialog} onSyncMedals={openMedals}
         targetAccountName={accountNameForId(memberTargetId || viewId)} />}
@@ -1452,14 +1522,14 @@ function App() {
               <div className="workflow-remove-account">保留运行：<b>{dialog.account?.name}</b></div>
               {dialog.others?.length
                 ? <div className="workflow-remove-list"><div className="workflow-exclusive-stop-head">以下正在运行的账号将停止挂机：</div>{dialog.others.map((item) => <div className="workflow-remove-item" key={item.id}><span>{item.name}</span><small>将停止</small></div>)}</div>
-                : <p>当前没有其他正在运行的账号，将切换主挂机账号并启动「{dialog.account?.name}」。</p>}
+                : <p>当前没有其他正在运行的账号，将切为主控账号并启动「{dialog.account?.name}」。</p>}
             </div>
           : dialog.type === "logout" || dialog.type === "removeAccount"
           ? <div className="account-preview">
               <window.AccountAvatar account={dialog.account} size="lg" image={modalAvatar} />
               <div className="account-preview-main">
                 <strong>{dialog.account?.name}</strong>
-                <span>UID {dialog.account?.uid} · 关注 {dialog.account?.room_count} 位主播</span>
+                <span>UID {dialog.account?.uid} · 监控 {dialog.account?.room_count} 位主播</span>
               </div>
             </div>
           : null}

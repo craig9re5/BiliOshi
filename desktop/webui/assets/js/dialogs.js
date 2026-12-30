@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"6b0ee479261c5aebc8cc13c2fd8949d68e9332fbb64e9e84eac8f5ace7ccd70a","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"de41675701019ac396982920962272219a42a698e1fc984bef548347332c6e59"} */
+/* BiliOshi JSX {"code_sha256":"9326f074d44bdfdb24c86b37d3d83f758863ca16733345272279d42b9ae661e9","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"ce6ccb52c806351545825ed0790bf865476f5cc52d19beff900a13b96734b50d"} */
 (function () {
 "use strict";
 /* Dialogs keep focus inside the active view and restore it on close. */
@@ -78,27 +78,37 @@ function Modal({
 }
 const QrModal = ({
   qr,
+  targetAccountName = "",
+  onOpenSafety,
   onClose,
   onRetry
 }) => {
+  const relogin = Boolean(qr.account_id);
+  const targetName = targetAccountName || qr.account_name || qr.account || "";
+  const safetyBlocked = qr.state === "confirmed" && Boolean(qr.safety_blocked);
   const messages = {
     starting: "正在生成二维码…",
     waiting: "等待扫码",
     scanned: "已扫码，在手机上确认登录",
-    confirmed: "登录已确认",
+    confirmed: safetyBlocked ? "登录已更新，但仍需完成安全验证后才能恢复" : "登录已确认",
     expired: "二维码已过期，刷新后重新扫描",
     error: qr.message || "无法连接登录服务，稍后重试"
   };
-  const relogin = Boolean(qr.account_id);
   return /*#__PURE__*/React.createElement(Modal, {
-    title: qr.state === "confirmed" ? "已登录" : relogin ? "重新登录" : "扫码登录 B 站",
-    desc: qr.state === "confirmed" ? qr.account : relogin ? "重新扫码仅更新当前账号凭证，不影响其他账号。" : "请使用哔哩哔哩客户端扫码",
+    title: qr.state === "confirmed" ? safetyBlocked ? "登录已更新" : "已登录" : relogin ? targetName ? `重新登录 · ${targetName}` : "重新登录" : "扫码登录 B 站",
+    desc: qr.state === "confirmed" ? safetyBlocked ? "登录已更新，但仍需完成安全验证后才能恢复" : qr.account || targetName : relogin ? targetName ? `重新扫码仅更新「${targetName}」的登录凭证，不影响其他账号。` : "重新扫码仅更新当前账号凭证，不影响其他账号。" : "请使用哔哩哔哩客户端扫码",
     onClose: onClose,
     actions: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn",
       onClick: onClose
-    }, qr.state === "confirmed" ? "完成" : "取消"), qr.state !== "confirmed" && /*#__PURE__*/React.createElement("button", {
+    }, qr.state === "confirmed" ? safetyBlocked ? "稍后处理" : "完成" : "取消"), safetyBlocked && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn primary",
+      onClick: () => {
+        if (typeof onOpenSafety === "function") onOpenSafety(qr.account_id);else onClose?.();
+      }
+    }, "\u67E5\u770B\u5B89\u5168\u8BE6\u60C5"), qr.state !== "confirmed" && /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn primary",
       onClick: onRetry,
@@ -133,7 +143,11 @@ const AddMemberModal = ({
   targetAccountName = ""
 }) => {
   const [pickedUid, setPickedUid] = useState(null);
+  const searchedQueryRef = useRef("");
   const candidates = Array.isArray(result?.candidates) ? result.candidates : [];
+  useEffect(() => {
+    if (loading) searchedQueryRef.current = query.trim();
+  }, [loading, query]);
   useEffect(() => {
     if (candidates.length) {
       const firstValid = candidates.find(item => item.room) || candidates[0];
@@ -142,6 +156,8 @@ const AddMemberModal = ({
       setPickedUid(null);
     }
   }, [result]);
+  const trimmedQuery = query.trim();
+  const queryMatchesResult = Boolean(result?.ok && (result.query !== undefined ? String(result.query).trim() === trimmedQuery : searchedQueryRef.current === trimmedQuery));
   const picked = candidates.length ? candidates.find(item => item.uid === pickedUid) || null : result?.ok ? result.member : null;
   const canAdd = Boolean(picked && (picked.room || picked.room_id) && !loading && !adding);
   const submitAdd = (candidate = null) => {
@@ -151,7 +167,7 @@ const AddMemberModal = ({
   };
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u6DFB\u52A0\u4E3B\u64AD",
-    desc: "\u8F93\u5165\u76F4\u64AD\u95F4\u53F7\u3001UID\u3001\u4E3B\u64AD\u6635\u79F0\u6216\u94FE\u63A5\u67E5\u627E",
+    desc: targetAccountName ? `将添加到「${targetAccountName}」的监控列表` : "添加到当前账号的监控列表",
     onClose: onClose,
     wide: candidates.length > 0,
     actions: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
@@ -169,27 +185,28 @@ const AddMemberModal = ({
     onSubmit: event => {
       event.preventDefault();
       if (event.nativeEvent?.isComposing || loading || adding) return;
-      if (canAdd && !candidates.length) {
+      if (canAdd && queryMatchesResult && !candidates.length) {
         submitAdd();
         return;
       }
-      if (query.trim()) onSearch();
+      if (trimmedQuery) {
+        searchedQueryRef.current = trimmedQuery;
+        onSearch();
+      }
     }
   }, /*#__PURE__*/React.createElement("input", {
     className: "input",
     value: query,
     onChange: event => onQuery(event.target.value),
-    "aria-label": "\u76F4\u64AD\u95F4\u53F7\u3001UID\u3001\u4E3B\u64AD\u6635\u79F0\u6216\u94FE\u63A5",
-    placeholder: "\u76F4\u64AD\u95F4\u53F7\u3001UID\u3001\u4E3B\u64AD\u6635\u79F0\u6216\u94FE\u63A5",
+    "aria-label": "\u4E3B\u64AD\u641C\u7D22",
+    placeholder: "\u8F93\u5165\u76F4\u64AD\u95F4\u53F7\u3001UID\u3001\u6635\u79F0\u6216\u94FE\u63A5",
     autoFocus: true,
     disabled: adding
   }), /*#__PURE__*/React.createElement("button", {
     type: "submit",
     className: "btn",
-    disabled: loading || adding || !query.trim()
-  }, loading ? "查找中…" : "查找")), targetAccountName && /*#__PURE__*/React.createElement("div", {
-    className: "workflow-modal-context"
-  }, "\u5C06\u6DFB\u52A0\u5230\u8D26\u53F7\uFF1A", /*#__PURE__*/React.createElement("b", null, targetAccountName), "\uFF08\u4EC5\u4FEE\u6539\u8BE5\u8D26\u53F7\u7684\u5173\u6CE8\u5217\u8868\uFF09"), result?.ok && result.member && /*#__PURE__*/React.createElement("div", {
+    disabled: loading || adding || !trimmedQuery
+  }, loading ? "查找中…" : "查找")), result?.ok && result.member && /*#__PURE__*/React.createElement("div", {
     className: "member-preview"
   }, /*#__PURE__*/React.createElement("span", {
     className: "account-avatar"
@@ -282,14 +299,15 @@ const MedalsModal = ({
   };
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u540C\u6B65\u7C89\u4E1D\u724C",
-    desc: `将导入「${accountName}」的关注列表，已关注的会自动跳过。`,
+    desc: `从「${accountName}」的粉丝牌勾选要加入本机监控列表的主播（已添加的自动跳过）`,
     wide: true,
     busy: importing,
     onClose: onClose,
     actions: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn",
-      onClick: onClose
+      onClick: onClose,
+      disabled: importing
     }, "\u53D6\u6D88"), /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn primary",
@@ -305,7 +323,7 @@ const MedalsModal = ({
     className: "link-btn",
     disabled: importing,
     onClick: toggleAllVisible
-  }, allVisibleSelected ? "取消全选" : keyword ? "全选筛选结果" : "全选未关注")), data.length >= 6 && /*#__PURE__*/React.createElement("div", {
+  }, allVisibleSelected ? "取消全选" : keyword ? "全选筛选结果" : "全选未添加")), data.length >= 6 && /*#__PURE__*/React.createElement("div", {
     className: "search-box"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "search",
@@ -355,7 +373,7 @@ const MedalsModal = ({
     className: "account-name"
   }, medal.name || medal.medal_name), /*#__PURE__*/React.createElement("span", {
     className: "account-meta"
-  }, medal.medal_name, medal.watched ? " · 已关注" : "")), /*#__PURE__*/React.createElement("span", {
+  }, medal.medal_name, medal.watched ? " · 已添加" : "")), /*#__PURE__*/React.createElement("span", {
     className: "medal-level"
   }, "Lv.", medal.level)))));
 };
@@ -572,18 +590,24 @@ const RoomMenu = ({
     size: 14
   }), /*#__PURE__*/React.createElement("span", null, "\u79FB\u9664\u4E3B\u64AD")));
 };
-function useModalDialog(onClose) {
+function useModalDialog(onClose, busy = false) {
   const dialogRef = useRef(null);
   const closeRef = useRef(onClose);
+  const busyRef = useRef(busy);
   closeRef.current = onClose;
+  busyRef.current = busy;
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
     if (!dialog.open) dialog.showModal();
+    const handleCancel = event => {
+      if (busyRef.current) event.preventDefault();
+    };
     const handleClose = () => {
       dialog.returnValue = "";
       closeRef.current();
     };
+    dialog.addEventListener("cancel", handleCancel);
     dialog.addEventListener("close", handleClose);
 
     // Fallback for engines without <dialog closedby="any"> light-dismiss support.
@@ -598,7 +622,7 @@ function useModalDialog(onClose) {
         pressedOutside = e.target === dialog && outside(e);
       };
       const onUp = e => {
-        if (pressedOutside && e.target === dialog && outside(e)) dialog.close();
+        if (pressedOutside && e.target === dialog && outside(e) && !busyRef.current) dialog.close();
       };
       dialog.addEventListener("pointerdown", onDown);
       dialog.addEventListener("pointerup", onUp);
@@ -608,6 +632,7 @@ function useModalDialog(onClose) {
       };
     }
     return () => {
+      dialog.removeEventListener("cancel", handleCancel);
       dialog.removeEventListener("close", handleClose);
       cleanupOutside?.();
       if (dialog.open) dialog.close();
@@ -615,6 +640,13 @@ function useModalDialog(onClose) {
   }, []);
   return dialogRef;
 }
+const MULTI_ACCOUNT_MODE_LABELS = {
+  single: "单账号模式",
+  multi: "多账号模式",
+  concurrent: "多账号并行",
+  exclusive: "单号独享",
+  legacy: "兼容单账号"
+};
 const DiagnosticModal = ({
   preview,
   loading,
@@ -630,15 +662,16 @@ const DiagnosticModal = ({
   onOpenExports,
   onClose
 }) => {
-  const dialogRef = useModalDialog(onClose);
+  const dialogRef = useModalDialog(onClose, Boolean(exporting));
   const errors = exported?.recent_errors || preview?.recent_errors || [];
   const env = preview?.environment || {};
   const errCount = preview?.recent_error_count ?? errors.length;
   const sizeKb = exported?.size_bytes ? `${Math.max(1, Math.round(exported.size_bytes / 1024))} KB` : "";
+  const modeLabel = env.multi_account_mode ? MULTI_ACCOUNT_MODE_LABELS[env.multi_account_mode] || "多账号模式" : "";
   return /*#__PURE__*/React.createElement("dialog", {
     ref: dialogRef,
     className: "modal wide diag-dialog",
-    closedby: "any",
+    closedby: exporting ? "none" : "any",
     "aria-labelledby": "diag-dialog-title"
   }, /*#__PURE__*/React.createElement("div", {
     className: "diag-head"
@@ -646,7 +679,7 @@ const DiagnosticModal = ({
     id: "diag-dialog-title"
   }, "\u5BFC\u51FA\u8131\u654F\u8BCA\u65AD\u5305"), /*#__PURE__*/React.createElement("p", {
     className: "diag-sub"
-  }, "\u6C47\u603B\u8FD0\u884C\u65E5\u5FD7\u4E0E\u73AF\u5883\u4FE1\u606F\u7528\u4E8E\u95EE\u9898\u6392\u67E5\u3002\u5DF2\u4E25\u683C\u5254\u9664\u767B\u5F55\u51ED\u8BC1\u3001Cookie\u3001Token \u4E0E\u672C\u673A\u7528\u6237\u540D\u8DEF\u5F84\u3002")), env.app_version && /*#__PURE__*/React.createElement("span", {
+  }, "\u7528\u4E8E\u6392\u67E5\u95EE\u9898\uFF0C\u5DF2\u81EA\u52A8\u79FB\u9664\u767B\u5F55\u51ED\u8BC1\u4E0E\u672C\u673A\u9690\u79C1\u8DEF\u5F84\u3002")), env.app_version && /*#__PURE__*/React.createElement("span", {
     className: "version-pill"
   }, "v", env.app_version)), /*#__PURE__*/React.createElement("div", {
     className: "diag-summary-bar"
@@ -655,17 +688,17 @@ const DiagnosticModal = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "alert",
     size: 13
-  }), "\u8FD1\u671F\u53D1\u73B0 ", errCount, " \u6761\u544A\u8B66\u6216\u9519\u8BEF\u8BB0\u5F55") : /*#__PURE__*/React.createElement("span", {
+  }), "\u8FD1\u671F\u53D1\u73B0 ", errCount, " \u6761\u544A\u8B66\u6216\u9519\u8BEF") : /*#__PURE__*/React.createElement("span", {
     className: "diag-ok"
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "check",
     size: 13
-  }), "\u8FD1\u671F\u9519\u8BEF\u65E5\u5FD7\u65E0\u5F02\u5E38\u8BB0\u5F55"), env.account_count > 0 && /*#__PURE__*/React.createElement("span", {
+  }), "\u8FD1\u671F\u65E0\u5F02\u5E38\u9519\u8BEF"), env.account_count > 0 && /*#__PURE__*/React.createElement("span", {
     className: "diag-meta"
-  }, env.account_count, " \u4E2A\u8D26\u53F7 \xB7 ", env.multi_account_mode)), errors.length > 0 && /*#__PURE__*/React.createElement("details", {
+  }, env.account_count, " \u4E2A\u8D26\u53F7", modeLabel ? ` · ${modeLabel}` : "")), errors.length > 0 && /*#__PURE__*/React.createElement("details", {
     className: "diag-details",
     open: errCount > 0
-  }, /*#__PURE__*/React.createElement("summary", null, "\u6700\u8FD1\u9519\u8BEF\u8282\u9009\uFF08\u5DF2\u8131\u654F\uFF0C\u5C55\u793A\u6700\u65B0 ", Math.min(errors.length, 20), " \u6761\uFF09"), /*#__PURE__*/React.createElement("pre", {
+  }, /*#__PURE__*/React.createElement("summary", null, "\u6700\u8FD1\u9519\u8BEF\u8282\u9009\uFF08\u5DF2\u8131\u654F\uFF0C\u5C55\u793A\u6700\u65B0 ", Math.min(errors.length, 12), " \u6761\uFF09"), /*#__PURE__*/React.createElement("pre", {
     className: "diag-preview"
   }, errors.slice(-12).join("\n"))), /*#__PURE__*/React.createElement("form", {
     className: "diag-form",
@@ -675,7 +708,7 @@ const DiagnosticModal = ({
     }
   }, /*#__PURE__*/React.createElement("fieldset", {
     className: "diag-fieldset"
-  }, /*#__PURE__*/React.createElement("legend", null, "\u8131\u654F\u4E0E\u5305\u542B\u5185\u5BB9"), /*#__PURE__*/React.createElement("label", {
+  }, /*#__PURE__*/React.createElement("legend", null, "\u5305\u542B\u5185\u5BB9"), /*#__PURE__*/React.createElement("label", {
     className: "diag-check",
     htmlFor: "diag-anonymize"
   }, /*#__PURE__*/React.createElement("input", {
@@ -686,7 +719,7 @@ const DiagnosticModal = ({
     checked: anonymize,
     disabled: exporting,
     onChange: e => onChangeAnonymize(e.target.checked)
-  }), /*#__PURE__*/React.createElement("span", null, "\u9690\u85CF UID\u3001\u8D26\u53F7\u540D\u3001\u4E3B\u64AD\u540D\u4E0E\u623F\u95F4\u53F7\uFF08\u516C\u5F00\u53CD\u9988\u63A8\u8350\u5F00\u542F\uFF09")), /*#__PURE__*/React.createElement("label", {
+  }), /*#__PURE__*/React.createElement("span", null, "\u9690\u85CF UID\u3001\u8D26\u53F7\u540D\u3001\u4E3B\u64AD\u540D\u4E0E\u623F\u95F4\u53F7\uFF08\u63A8\u8350\uFF09")), /*#__PURE__*/React.createElement("label", {
     className: "diag-check",
     htmlFor: "diag-include-state"
   }, /*#__PURE__*/React.createElement("input", {
@@ -696,7 +729,7 @@ const DiagnosticModal = ({
     checked: includeState,
     disabled: exporting,
     onChange: e => onChangeIncludeState(e.target.checked)
-  }), /*#__PURE__*/React.createElement("span", null, "\u5305\u542B\u975E\u654F\u611F\u8FD0\u884C\u8BBE\u7F6E\u3001\u623F\u95F4\u72B6\u6001\u4E0E\u6700\u8FD1\u6D3B\u52A8\u8BB0\u5F55\u5C3E\u90E8"))), /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("span", null, "\u5305\u542B\u8FD0\u884C\u8BBE\u7F6E\u3001\u76D1\u63A7\u72B6\u6001\u4E0E\u6700\u8FD1\u8BB0\u5F55"))), /*#__PURE__*/React.createElement("div", {
     className: "diag-status-region",
     role: "status",
     "aria-live": "polite"
@@ -769,18 +802,25 @@ const SafetyModal = ({
   onScan,
   onClose
 }) => {
-  const dialogRef = useModalDialog(onClose);
   const info = hold || {};
-  const [nowSec, setNowSec] = React.useState(() => Math.floor(Date.now() / 1000));
-  React.useEffect(() => {
-    const timer = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+  const lastProbe = probeState?.result || info.last_probe || null;
+  const checking = Boolean(probeState?.loading);
+  const dialogRef = useModalDialog(onClose, Boolean(busy || checking));
+  const maxTarget = Math.max(info.blocked ? info.until || 0 : 0, info.next_probe_at || 0, info.probation_until || 0);
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const hasCountdown = maxTarget > nowSec;
+  useEffect(() => {
+    if (!hasCountdown) return undefined;
+    const timer = window.setInterval(() => {
+      const current = Math.floor(Date.now() / 1000);
+      setNowSec(current);
+      if (current >= maxTarget) window.clearInterval(timer);
+    }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [hasCountdown, maxTarget]);
   const cooldown = Boolean(info.blocked && info.until && info.until > nowSec);
   const needsLogin = info.kind === "auth" || info.kind === "credentials";
   const canAct = Boolean(isActive || account?.id);
-  const lastProbe = probeState?.result || info.last_probe || null;
-  const checking = Boolean(probeState?.loading);
   const checks = Array.isArray(lastProbe?.checks) ? lastProbe.checks : [];
   const steps = Array.isArray(info.steps) ? info.steps : [];
   const roomId = info.operation?.room || "";
@@ -788,7 +828,7 @@ const SafetyModal = ({
   return /*#__PURE__*/React.createElement("dialog", {
     ref: dialogRef,
     className: "modal wide safety-dialog",
-    closedby: "any",
+    closedby: busy || checking ? "none" : "any",
     "aria-labelledby": "safety-dialog-title"
   }, /*#__PURE__*/React.createElement("div", {
     className: "safety-modal-head"
@@ -803,31 +843,15 @@ const SafetyModal = ({
     className: "safety-modal-sub"
   }, account?.name ? `${account.name} · ` : "", info.since ? `触发于 ${absoluteTime(info.since)}` : "已暂停部分操作以保护账号")))), /*#__PURE__*/React.createElement("div", {
     className: "safety-reason-box"
-  }, /*#__PURE__*/React.createElement("strong", null, info.reason || "检测到平台验证或操作受限，已暂停自动化操作。")), /*#__PURE__*/React.createElement("div", {
-    className: "safety-meta-grid"
-  }, info.scope_label && /*#__PURE__*/React.createElement("div", {
-    className: "safety-meta-item"
-  }, /*#__PURE__*/React.createElement("span", null, "\u4FDD\u62A4\u8303\u56F4"), /*#__PURE__*/React.createElement("strong", null, info.scope_label)), locationParts.length > 0 && /*#__PURE__*/React.createElement("div", {
-    className: "safety-meta-item"
-  }, /*#__PURE__*/React.createElement("span", null, "\u89E6\u53D1\u4F4D\u7F6E"), /*#__PURE__*/React.createElement("strong", null, locationParts.join(" · "))), cooldown && /*#__PURE__*/React.createElement("div", {
-    className: "safety-meta-item"
-  }, /*#__PURE__*/React.createElement("span", null, "\u81EA\u52A8\u6062\u590D\u65F6\u95F4"), /*#__PURE__*/React.createElement("strong", null, absoluteTime(info.until), "\uFF08", formatCountdown(info.until, nowSec), "\uFF09")), !cooldown && info.next_probe_at && /*#__PURE__*/React.createElement("div", {
-    className: "safety-meta-item"
-  }, /*#__PURE__*/React.createElement("span", null, "\u4E0B\u6B21\u81EA\u52A8\u68C0\u6D4B"), /*#__PURE__*/React.createElement("strong", null, absoluteTime(info.next_probe_at), "\uFF08", formatCountdown(info.next_probe_at, nowSec), "\uFF09", typeof info.auto_recover_remaining === "number" && ` · 今日自动恢复剩余 ${info.auto_recover_remaining} 次`)), info.pace_multiplier > 1 && /*#__PURE__*/React.createElement("div", {
-    className: "safety-meta-item"
-  }, /*#__PURE__*/React.createElement("span", null, "\u4ECA\u65E5\u4FDD\u62A4\u964D\u901F"), /*#__PURE__*/React.createElement("strong", null, "\u5DF2\u81EA\u52A8\u653E\u6162\u81F3 ", info.pace_multiplier, "\xD7 \u4E92\u52A8\u53D1\u9001\u95F4\u9694", info.probation_until > nowSec ? `（观察期剩余 ${formatCountdown(info.probation_until, nowSec).replace("后", "")}）` : "")), !cooldown && !info.next_probe_at && (info.kind === "uncertain" || info.kind === "review") && /*#__PURE__*/React.createElement("div", {
-    className: "safety-meta-item"
-  }, /*#__PURE__*/React.createElement("span", null, "\u81EA\u52A8\u68C0\u6D4B\u72B6\u6001"), /*#__PURE__*/React.createElement("strong", null, "\u5DF2\u8FBE\u672C\u8F6E\u81EA\u52A8\u68C0\u6D4B\u6216\u4ECA\u65E5\u6062\u590D\u4E0A\u9650\uFF0C\u8BF7\u4EBA\u5DE5\u786E\u8BA4\u540E\u6062\u590D"))), steps.length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("strong", null, info.reason || "检测到平台验证或操作受限，已暂停自动化操作。")), steps.length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "safety-steps"
   }, /*#__PURE__*/React.createElement("div", {
     className: "safety-section-label"
-  }, "\u6392\u67E5\u4E0E\u5904\u7406\u6B65\u9AA4"), /*#__PURE__*/React.createElement("ol", null, steps.map((step, index) => /*#__PURE__*/React.createElement("li", {
+  }, "\u5EFA\u8BAE\u6B65\u9AA4"), /*#__PURE__*/React.createElement("ol", null, steps.map((step, index) => /*#__PURE__*/React.createElement("li", {
     key: index
-  }, step)))), (info.code !== undefined && info.code !== null || info.raw_message && info.raw_message !== info.reason) && /*#__PURE__*/React.createElement("details", {
-    className: "safety-tech"
-  }, /*#__PURE__*/React.createElement("summary", null, "\u66F4\u591A\u6392\u67E5\u7EC6\u8282\uFF08\u53CD\u9988\u95EE\u9898\u65F6\u53EF\u67E5\u770B\uFF09"), /*#__PURE__*/React.createElement("div", {
-    className: "safety-tech-body"
-  }, info.code !== undefined && info.code !== null && /*#__PURE__*/React.createElement("div", null, "\u8FD4\u56DE\u4EE3\u7801\uFF1A", info.code), info.raw_message && info.raw_message !== info.reason && /*#__PURE__*/React.createElement("div", null, "\u5E73\u53F0\u8FD4\u56DE\uFF1A", info.raw_message))), lastProbe && /*#__PURE__*/React.createElement("div", {
+  }, step)))), cooldown && /*#__PURE__*/React.createElement("div", {
+    className: "workflow-inline-note"
+  }, "\u51B7\u5374\u4FDD\u62A4\u4E2D\uFF0C\u6700\u65E9\u4E8E ", absoluteTime(info.until), " \u81EA\u52A8\u6062\u590D\uFF08", formatCountdown(info.until, nowSec), "\uFF09\u3002"), lastProbe && /*#__PURE__*/React.createElement("div", {
     className: `safety-probe-box ${lastProbe.passed ? "ok" : "fail"}`,
     role: "status",
     "aria-live": "polite"
@@ -844,7 +868,28 @@ const SafetyModal = ({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: item.ok ? "check" : "alert",
     size: 12
-  }), /*#__PURE__*/React.createElement("strong", null, item.name), /*#__PURE__*/React.createElement("span", null, item.detail))))), /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("strong", null, item.name), /*#__PURE__*/React.createElement("span", null, item.detail))))), /*#__PURE__*/React.createElement("details", {
+    className: "info-disclosure safety-tech"
+  }, /*#__PURE__*/React.createElement("summary", null, /*#__PURE__*/React.createElement(Icon, {
+    name: "info",
+    size: 12
+  }), /*#__PURE__*/React.createElement("span", null, "\u66F4\u591A\u8BE6\u60C5\u4E0E\u624B\u52A8\u64CD\u4F5C")), /*#__PURE__*/React.createElement("div", {
+    className: "info-disclosure-body"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "safety-meta-grid"
+  }, info.scope_label && /*#__PURE__*/React.createElement("div", {
+    className: "safety-meta-item"
+  }, /*#__PURE__*/React.createElement("span", null, "\u4FDD\u62A4\u8303\u56F4"), /*#__PURE__*/React.createElement("strong", null, info.scope_label)), locationParts.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "safety-meta-item"
+  }, /*#__PURE__*/React.createElement("span", null, "\u89E6\u53D1\u4F4D\u7F6E"), /*#__PURE__*/React.createElement("strong", null, locationParts.join(" · "))), !cooldown && info.next_probe_at && /*#__PURE__*/React.createElement("div", {
+    className: "safety-meta-item"
+  }, /*#__PURE__*/React.createElement("span", null, "\u4E0B\u6B21\u81EA\u52A8\u68C0\u6D4B"), /*#__PURE__*/React.createElement("strong", null, absoluteTime(info.next_probe_at), "\uFF08", formatCountdown(info.next_probe_at, nowSec), "\uFF09", typeof info.auto_recover_remaining === "number" && ` · 今日自动恢复剩余 ${info.auto_recover_remaining} 次`)), info.pace_multiplier > 1 && /*#__PURE__*/React.createElement("div", {
+    className: "safety-meta-item"
+  }, /*#__PURE__*/React.createElement("span", null, "\u4ECA\u65E5\u4FDD\u62A4\u964D\u901F"), /*#__PURE__*/React.createElement("strong", null, "\u4E92\u52A8\u95F4\u9694\u653E\u6162\u81F3 ", info.pace_multiplier, "\xD7", info.probation_until > nowSec ? `（观察期剩余 ${formatCountdown(info.probation_until, nowSec).replace("后", "")}）` : "")), !cooldown && !info.next_probe_at && (info.kind === "uncertain" || info.kind === "review") && /*#__PURE__*/React.createElement("div", {
+    className: "safety-meta-item"
+  }, /*#__PURE__*/React.createElement("span", null, "\u81EA\u52A8\u68C0\u6D4B\u72B6\u6001"), /*#__PURE__*/React.createElement("strong", null, "\u5DF2\u8FBE\u672C\u8F6E\u81EA\u52A8\u68C0\u6D4B\u6216\u4ECA\u65E5\u6062\u590D\u4E0A\u9650\uFF0C\u8BF7\u4EBA\u5DE5\u786E\u8BA4\u540E\u6062\u590D"))), (info.code !== undefined && info.code !== null || info.raw_message && info.raw_message !== info.reason) && /*#__PURE__*/React.createElement("div", {
+    className: "safety-tech-body"
+  }, info.code !== undefined && info.code !== null && /*#__PURE__*/React.createElement("div", null, "\u8FD4\u56DE\u4EE3\u7801\uFF1A", info.code), info.raw_message && info.raw_message !== info.reason && /*#__PURE__*/React.createElement("div", null, "\u5E73\u53F0\u8FD4\u56DE\uFF1A", info.raw_message)), /*#__PURE__*/React.createElement("div", {
     className: "safety-links-row"
   }, roomId && /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -861,7 +906,12 @@ const SafetyModal = ({
     className: "btn sm",
     onClick: () => onOpenLink("security", null),
     disabled: busy || checking
-  }, "\u8D26\u53F7\u5B89\u5168\u4E2D\u5FC3")), /*#__PURE__*/React.createElement("div", {
+  }, "\u8D26\u53F7\u5B89\u5168\u4E2D\u5FC3"), canAct && !needsLogin && !cooldown && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    onClick: onResume,
+    disabled: busy || checking
+  }, busy ? "处理中…" : "确认已处理并恢复")))), /*#__PURE__*/React.createElement("div", {
     className: "modal-actions"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -876,12 +926,7 @@ const SafetyModal = ({
       onScan(account?.id || "");
     },
     disabled: busy
-  }, "\u91CD\u65B0\u626B\u7801\u767B\u5F55"), canAct && !needsLogin && !cooldown && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn",
-    onClick: onResume,
-    disabled: busy || checking
-  }, busy ? "处理中…" : "确认已处理并恢复"), /*#__PURE__*/React.createElement("button", {
+  }, "\u91CD\u65B0\u626B\u7801\u767B\u5F55"), canAct && !needsLogin && !cooldown && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn primary",
     onClick: () => onCheck(true),
@@ -890,7 +935,7 @@ const SafetyModal = ({
     name: "refresh",
     size: 13,
     className: checking ? "spin" : ""
-  }), checking ? "检测中…" : "检测并自动恢复")), !canAct && /*#__PURE__*/React.createElement("button", {
+  }), checking ? "检测中…" : "检测并自动恢复"), !canAct && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn primary",
     onClick: () => dialogRef.current?.close()

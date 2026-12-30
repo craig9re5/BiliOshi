@@ -20,4 +20,26 @@
   if (meta) {
     meta.content = theme === "dark" ? "dark" : theme === "system" ? "light dark" : "light";
   }
+  var bgColors = {
+    white: "#fcfcfb",
+    paper: "#f6f3ec",
+    mist: "#f2f6f5",
+    dark: "#141716"
+  };
+  var syncThemeHint = function (currentTheme, currentDayTheme) {
+    try {
+      var api = window.pywebview && window.pywebview.api;
+      if (api && typeof api.set_theme_hint === "function") {
+        var prefersDark = Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        var resolved = currentTheme === "system" ? (prefersDark ? "dark" : currentDayTheme) : currentTheme;
+        var color = bgColors[resolved] || bgColors.white;
+        var result = api.set_theme_hint(color);
+        if (result && typeof result.catch === "function") {
+          result.catch(function () {});
+        }
+      }
+    } catch (error) {}
+  };
+  window.__syncThemeHint = syncThemeHint;
+  syncThemeHint(theme, dayTheme);
 })();

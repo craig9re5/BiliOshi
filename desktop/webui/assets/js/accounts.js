@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"002506db433ac5d5257cbe1574d6b1305b2398a02573b73e969e27e30cd22d1e","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"accounts.jsx","source_sha256":"afd7d607efc81bc751aa8e7ba02635c0bf551dacdccd770e61d7dbe11434ccff"} */
+/* BiliOshi JSX {"code_sha256":"d0c648963fd76f44477ab646dd4d8110a9cdef9b509628f24cd5726f56a41e7d","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"accounts.jsx","source_sha256":"73a161bf51f3170eece245c2e5975dd91085f10999d4e2b96903c2aebce69773"} */
 (function () {
 "use strict";
 /* Account tabs. Selecting a tab only changes which account is viewed;
@@ -118,11 +118,13 @@ const AccountTabs = ({
     "aria-label": "\u8D26\u53F7\u5217\u8868"
   }, accounts.map((account, index) => {
     const selected = currentId === account.id;
+    const isMaster = accounts.length > 1 && account.id === activeId;
     const state = accountStateLabel(account);
     const image = avatars[account.id];
     const live = account.live_room_count || 0;
     const liveText = live ? ` · ${live} 个开播` : "";
-    const actionText = selected ? "当前查看" : "仅切换查看，不改变后台运行状态";
+    const masterText = isMaster ? " · 主控" : "";
+    const actionText = selected ? "当前查看" : "仅切换查看 · 后台照常运行";
     return /*#__PURE__*/React.createElement("button", {
       type: "button",
       key: account.id,
@@ -132,9 +134,9 @@ const AccountTabs = ({
       "aria-controls": "monitor-body",
       tabIndex: selected ? 0 : -1,
       className: `account-tab ${selected ? "active" : ""}`,
-      title: `${account.name} · ${state.label}${liveText}（${actionText}）`,
+      title: `${account.name}${masterText} · ${state.label}${liveText}（${actionText}）`,
       "aria-description": selected ? undefined : actionText,
-      "aria-label": `${account.name} · ${state.label}${liveText}`,
+      "aria-label": `${account.name}${masterText} · ${state.label}${liveText}`,
       onClick: () => onSelect(account.id),
       onKeyDown: event => move(event, index)
     }, /*#__PURE__*/React.createElement("span", {
@@ -148,10 +150,13 @@ const AccountTabs = ({
       alt: ""
     }) : accountInitial(account.name)), /*#__PURE__*/React.createElement("span", {
       className: "tab-name"
-    }, account.name), /*#__PURE__*/React.createElement("i", {
+    }, account.name), isMaster && /*#__PURE__*/React.createElement("span", {
+      className: "tab-master-badge",
+      title: "\u4E3B\u63A7\u8D26\u53F7"
+    }, "\u4E3B\u63A7"), /*#__PURE__*/React.createElement("i", {
       className: `tab-state ${state.tone}`,
       "aria-hidden": "true"
-    }), account.auto_watch !== false && live > 0 && /*#__PURE__*/React.createElement("span", {
+    }), live > 0 && /*#__PURE__*/React.createElement("span", {
       className: "tab-count",
       title: "\u76F4\u64AD\u4E2D\u7684\u76F4\u64AD\u95F4\u6570"
     }, live));

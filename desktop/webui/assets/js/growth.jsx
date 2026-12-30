@@ -1,5 +1,5 @@
 /* Growth page: daily fan-medal intimacy per room, from Api.growth.
-   Missing samples stay "未记录"/"尚未同步" and never become 0. */
+   Missing samples stay "待同步"/"未记录" and never become +0. */
 
 const { useState, useEffect, useRef } = React;
 const { Icon, Modal, call, colorFor, bridgeReady } = window;
@@ -57,8 +57,10 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const [selectedRoom, setSelectedRoom] = useState(selection?.room ?? null);
   const [selectedDay, setSelectedDay] = useState(selection?.day ?? null);
   const [onlyGained, setOnlyGained] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const request = useRef(0);
+  const lastViewIdRef = useRef(viewId);
   const imagesRef = useRef(images);
   imagesRef.current = images;
 
@@ -75,13 +77,18 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     const generation = ++request.current;
     let lastLoadAt = Date.now();
     let skippedHidden = false;
-    setData(null);
+    const viewChanged = lastViewIdRef.current !== viewId;
+    lastViewIdRef.current = viewId;
+    if (viewChanged) {
+      setData(null);
+      setOnlyGained(false);
+    }
     setError("");
-    setOnlyGained(false);
 
     const load = async (silent) => {
       lastLoadAt = Date.now();
       skippedHidden = false;
+      if (!silent) setRefreshing(true);
       try {
         if (!(await bridgeReady())) throw new Error("bridge-unavailable");
         const result = await call("growth", rangeDays, viewId && viewId !== "all" ? viewId : "");
@@ -106,6 +113,8 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
           setError("无法读取成长记录，稍后重试。");
         }
         setAnnouncement("无法读取成长记录，稍后重试。");
+      } finally {
+        if (live && generation === request.current && !silent) setRefreshing(false);
       }
     };
 
@@ -183,25 +192,31 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     setAnnouncement(`已切换查看 ${parts.md} ${parts.week}。`);
   };
 
-  const activeDayHasRecords = rooms.some((room) => cellAt(room, activeDayIndex).recorded);
+  const followedRooms = rooms.filter((room) => room.tracked);
+  const removedRooms = rooms.filter((room) => !room.tracked);
+  const removedTotal = removedRooms.reduce(
+    (total, room) => total + (Number.isFinite(room.recorded_total) ? room.recorded_total : 0), 0
+  );
+
+  // Top KPIs and bar chart reconcile strictly with currently monitored rooms.
+  const activeDayHasRecords = followedRooms.some((room) => cellAt(room, activeDayIndex).recorded);
   const recordedDays = days.reduce(
-    (count, _day, index) => count + (rooms.some((room) => cellAt(room, index).recorded) ? 1 : 0), 0);
-  const dayValue = (index) => rooms.reduce(
+    (count, _day, index) => count + (followedRooms.some((room) => cellAt(room, index).recorded) ? 1 : 0), 0);
+  const dayValue = (index) => followedRooms.reduce(
     (total, room) => { const cell = cellAt(room, index); return cell.recorded ? total + cell.value : total; }, 0);
   const activeDayTotal = dayValue(activeDayIndex);
-  const grandTotal = rooms.reduce((total, room) => (
+  const grandTotal = followedRooms.reduce((total, room) => (
     total + (Number.isFinite(room.recorded_total) ? room.recorded_total : 0)), 0);
   const average = recordedDays ? Math.round(grandTotal / recordedDays) : 0;
 
   let activeDayLast = 0;
-  for (const room of rooms) {
+  for (const room of followedRooms) {
     const cell = cellAt(room, activeDayIndex);
     if (cell.recorded && Number.isFinite(cell.last_at)) {
       activeDayLast = Math.max(activeDayLast, cell.last_at);
     }
   }
 
-  const followedRooms = rooms.filter((room) => room.tracked);
   const activeRooms = followedRooms.filter((room) =>
     (room.recorded_total || 0) > 0 || (cellAt(room, todayIndex).value || 0) > 0
   );
@@ -217,9 +232,13 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   };
   const trackedRows = visibleRooms.slice().sort(compareRooms);
 
+  const MINI_MAX_DAYS = 14;
+  const miniStart = Math.max(0, days.length - MINI_MAX_DAYS);
+  const miniSpan = Math.max(1, Math.min(MINI_MAX_DAYS, days.length || rangeDays));
+
   let maxMini = 1;
   for (const room of followedRooms) {
-    for (const cell of room.cells) {
+    for (const cell of room.cells.slice(miniStart)) {
       if (cell.recorded && cell.value > maxMini) maxMini = cell.value;
     }
   }
@@ -230,10 +249,10 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const chartValues = selected
     ? days.map((_day, index) => (cellAt(selected, index).recorded ? cellAt(selected, index).value : null))
     : days.map((_day, index) => (
-      rooms.some((room) => cellAt(room, index).recorded) ? dayValue(index) : null));
+      followedRooms.some((room) => cellAt(room, index).recorded) ? dayValue(index) : null));
   const chartTitle = selected
-    ? `${selected.name || `直播间 ${selected.room}`} · 近 7 日`
-    : "每日总成长";
+    ? `${selected.name || `直播间 ${selected.room}`} · 近 ${rangeDays} 日`
+    : `每日总成长 · 近 ${rangeDays} 日`;
   let maxChart = 1;
   for (const value of chartValues) {
     if (Number.isFinite(value) && value > maxChart) maxChart = value;
@@ -242,7 +261,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     const value = chartValues[index];
     const missing = !Number.isFinite(value);
     return `${index === todayIndex ? "今天" : dayParts(day).md} ${
-      missing ? "" : `+${numberText(value)}`}`;
+      missing ? "暂无记录" : `+${numberText(value)}`}`;
   }).join("，");
 
   let banner = null;
@@ -270,8 +289,8 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
   const activeDaySub = activeDayHasRecords
     ? (isViewingToday
       ? `${data.running ? "截至" : "上次记录"} ${chinaClock(activeDayLast, false)}`
-      : (activeDayLast ? `截至 ${chinaClock(activeDayLast, false)}` : "当日已记录"))
-    : (isViewingToday ? (data.running ? "等待首次同步" : "尚未同步") : "当日暂无记录");
+      : (activeDayLast ? `截至 ${chinaClock(activeDayLast, false)}` : "已记录"))
+    : (isViewingToday ? "待同步" : "未记录");
   const activeDayHeading = isViewingToday ? "今日" : `${activeParts.md} ${activeParts.week}`;
 
   const roomRow = (room) => {
@@ -282,19 +301,20 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
     const image = images?.[room.uid];
     const dayMissing = !dayCell.recorded;
     const dayLabel = dayMissing
-      ? (isViewingToday && room.tracked ? "尚未同步" : "未记录")
-      : `${dayCell.value > 0 ? "+" : ""}${numberText(dayCell.value)}`;
+      ? (isViewingToday ? "待同步" : "未记录")
+      : `+${numberText(dayCell.value)}`;
     const dayClass = `growth-room-today${dayMissing ? " missing" : dayCell.value === 0 ? " zero" : ""}`;
     const totalGain = room.recorded_total || 0;
     const hasDays = Boolean(room.recorded_days);
-    const totalLabel = hasDays ? (totalGain > 0 ? `+${numberText(totalGain)}` : "0") : "无记录";
+    const totalLabel = hasDays ? `+${numberText(totalGain)}` : "未记录";
     const totalClass = `growth-room-total${!hasDays ? " missing" : totalGain === 0 ? " zero" : ""}`;
     const todayMissing = !todayCell.recorded;
     const statusTag = !hasDays && todayMissing
-      ? "尚无同步记录"
-      : (hasDays && totalGain === 0 && (todayMissing || todayCell.value === 0) ? `近 ${rangeDays} 日无增量` : "");
+      ? "待同步"
+      : (hasDays && totalGain === 0 && (todayMissing || todayCell.value === 0) ? `近 ${rangeDays} 日 +0` : "");
     const medalTag = room.medal_name ? `${room.medal_name}${room.level ? ` Lv.${room.level}` : ""}` : "";
     const subTag = [medalTag, statusTag].filter(Boolean).join(" · ");
+    const miniCells = room.cells.slice(miniStart);
     return (
       <button type="button" key={room.room} className="growth-row" aria-pressed={isSelected}
         title={`${name}${room.tracked ? "" : " · 已移除"} · 查看近 ${rangeDays} 日`}
@@ -309,7 +329,8 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
           </span>
         </span>
         <span className="growth-mini" aria-hidden="true">
-          {room.cells.map((cell, index) => {
+          {miniCells.map((cell, i) => {
+            const index = miniStart + i;
             const missing = !cell.recorded;
             const zero = !missing && cell.value === 0;
             const isActiveBar = index === activeDayIndex;
@@ -321,7 +342,7 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                 }${isActiveBar && missing ? " active-missing" : ""}`}
                 style={missing ? undefined : { height: `${height}%` }}
                 title={`${dayParts(cell.day).md} ${missing
-                  ? (index === todayIndex && room.tracked ? "尚未同步" : "未记录")
+                  ? (index === todayIndex ? "待同步" : "未记录")
                   : `· +${numberText(cell.value)}`}`} />
             );
           })}
@@ -348,11 +369,11 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
         </div> : null}
 
         {followedRooms.length === 0
-          ? <GrowthState icon="trend" title="还没有关注的直播间"
-            text="关注主播并开始挂机后，这里会自动记录每天的粉丝牌亲密度。"
+          ? <GrowthState icon="trend" title="还没有监控的直播间"
+            text="监控主播并开始挂机后，这里会自动记录每天的粉丝牌亲密度。"
             action={onOpenMonitor ? "去直播总览" : ""} onAction={onOpenMonitor} />
           : <>
-            <section className="growth-panel card">
+            <section className={`growth-panel card${refreshing ? " refreshing" : ""}`} aria-busy={refreshing}>
               <div className="growth-kpis">
                 {selected ? (() => {
                   const selDay = cellAt(selected, activeDayIndex);
@@ -360,21 +381,21 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                     ? (isViewingToday
                       ? activeDaySub
                       : (Number.isFinite(selDay.last_at) ? `截至 ${chinaClock(selDay.last_at, false)}` : activeDaySub))
-                    : (isViewingToday ? "今日尚未同步" : "当日未记录");
+                    : (isViewingToday ? "待同步" : "未记录");
                   const selHasDays = Boolean(selected.recorded_days);
                   const selTotal = selected.recorded_total || 0;
                   return <>
                     <div className="growth-kpi">
                       <span className="growth-kpi-label">{activeDayHeading}亲密度</span>
                       <strong className="growth-kpi-value tnum">
-                        {!selDay.recorded ? "—" : `${selDay.value > 0 ? "+" : ""}${numberText(selDay.value)}`}
+                        {!selDay.recorded ? (isViewingToday ? "待同步" : "未记录") : `+${numberText(selDay.value)}`}
                       </strong>
                       <span className="growth-kpi-sub">{selDaySub}</span>
                     </div>
                     <div className="growth-kpi">
                       <span className="growth-kpi-label">近 {rangeDays} 日合计</span>
                       <strong className="growth-kpi-value tnum">
-                        {selHasDays ? `${selTotal > 0 ? "+" : ""}${numberText(selTotal)}` : "—"}
+                        {selHasDays ? `+${numberText(selTotal)}` : "未记录"}
                       </strong>
                       <span className="growth-kpi-sub">
                         {selected.medal_name ? `${selected.medal_name}${selected.level ? ` Lv.${selected.level}` : ""}` : `房间 ${selected.room}`}
@@ -383,35 +404,37 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                     <div className="growth-kpi">
                       <span className="growth-kpi-label">有效记录</span>
                       <strong className="growth-kpi-value tnum">{selected.recorded_days || 0}<small> / {days.length} 天</small></strong>
-                      <span className="growth-kpi-sub">未记录日期不补 0</span>
+                      <span className="growth-kpi-sub">未记录日期不补 +0</span>
                     </div>
                   </>;
                 })() : <>
                   <div className="growth-kpi">
                     <span className="growth-kpi-label">{activeDayHeading}获得</span>
                     <strong className="growth-kpi-value accent tnum">
-                      {activeDayHasRecords ? `${activeDayTotal > 0 ? "+" : ""}${numberText(activeDayTotal)}` : "—"}
+                      {activeDayHasRecords ? `+${numberText(activeDayTotal)}` : (isViewingToday ? "待同步" : "未记录")}
                     </strong>
                     <span className="growth-kpi-sub">{activeDaySub}</span>
                   </div>
                   <div className="growth-kpi">
                     <span className="growth-kpi-label">近 {rangeDays} 日累计</span>
                     <strong className="growth-kpi-value tnum">
-                      {recordedDays ? `${grandTotal > 0 ? "+" : ""}${numberText(grandTotal)}` : "—"}
+                      {recordedDays ? `+${numberText(grandTotal)}` : "未记录"}
                     </strong>
-                    <span className="growth-kpi-sub">{recordedDays ? `共记录 ${recordedDays} 天` : "暂无有效记录"}</span>
+                    <span className="growth-kpi-sub">{recordedDays ? `共记录 ${recordedDays} 天` : "未记录"}</span>
                   </div>
                   <div className="growth-kpi">
                     <span className="growth-kpi-label">有记录日均</span>
                     <strong className="growth-kpi-value tnum">
-                      {recordedDays ? `${average > 0 ? "+" : ""}${numberText(average)}` : "—"}
+                      {recordedDays ? `+${numberText(average)}` : "未记录"}
                     </strong>
-                    <span className="growth-kpi-sub tnum" title={`近 ${rangeDays} 天中只有 ${recordedDays} 天存在记录，未记录日期不补 0`}>按 {recordedDays} 个有记录日计{recordedDays < rangeDays ? "（非全周期）" : ""}</span>
+                    <span className="growth-kpi-sub tnum">
+                      按 {recordedDays} 个有记录日计
+                    </span>
                   </div>
                 </>}
               </div>
               <div className="growth-panel-head">
-                <div className="growth-panel-title" title={selected ? "该直播间每日观测峰值；点击任意日期柱条可切换当天明细" : "柱高为当日有记录直播间的合计；点击任意日期柱条可查看当天明细"}>
+                <div className="growth-panel-title" title={selected ? "该直播间每日观测峰值；点击任意日期柱条可切换当天明细" : "柱高为当前监控直播间的当日合计；点击任意日期柱条可查看当天明细"}>
                   {chartTitle}
                 </div>
                 <div className="growth-panel-note">
@@ -427,9 +450,16 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                   {selected && (
                     <button type="button" className="growth-link" onClick={() => setSelectedRoom(null)}>查看全部</button>
                   )}
-                  {isViewingToday && onSummary && (!selected || selected.tracked) && (
-                    <button type="button" className="growth-link" aria-haspopup="dialog" onClick={() => onSummary(selected?.room ?? null)}>
-                      {selected ? "升级预估" : "今日小结"}
+                  {onSummary && (!selected || selected.tracked) && (
+                    <button
+                      type="button"
+                      className="growth-link"
+                      aria-haspopup="dialog"
+                      disabled={!isViewingToday}
+                      title={isViewingToday ? "" : "仅支持查看今天"}
+                      onClick={() => { if (isViewingToday) onSummary(selected?.room ?? null); }}
+                    >
+                      {selected ? "升级预估" : "今日小结"}{!isViewingToday ? "（仅支持查看今天）" : ""}
                     </button>
                   )}
                   {onOpenActivity && (
@@ -448,19 +478,21 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                   const isToday = index === todayIndex;
                   const isSelectedDay = index === activeDayIndex;
                   const height = missing ? 0 : Math.max(zero ? 0 : 2, Math.round((value / maxChart) * 100));
-                  const coverage = data.coverage?.[day] || {};
+                  const recordedCount = followedRooms.reduce(
+                    (count, room) => count + (cellAt(room, index).recorded ? 1 : 0), 0
+                  );
+                  const totalTracked = followedRooms.length;
                   const parts = dayParts(day);
-                  const coverageText = !selected && coverage.rooms_recorded > 0
-                    && coverage.rooms_recorded < coverage.rooms_recordable
-                    ? ` · ${coverage.rooms_recorded}/${coverage.rooms_recordable}` : "";
+                  const coverageText = !selected && recordedCount > 0 && recordedCount < totalTracked
+                    ? ` · ${recordedCount}/${totalTracked}` : "";
                   const tip = missing
-                    ? `${parts.md} ${isToday ? "今天" : parts.week} · 暂无记录 · 点击查看当天`
+                    ? `${parts.md} ${isToday ? "今天" : parts.week} · ${isToday ? "待同步" : "未记录"} · 点击查看当天`
                     : (selected
                       ? `${parts.md} ${isToday ? "今天" : parts.week} · +${numberText(value)}`
-                      : `${parts.md} ${isToday ? "今天" : parts.week} · 合计 ${numberText(value)} · ${coverage.rooms_recorded}/${coverage.rooms_recordable} 间有记录`);
+                      : `${parts.md} ${isToday ? "今天" : parts.week} · 合计 +${numberText(value)} · ${recordedCount}/${totalTracked} 间有记录`);
                   const dayAriaLabel = isToday
-                    ? `今天${missing ? "，暂无记录" : `，${numberText(value)}`}`
-                    : `${parts.md} ${parts.week}${missing ? "，暂无记录" : `，${numberText(value)}`}`;
+                    ? `今天${missing ? "，待同步" : `，+${numberText(value)}`}`
+                    : `${parts.md} ${parts.week}${missing ? "，未记录" : `，+${numberText(value)}`}`;
                   return (
                     <button
                       type="button"
@@ -495,12 +527,31 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
                 })}
               </div>
               </div>
+              <div className="growth-legend">
+                <span className="growth-legend-item"><i className="swatch solid" aria-hidden="true" />增长</span>
+                <span className="growth-legend-item"><i className="swatch zero" aria-hidden="true" />+0</span>
+                <span className="growth-legend-item"><i className="swatch missing" aria-hidden="true" />未记录</span>
+                <span className="spacer" />
+                <details className="info-disclosure">
+                  <summary><Icon name="info" size={12} /><span>统计说明</span></summary>
+                  <div className="info-disclosure-body">
+                    <p>上方合计与柱图仅统计当前监控主播；未记录日期不补 +0。</p>
+                    {recordedDays < rangeDays && (
+                      <p>当前近 {rangeDays} 日中仅 {recordedDays} 天存在记录（非全周期）。</p>
+                    )}
+                    <p>升级预估取过去 7 天北京时间 23:55 至午夜有记录的日期，含 +0 日，不含今天。</p>
+                    {removedRooms.length > 0 && (
+                      <p>另有 {removedRooms.length} 位已移除主播的历史记录（近 {rangeDays} 日共 +{numberText(removedTotal)}），未计入上方合计。</p>
+                    )}
+                  </div>
+                </details>
+              </div>
             </section>
 
             <section className="growth-rooms card">
               <div className="growth-rooms-bar">
                 <span className="growth-rooms-summary">
-                  当前关注 {followedRooms.length} 位
+                  当前监控 {followedRooms.length} 位
                   {activeRooms.length < followedRooms.length ? ` · ${activeRooms.length} 位近 ${rangeDays} 日有增长` : ""}
                 </span>
                 {selected && onOpenActivity && (
@@ -517,14 +568,14 @@ function GrowthPage({ viewId, images = {}, onNeedAvatar, onOpenAccount, onOpenMo
               </div>
               <div className="growth-cols">
                 <span>直播间</span>
-                <span>近 {rangeDays} 日</span>
+                <span>近 {miniSpan} 日</span>
                 <span>{isViewingToday ? "今日" : activeParts.md}</span>
-                <span>合计</span>
+                <span>近 {rangeDays} 日合计</span>
               </div>
               {rowNodes.length ? rowNodes : (
                 <div className="growth-filter-empty">
                   <span>近 {rangeDays} 日暂无亲密度增长记录</span>
-                  <button type="button" className="btn sm" onClick={() => setOnlyGained(false)}>显示全部关注</button>
+                  <button type="button" className="btn sm" onClick={() => setOnlyGained(false)}>显示全部监控</button>
                 </div>
               )}
             </section>
@@ -573,7 +624,7 @@ function SupportTotals({ report, onRoom }) {
 
 function LevelEstimate({ report, roomId }) {
   const estimate = report.levels?.[roomId];
-  if (!estimate) return <p role="status">该主播已不在当前账号的关注列表中。</p>;
+  if (!estimate) return <p role="status">该主播已不在当前账号的监控列表中。</p>;
   const { remaining, level, sample_days: samples, average, days, name, reason } = estimate;
   return <>
     <div className="level-forecast">
@@ -596,7 +647,12 @@ function LevelEstimate({ report, roomId }) {
     </dl>
     {report.note && <p>{report.note}</p>}
     {reason && <p role="status">{reason}</p>}
-    <div className="workflow-inline-note">取过去 7 天中北京时间 23:55 至午夜有记录的日期，包含零增长日。今天不参与估算。实际进度受开播和平台结算影响。</div>
+    <details className="info-disclosure">
+      <summary><Icon name="info" size={12} /><span>估算口径说明</span></summary>
+      <div className="info-disclosure-body">
+        取过去 7 天中北京时间 23:55 至午夜有记录的日期，包含 +0 日，今天不参与估算。实际进度受开播与平台结算影响。
+      </div>
+    </details>
   </>;
 }
 

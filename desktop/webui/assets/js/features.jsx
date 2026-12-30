@@ -11,9 +11,9 @@ const PLAN_MODES = [
 
 const planModeLabel = (mode) => (PLAN_MODES.find((m) => m.key === mode) || PLAN_MODES[0]).label;
 const ROOM_SCOPE_OPTIONS = [
-  { key: "account", label: "按账号计划" },
-  { key: "notify", label: "只提醒" },
-  { key: "watch", label: "只看播" },
+  { key: "account", label: "跟随账号" },
+  { key: "notify", label: "仅开播提醒" },
+  { key: "watch", label: "仅自动观看" },
 ];
 const roomScopeLabel = (mode) => (ROOM_SCOPE_OPTIONS.find((item) => item.key === mode) || ROOM_SCOPE_OPTIONS[0]).label;
 
@@ -57,30 +57,46 @@ function ModeOptions({ value, onChange, disabled = false }) {
 
 function AccountPlanModal({ account, onClose, onRefresh, onOpenOnboarding, toast }) {
   const initialMode = PLAN_MODES.some((m) => m.key === account?.plan?.mode) ? account.plan.mode : "notify";
+  const wasInteract = initialMode === "interact";
+  const initialPaused = Boolean(account?.paused);
+  const running = Boolean(account?.running || account?.engine_active);
   const [mode, setMode] = useState(initialMode);
   const [daily, setDaily] = useState(account?.plan?.auto_daily_exp ?? account?.auto_daily_exp ?? true);
-  const [runChoice, setRunChoice] = useState("keep");
-  const [confirmed, setConfirmed] = useState(false);
-  const [paused, setPaused] = useState(Boolean(account?.paused));
+  const [startNow, setStartNow] = useState(false);
+  const [paused, setPaused] = useState(initialPaused);
+  const [confirmed, setConfirmed] = useState(wasInteract);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const running = Boolean(account?.running || account?.engine_active);
   const busyRef = useRef(false);
+
+  const needsConfirm = mode === "interact" && !wasInteract;
 
   const applyPlan = async () => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true); setError("");
     try {
+      const nextStartNow = running
+        ? null
+        : (startNow ? true : null);
       const result = await call("apply_account_plan", {
-        mode, auto_daily_exp: daily,
-        start_now: runChoice === "keep" ? null : runChoice === "start",
-        confirm_interactions: confirmed,
+        mode,
+        auto_daily_exp: daily,
+        start_now: nextStartNow,
+        confirm_interactions: wasInteract ? true : confirmed,
       }, account.id);
       if (!result?.ok) {
         setError(result?.error || "计划未保存，请重试。");
         if (result?.saved) await onRefresh();
         return;
+      }
+      if (paused !== initialPaused) {
+        const pauseRes = await call("set_account_paused", account.id, paused);
+        if (pauseRes?.ok === false) {
+          setError(pauseRes?.error || "计划已保存，但暂停状态未更新。");
+          await onRefresh();
+          return;
+        }
       }
       toast?.(result.message || "已保存运行计划");
       await onRefresh();
@@ -93,72 +109,51 @@ function AccountPlanModal({ account, onClose, onRefresh, onOpenOnboarding, toast
     }
   };
 
-  const togglePause = async () => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true); setError("");
-    try {
-      const result = await call("set_account_paused", account.id, !paused);
-      if (result?.ok === false) { setError(result?.error || "暂停状态修改失败"); return; }
-      setPaused(!paused);
-      await onRefresh();
-    } catch { setError("无法确认暂停状态，请刷新账号计划。"); }
-    finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  };
-
   return (
     <Modal title={`账号计划 · ${account?.name || ""}`}
-      desc="直播监控、每日签到与自动投币分别控制。切换查看账号不会改变这里或后台的运行状态。"
+      desc="直播监控、每日签到与自动投币分别控制，点击「保存并应用」后统一生效。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
         <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
-        <button type="button" className="btn primary" disabled={busy || (mode === "interact" && !confirmed)} onClick={applyPlan}>
+        <button type="button" className="btn primary" disabled={busy || (needsConfirm && !confirmed)} onClick={applyPlan}>
           {busy ? "正在应用…" : "保存并应用"}
         </button>
       </>}>
-      <ModeOptions value={mode} onChange={setMode} disabled={busy} />
-      {mode === "interact" && (
+      <ModeOptions value={mode} onChange={(nextMode) => {
+        setMode(nextMode);
+        if (nextMode !== "interact") setConfirmed(false);
+      }} disabled={busy} />
+      {needsConfirm && (
         <label className="workflow-confirm-check">
           <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} />
-          <span>我确认允许向此账号关注的直播间发送日常短句弹幕并佩戴粉丝牌。
+          <span>我确认允许向此账号监控的直播间发送日常短句弹幕并佩戴粉丝牌。
             <small>文案示例：「晚上好」「加油」「打卡」。直播点赞不会因此自动开启。</small>
           </span>
         </label>
       )}
       <div className="workflow-setting-card">
         <div className="workflow-switch-row">
-          <div className="grow"><b>每日签到</b><small>自动完成登录、观看与分享经验；自动投币沿用下方现有授权。</small></div>
+          <div className="grow"><b>每日签到</b><small>自动完成登录、观看与分享经验；自动投币沿用现有授权。</small></div>
           <Switch label="每日签到" checked={daily} disabled={busy} onChange={setDaily} />
         </div>
-        <div className="workflow-switch-row">
-          <div className="grow"><b>保存后的运行状态</b><small>默认保持现状，仅修改任务范围不会误停正在运行的账号。</small></div>
-          <div className="scope-segment compact" role="group" aria-label="保存后的运行状态">
-            {[["keep", "保持现状"], ["start", "立即启动"], ["stop", "停止运行"]].map(([key, label]) => (
-              <button type="button" key={key} aria-pressed={runChoice === key}
-                className={runChoice === key ? "active" : ""} disabled={busy}
-                onClick={() => setRunChoice(key)}>{label}</button>
-            ))}
+        {running ? (
+          <div className="workflow-switch-row">
+            <div className="grow"><b>暂停本号自动任务</b><small>暂停期间同时暂停直播监控与每日签到，保存后生效。</small></div>
+            <Switch label="暂停本号自动任务" checked={paused} disabled={busy} onChange={setPaused} />
           </div>
-        </div>
+        ) : (
+          <div className="workflow-switch-row">
+            <div className="grow"><b>保存后立即启动</b><small>{startNow ? "保存后立刻开启此账号的后台运行。" : "仅保存配置，保持当前未运行状态。"}</small></div>
+            <Switch label="保存后立即启动" checked={startNow} disabled={busy} onChange={setStartNow} />
+          </div>
+        )}
       </div>
       <div className="workflow-inline-note">
         当前自动投币：{account?.do_coin && daily ? `已授权每日最多 ${account.coin_target} 枚` : "已关闭"}（可在「设置 → 账号设置」单独授权或调低）。
       </div>
-      <div className="workflow-pause-bar">
-        <span className="grow">
-          {paused ? "本账号自动任务已暂停。" : running ? "此账号直播监控正在运行。" : "此账号直播监控当前未运行。"}
-          暂停时本号签到也一并暂停。
-        </span>
-        <button type="button" className="btn sm" onClick={togglePause} disabled={busy}>
-          {paused ? "恢复本号自动任务" : "暂停本号自动任务"}
-        </button>
-      </div>
       <div className="workflow-link-row">
         <button type="button" className="link-btn" disabled={busy}
           onClick={() => onOpenOnboarding?.(account.id, { mode, auto_daily_exp: daily })}>打开首次配置向导 ›</button>
-        <span className="workflow-hint">四步核对边界、范围、主播与启动</span>
+        <span className="workflow-hint">两步添加监控主播并选择运行方式</span>
       </div>
       {error && <div className="field-error" role="alert">{error}</div>}
     </Modal>
@@ -236,15 +231,19 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
     if (!preview?.token || invalidated || scopeBusy || loading) return;
     const options = { revive: Boolean(chosen.revive), danmaku: Boolean(chosen.danmaku), like: Boolean(chosen.like) };
     if (!options.revive && !options.danmaku && !options.like) return;
-    setInvalidated(true);
     const result = await call("confirm_room_tasks", preview.token, options, accountId);
     if (result?.needs_preview) {
+      setInvalidated(true);
       setPreview((current) => current ? { ...current, token: null } : current);
       setChosen({ revive: false, danmaku: false, like: false });
-      setError(result.error || "预览已失效，请重新预览后再确认。");
+      setError(result.error || "核对结果已过期，请重新检查后再确认。");
       return;
     }
-    if (!result?.ok) { setError(result?.error || "补做未完成，请核对后重试。"); return; }
+    if (!result?.ok) {
+      setError(result?.error || "执行未完成，请检查状态后重试。");
+      return;
+    }
+    setInvalidated(true);
     toast?.(result.message || "所选互动已确认执行");
     await onRefresh();
     onClose();
@@ -277,7 +276,7 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
   } else if (invalidated) {
     mainAction = <button type="button" className="btn primary" disabled={busy || loading} onClick={loadPreview}>重新预览</button>;
   } else if (kind === "safety") {
-    mainAction = <button type="button" className="btn primary" disabled={busy} onClick={() => onOpenSafety(accountId, roomId)}>查看原因与恢复</button>;
+    mainAction = <button type="button" className="btn primary" disabled={busy} onClick={() => { onClose(); onOpenSafety(accountId, roomId); }}>查看原因与恢复</button>;
   } else if (kind === "inactive") {
     mainAction = (
       <button type="button" className="btn primary" disabled={busy || loading} onClick={() => runBusy(async () => {
@@ -309,8 +308,8 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
   }
 
   return (
-    <Modal title={`预览补做 · ${preview?.name || "直播间"}`}
-      desc="先只读核对本次将执行的动作与文案，确认后才会写入。取消不会发送弹幕、点赞或扣费。"
+    <Modal title={`补做互动 · ${preview?.name || "直播间"}`}
+      desc="核对本次将执行的互动与弹幕文案，确认后才会发送；取消不会执行任何操作。"
       wide className="workflow-modal" busy={busy || scopeBusy} onClose={onClose} actions={<>
         <button type="button" className="btn" onClick={onClose} disabled={busy || scopeBusy}>{locked ? "关闭" : "取消"}</button>
         {mainAction}
@@ -362,7 +361,7 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
       {error && <div className="field-error" role="alert">{error}</div>}
       {preview && (
         <div className="workflow-link-row">
-          <button type="button" className="link-btn" disabled={busy || loading || scopeBusy} onClick={loadPreview}>仅核对进度（重新预览）</button>
+          <button type="button" className="link-btn" disabled={busy || loading || scopeBusy} onClick={loadPreview}>重新检查进度</button>
           <span className="workflow-hint">已选 {selectedCount} 项 · 确认仅本次有效</span>
         </div>
       )}
@@ -500,6 +499,12 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
   const [submitted, setSubmitted] = useState(null);
   const genRef = useRef(0);
   const busyRef = useRef(false);
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; };
+  }, []);
 
   const load = useCallback(async (q, like) => {
     const gen = ++genRef.current;
@@ -509,7 +514,21 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
       if (gen !== genRef.current) return;
       if (!result?.ok) { setPreview(null); setSelected([]); setError(result?.error || "暂时无法生成投币预览"); return; }
       setPreview(result);
-      setSelected((result.candidates || []).slice(0, result.quantity).map((item) => item.aid));
+      const candidates = result.candidates || [];
+      const validIds = new Set(candidates.map((item) => item.aid));
+      setSelected((prev) => {
+        const kept = prev.filter((id) => validIds.has(id)).slice(0, result.quantity);
+        if (kept.length >= result.quantity) return kept;
+        const seen = new Set(kept);
+        for (const item of candidates) {
+          if (kept.length >= result.quantity) break;
+          if (!seen.has(item.aid)) {
+            kept.push(item.aid);
+            seen.add(item.aid);
+          }
+        }
+        return kept;
+      });
     } catch {
       if (gen === genRef.current) { setPreview(null); setError("无法连接投币预览服务，未执行任何操作。"); }
     } finally {
@@ -546,16 +565,25 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
       }
       setSubmitted(result);
       toast?.("投币已提交，待平台核对到账");
+      call("refresh_daily", accountId)
+        .then(() => { if (aliveRef.current) onRefresh?.(); })
+        .catch(() => { if (aliveRef.current) onRefresh?.(); });
     } catch {
-      setSubmitted({ message: "未收到提交结果" });
+      setSubmitted({ ok: false, message: "未收到提交结果" });
     } finally {
       busyRef.current = false; setBusy(false);
     }
   };
 
+  const remainingPlatform = preview
+    ? (preview.remaining_platform ?? Math.max(0, 5 - (preview.coins_count || 0)))
+    : 5;
+  const maxAllowedCoins = preview
+    ? Math.max(0, Math.min(Number(preview.balance ?? 5), Number(remainingPlatform)))
+    : 5;
   const lockedControls = busy || Boolean(submitted);
   return (
-    <Modal title="预览视频投币" desc="硬币是真实资产。投币独立于每日签到，每次数量、候选与点赞选项都需重新核对。"
+    <Modal title="视频投币" desc="投币会消耗 B 站硬币且不可撤回，请核对数量与视频。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
         {submitted ? (
           <>
@@ -590,11 +618,15 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
         <div className="workflow-coin-control-group" role="group" aria-label="本次投币数量">
           <span>本次数量</span>
           <div className="scope-segment compact">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button type="button" key={n} disabled={lockedControls}
-                aria-pressed={quantity === n} className={quantity === n ? "active" : ""}
-                onClick={() => setQuantity(n)}>{n} 枚</button>
-            ))}
+            {[1, 2, 3, 4, 5].map((n) => {
+              const overCap = Boolean(preview) && n > maxAllowedCoins;
+              return (
+                <button type="button" key={n} disabled={lockedControls || overCap}
+                  title={overCap ? `超出当前可投上限（${maxAllowedCoins} 枚）` : undefined}
+                  aria-pressed={quantity === n} className={quantity === n ? "active" : ""}
+                  onClick={() => setQuantity(n)}>{n} 枚</button>
+              );
+            })}
           </div>
         </div>
         <label className="workflow-inline-check">
@@ -606,13 +638,13 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
         <Receipt pairs={[
           ["执行账号", `${preview.account_name || accountName}（仅此账号）`],
           ["硬币余额", `${preview.balance} 枚`],
-          ["今日已投", `${preview.coins_count} / 5 枚（剩余平台额度 ${preview.remaining_platform ?? Math.max(0, 5 - preview.coins_count)} 枚）`],
+          ["今日已投", `${preview.coins_count} / 5 枚（剩余平台额度 ${remainingPlatform} 枚）`],
           ["本次有效上限", preview.quantity !== preview.requested_quantity
             ? `请求 ${preview.requested_quantity} 枚 → 实际可投 ${preview.quantity} 枚`
             : `${preview.quantity} 枚（预计 +${preview.quantity * 10} 经验）`],
         ]} />
       )}
-      {loading && <div className="workflow-loading"><Icon name="refresh" size={14} className="spin" />正在按当前数量与点赞选项重新核对候选…</div>}
+      {loading && <div className="workflow-loading"><Icon name="refresh" size={14} className="spin" />正在按当前数量与点赞选项核对候选…</div>}
       {preview && !submitted && (
         <>
           <div className="workflow-candidate-head">
@@ -626,7 +658,7 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
                 <label key={video.aid} className={`workflow-candidate ${checked ? "checked" : ""}`}>
                   <input type="checkbox" checked={checked} disabled={lockedControls}
                     onChange={() => toggleCandidate(video.aid)} />
-                  <span className="grow"><b>{video.title}</b><small>{video.author || "未知 UP 主"} · {video.source === "oshi" ? "关注/粉丝牌主播" : "热门候选"}</small></span>
+                  <span className="grow"><b>{video.title}</b><small>{video.author || "未知 UP 主"} · {video.source === "oshi" ? "监控/粉丝牌主播" : "热门候选"}</small></span>
                 </label>
               );
             })}
@@ -636,9 +668,9 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
       {notice && <div className="workflow-inline-warn">{notice}</div>}
       {error && <div className="field-error" role="alert">{error}</div>}
       {submitted && (
-        <div className="notice neutral" role="status">
-          <Icon name="check" size={14} />
-          <span className="notice-body"><b>{submitted.ok ? "已提交，尚未确认扣币与到账" : "提交结果未知，请先核对"}</b><small>{submitted.message}。请稍后核对平台经验，不要重复提交。</small></span>
+        <div className={`notice ${submitted.ok ? "neutral" : "warn"}`} role="status">
+          <Icon name={submitted.ok ? "check" : "alert"} size={14} />
+          <span className="notice-body"><b>{submitted.ok ? "已提交，等待平台核对到账" : "提交结果未知，请先核对"}</b><small>{submitted.message}。请稍后核对平台经验，不要重复提交。</small></span>
         </div>
       )}
     </Modal>
@@ -688,17 +720,44 @@ function OnboardingModal({ accountId, accountName, initialMode = "notify", initi
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const steps = ["边界", "范围与签到", "关注主播", "核对启动"];
+  const steps = ["添加监控主播", "选择运行方式并开始"];
+
+  const isInDraft = (item) => {
+    const room = Number(item?.room || item?.room_id);
+    const uid = Number(item?.uid);
+    return draft.some((d) => (room > 0 && Number(d.room) === room) || (uid > 0 && Number(d.uid) === uid));
+  };
 
   const addDraft = (member) => {
     const room = Number(member?.room || member?.room_id);
     const uid = Number(member?.uid);
     const name = String(member?.name || "").trim();
-    if (!room || !uid || !name) { setError("该主播资料不完整，无法加入草稿。"); return; }
-    if (draft.some((item) => item.room === room || item.name === name)) { setError(`「${name}」已在草稿中。`); return; }
+    if (!room || !uid || !name) { setError("该主播资料不完整或未开通直播间。"); return; }
+    if (isInDraft(member)) {
+      setMatches([]); setQuery("");
+      return;
+    }
     setError("");
-    setDraft((current) => [...current, { name, uid, room }]);
+    setDraft((current) => {
+      if (current.some((d) => Number(d.room) === room || Number(d.uid) === uid)) return current;
+      return [...current, { name, uid, room }];
+    });
     setMatches([]); setQuery("");
+  };
+
+  const addAllMedals = () => {
+    const additions = [];
+    for (const item of medals.items) {
+      const room = Number(item?.room || item?.room_id);
+      const uid = Number(item?.uid);
+      const name = String(item?.name || "").trim();
+      if (room > 0 && uid > 0 && name && !isInDraft(item) && !additions.some((a) => a.room === room || a.uid === uid)) {
+        additions.push({ name, uid, room });
+      }
+    }
+    if (!additions.length) return;
+    setError("");
+    setDraft((current) => [...current, ...additions]);
   };
 
   const searchAnchor = async () => {
@@ -726,7 +785,7 @@ function OnboardingModal({ accountId, accountName, initialMode = "notify", initi
     } catch { setMedals({ open: true, loading: false, items: [], error: "读取粉丝牌失败" }); }
   };
 
-  const cancel = async () => {
+  const skipForever = async () => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true);
     try { await call("skip_onboarding", accountId); } catch {}
@@ -735,15 +794,19 @@ function OnboardingModal({ accountId, accountName, initialMode = "notify", initi
 
   const next = async () => {
     setError("");
-    if (step === 1 && mode === "interact" && !confirmed) { setError("请勾选确认公开弹幕授权后再继续。"); return; }
-    if (step < 3) { setStep(step + 1); return; }
+    if (step === 0) { setStep(1); return; }
+    if (mode === "interact" && !confirmed) { setError("请勾选确认日常弹幕授权后再开始。"); return; }
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true);
     try {
       const result = await call("complete_onboarding", {
         mode, auto_daily_exp: daily, start_now: startNow, confirm_interactions: confirmed, members: draft,
       }, accountId);
-      if (!result?.ok) { setError(result?.error || "保存失败，请核对后重试"); return; }
+      if (!result?.ok) {
+        setError(result?.error || "保存失败，请核对后重试");
+        if (result?.saved) await onRefresh();
+        return;
+      }
       toast?.(result.message || "首次配置已完成");
       await onRefresh();
       onClose();
@@ -752,14 +815,15 @@ function OnboardingModal({ accountId, accountName, initialMode = "notify", initi
   };
 
   const nextDisabled = busy || searching || (step === 1 && mode === "interact" && !confirmed);
+  const addableMedalCount = medals.items.filter((item) => Number(item?.room || item?.room_id) > 0 && !isInDraft(item)).length;
   return (
     <Modal title={`首次配置 · ${accountName || "新账号"}`}
-      desc={`第 ${step + 1} 步 / 共 4 步 · ${steps[step]}。本次修改在确认后生效，现有任务仍按原计划运行。`}
-      wide className="workflow-modal" busy={busy} onClose={cancel} actions={<>
-        <button type="button" className="btn ghost" onClick={cancel} disabled={busy}>稍后设置</button>
-        {step > 0 && <button type="button" className="btn" onClick={() => { setError(""); setStep(step - 1); }} disabled={busy}>上一步</button>}
+      desc={`第 ${step + 1} 步 / 共 2 步 · ${steps[step]}`}
+      wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
+        <button type="button" className="btn ghost" onClick={skipForever} disabled={busy}>暂不引导</button>
+        {step > 0 && <button type="button" className="btn" onClick={() => { setError(""); setStep(0); }} disabled={busy}>上一步</button>}
         <button type="button" className="btn primary" disabled={nextDisabled} onClick={next}>
-          {busy ? "正在保存…" : step === 3 ? (startNow ? "确认并启动" : "确认保存") : "下一步"}
+          {busy ? "正在保存…" : step === 1 ? (startNow ? "保存并开始" : "仅保存配置") : "下一步"}
         </button>
       </>}>
       <div className="onboarding-steps" aria-label="首次配置进度">
@@ -770,93 +834,89 @@ function OnboardingModal({ accountId, accountName, initialMode = "notify", initi
         ))}
       </div>
       {step === 0 && (
-        <div className="workflow-onboard-intro">
-          <p className="workflow-p">欢迎加入。新登录的账号默认只保留最克制的边界，后续每一步都由你明确确认后才会执行。</p>
-          <Receipt pairs={[
-            ["自动进入直播间", "默认关闭，需你在下一步选择"],
-            ["弹幕 / 点亮牌子", "选择「观看与互动」并勾选授权后才会开启"],
-            ["自动点赞 / 自动投币", "均保持关闭，需后续单独手动授权"],
-            ["已有关注", "保留原关注与房间范围，可在此添加主播"],
-          ]} />
-        </div>
-      )}
-      {step === 1 && (
-        <div>
-          <ModeOptions value={mode} onChange={setMode} disabled={busy} />
-          <div className="workflow-setting-card single">
-            <div className="workflow-switch-row">
-              <div className="grow"><b>每日签到</b><small>登录、观看与分享经验，最多 +15 经验，不包含投币。</small></div>
-              <Switch label="开启每日签到" onChange={setDaily} checked={daily} disabled={busy} />
-            </div>
-          </div>
-          {mode === "interact" && (
-            <label className="workflow-confirm-check">
-              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} />
-              <span>我确认允许发送日常短句弹幕并佩戴粉丝牌。<small>未勾选时无法进入下一步。</small></span>
-            </label>
-          )}
-        </div>
-      )}
-      {step === 2 && (
         <div>
           <form className="field-row workflow-tight-top" onSubmit={(e) => { e.preventDefault(); searchAnchor(); }}>
             <input className="input" value={query} onChange={(e) => { setQuery(e.target.value); setMatches([]); }}
               placeholder="输入主播昵称、房间号或链接" aria-label="查找主播加入草稿" disabled={busy || searching} />
             <button type="submit" className="btn" disabled={busy || searching || !query.trim()}>{searching ? "查找中…" : "查找加入"}</button>
-            <button type="button" className="btn" onClick={toggleMedals} disabled={busy}>{medals.open ? "收起粉丝牌" : "从粉丝牌选"}</button>
+            <button type="button" className="btn" onClick={toggleMedals} disabled={busy}>{medals.open ? "收起粉丝牌" : "从粉丝牌多选"}</button>
           </form>
           {matches.length > 0 && (
             <div className="workflow-medal-box">
-              <div className="workflow-inline-note">请选择要加入的主播</div>
-              {matches.map((item) => (
-                <button key={item.uid} type="button" className="workflow-medal-item"
-                  disabled={!(item.room || item.room_id)} onClick={() => addDraft(item)}>
-                  <span className="grow"><b>{item.name}</b><small>UID {item.uid} · {item.room || item.room_id || "未开通直播间"}</small></span>
-                  <span className="link-btn">+ 加入</span>
-                </button>
-              ))}
+              <div className="workflow-inline-note">点击要加入的主播</div>
+              {matches.map((item) => {
+                const hasRoom = Boolean(Number(item.room || item.room_id) > 0);
+                const added = isInDraft(item);
+                return (
+                  <button key={item.uid} type="button" className="workflow-medal-item"
+                    disabled={!hasRoom || added || busy} onClick={() => addDraft(item)}>
+                    <span className="grow"><b>{item.name}</b><small>UID {item.uid} · {hasRoom ? (item.room || item.room_id) : "未开通直播间"}</small></span>
+                    <span className="link-btn">{!hasRoom ? "不可用" : added ? "已添加" : "+ 加入"}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
           {medals.open && (
             <div className="workflow-medal-box">
               {medals.loading ? <div className="workflow-inline-note">正在读取粉丝牌…</div>
                 : medals.error ? <div className="field-error">{medals.error}</div>
-                  : medals.items.map((item) => (
-                    <button type="button" key={item.uid} className="workflow-medal-item" onClick={() => addDraft(item)}>
-                      <span className="grow"><b>{item.name}</b><small>{item.medal_name} Lv.{item.level}</small></span>
-                      <span className="link-btn">{draft.some((d) => Number(d.uid) === Number(item.uid)) ? "已加入" : "+ 加入"}</span>
-                    </button>
-                  ))}
+                  : <>
+                    {addableMedalCount > 1 && (
+                      <div className="workflow-candidate-head">
+                        <span className="workflow-inline-note">可一键加入全部未添加主播</span>
+                        <button type="button" className="link-btn" onClick={addAllMedals} disabled={busy}>全选加入 ({addableMedalCount})</button>
+                      </div>
+                    )}
+                    {medals.items.map((item) => {
+                      const hasRoom = Boolean(Number(item.room || item.room_id) > 0);
+                      const added = isInDraft(item);
+                      return (
+                        <button type="button" key={item.uid} className="workflow-medal-item"
+                          disabled={!hasRoom || added || busy} onClick={() => addDraft(item)}>
+                          <span className="grow"><b>{item.name}</b><small>{item.medal_name} Lv.{item.level}{!hasRoom ? " · 未开通直播间" : ""}</small></span>
+                          <span className="link-btn">{!hasRoom ? "不可用" : added ? "已添加" : "+ 加入"}</span>
+                        </button>
+                      );
+                    })}
+                  </>}
             </div>
           )}
-          <div className="workflow-candidate-head"><b>关注草稿（{draft.length}）</b><span>完成时写入此账号关注列表，不影响其他账号</span></div>
+          <div className="workflow-candidate-head"><b>监控草稿（{draft.length}）</b><span>完成后写入此账号监控列表</span></div>
           <div className="workflow-draft-list">
             {draft.length ? draft.map((item) => (
               <div key={item.room} className="workflow-draft-item">
                 <span className="grow"><b>{item.name}</b><small>房间 {item.room} · UID {item.uid}</small></span>
                 <button type="button" className="btn ghost sm" disabled={busy || existing.has(item.room)}
-                  onClick={() => setDraft(draft.filter((entry) => entry.room !== item.room))}>{existing.has(item.room) ? "已关注" : "移除"}</button>
+                  onClick={() => setDraft(draft.filter((entry) => entry.room !== item.room))}>{existing.has(item.room) ? "已监控" : "移除"}</button>
               </div>
-            )) : <div className="workflow-inline-note">尚未选择主播，也可以先保存账号计划，稍后在直播总览添加。</div>}
+            )) : <div className="workflow-inline-note">暂未选择主播，也可直接下一步稍后在直播总览添加。</div>}
           </div>
         </div>
       )}
-      {step === 3 && (
+      {step === 1 && (
         <div>
-          <Receipt pairs={[
-            ["当前账号", accountName || accountId],
-            ["关注主播", draft.length ? `${draft.map((d) => d.name).join("、")}（共 ${draft.length} 位）` : "暂不添加"],
-            ["直播计划", planModeLabel(mode)],
-            ["公开发言", mode === "interact" ? "允许日常短句弹幕与点亮粉丝牌" : "不发送弹幕或点亮"],
-            ["每日签到", daily ? "开启登录、观看、分享（不投币）" : "关闭"],
-            ["自动点赞 / 投币", "均关闭"],
-          ]} />
+          <ModeOptions value={mode} onChange={(nextMode) => {
+            setMode(nextMode);
+            if (nextMode !== "interact") setConfirmed(false);
+          }} disabled={busy} />
+          <div className="workflow-inline-note">默认关闭自动点赞与自动投币，可随时在设置中单独调整。</div>
           <div className="workflow-setting-card single">
             <div className="workflow-switch-row">
-              <div className="grow"><b>保存后立即启动</b><small>{startNow ? "按上方范围开始后台计划。" : "仅保存配置，保持当前运行状态不变。"}</small></div>
+              <div className="grow"><b>每日签到</b><small>登录、观看与分享经验（最多 +15，不含投币）。</small></div>
+              <Switch label="开启每日签到" onChange={setDaily} checked={daily} disabled={busy} />
+            </div>
+            <div className="workflow-switch-row">
+              <div className="grow"><b>保存后立即启动</b><small>{startNow ? "按上方范围开始后台计划。" : "仅保存配置，暂不启动挂机。"}</small></div>
               <Switch label="保存后立即启动" checked={startNow} onChange={setStartNow} disabled={busy} />
             </div>
           </div>
+          {mode === "interact" && (
+            <label className="workflow-confirm-check">
+              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} />
+              <span>我确认允许发送日常短句弹幕并佩戴粉丝牌。<small>未勾选时无法开始。</small></span>
+            </label>
+          )}
         </div>
       )}
       {error && <div className="field-error" role="alert">{error}</div>}
@@ -864,13 +924,23 @@ function OnboardingModal({ accountId, accountName, initialMode = "notify", initi
   );
 }
 
+function todayIsoChina() {
+  return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+}
+
 function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom }) {
+  const initialKey = JSON.stringify({
+    accountId: initialFilters.accountId || "",
+    room: initialFilters.room ? String(initialFilters.room) : "",
+    day: initialFilters.day || "",
+  });
   const [accountFilter, setAccountFilter] = useState(initialFilters.accountId || "all");
   const [roomFilter, setRoomFilter] = useState(initialFilters.room ? String(initialFilters.room) : "");
   const [dayFilter, setDayFilter] = useState(initialFilters.day || "");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [events, setEvents] = useState([]);
+  const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [partialWarn, setPartialWarn] = useState("");
@@ -879,10 +949,11 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    setAccountFilter(initialFilters.accountId || "all");
-    setRoomFilter(initialFilters.room ? String(initialFilters.room) : "");
-    setDayFilter(initialFilters.day || "");
-  }, [initialFilters]);
+    const parsed = JSON.parse(initialKey);
+    setAccountFilter(parsed.accountId || "all");
+    setRoomFilter(parsed.room);
+    setDayFilter(parsed.day);
+  }, [initialKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -892,7 +963,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
       const targets = accountFilter && accountFilter !== "all"
         ? [accountFilter]
         : sources.map((item) => item.id);
-      if (!targets.length) { setEvents([]); setLoading(false); return; }
+      if (!targets.length) { setEvents([]); setTruncated(false); setLoading(false); return; }
       try {
         const filters = {
           room: roomFilter.trim(), day: dayFilter, source: sourceFilter,
@@ -912,6 +983,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
           for (const item of res.events || []) merged.push({ ...item, account_id: item.account_id || targets[index] });
         });
         merged.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+        setTruncated(merged.length > 200);
         setEvents(merged.slice(0, 200));
         if (failedNames.length === targets.length) setError("运行记录读取失败，请稍后重试。");
         else if (failedNames.length) setPartialWarn(`部分账号记录暂不可读：${failedNames.join("、")}（已显示其余账号记录）`);
@@ -925,6 +997,7 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
   const clearFilters = () => {
     setAccountFilter("all"); setRoomFilter(""); setDayFilter(""); setSourceFilter("all"); setStatusFilter("all");
   };
+  const todayStr = todayIsoChina();
   const hasFilter = accountFilter !== "all" || roomFilter || dayFilter || sourceFilter !== "all" || statusFilter !== "all";
   const accountName = (id) => accounts.find((a) => a.id === id)?.name || (accounts.length === 1 ? accounts[0].name : "当前账号");
   const formatTs = (ts) => {
@@ -934,6 +1007,14 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
     const day = stamp.slice(0, 10) === china(Date.now()).slice(0, 10) ? "今天" : stamp.slice(5, 10);
     return day + " " + stamp.slice(11, 16);
   };
+  const roomOptions = [];
+  const seenRooms = new Set();
+  for (const item of events) {
+    if (item.room && !seenRooms.has(String(item.room))) {
+      seenRooms.add(String(item.room));
+      roomOptions.push({ room: String(item.room), name: item.name || `房间 ${item.room}` });
+    }
+  }
 
   return (
     <div className="activity-panel">
@@ -942,6 +1023,32 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
           <span className="group-head-title">筛选运行记录</span>
           {hasFilter && <button type="button" className="link-btn" onClick={clearFilters}>清除筛选</button>}
         </header>
+        <div className="activity-quick-filters" role="group" aria-label="快捷筛选">
+          <button type="button"
+            className={`activity-chip${statusFilter === "all" && !dayFilter ? " active" : ""}`}
+            aria-pressed={statusFilter === "all" && !dayFilter}
+            onClick={() => { setStatusFilter("all"); setDayFilter(""); }}>
+            全部
+          </button>
+          <button type="button"
+            className={`activity-chip${statusFilter === "attention" ? " active" : ""}`}
+            aria-pressed={statusFilter === "attention"}
+            onClick={() => setStatusFilter((cur) => (cur === "attention" ? "all" : "attention"))}>
+            需关注
+          </button>
+          <button type="button"
+            className={`activity-chip${statusFilter === "failed" ? " active" : ""}`}
+            aria-pressed={statusFilter === "failed"}
+            onClick={() => setStatusFilter((cur) => (cur === "failed" ? "all" : "failed"))}>
+            未完成
+          </button>
+          <button type="button"
+            className={`activity-chip${dayFilter === todayStr ? " active" : ""}`}
+            aria-pressed={dayFilter === todayStr}
+            onClick={() => setDayFilter((cur) => (cur === todayStr ? "" : todayStr))}>
+            今天
+          </button>
+        </div>
         <div className="workflow-activity-filters">
           <label><span>账号</span>
             <select className="input" value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)}>
@@ -949,8 +1056,14 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
               {accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
-          <label><span>房间号</span>
-            <input className="input" value={roomFilter} onChange={(e) => setRoomFilter(e.target.value)} placeholder="全部房间" inputMode="numeric" />
+          <label><span>主播 / 房间号</span>
+            <input className="input" list="activity-room-hints" value={roomFilter}
+              onChange={(e) => setRoomFilter(e.target.value)} placeholder="全部房间" inputMode="numeric" />
+            <datalist id="activity-room-hints">
+              {roomOptions.map((opt) => (
+                <option key={opt.room} value={opt.room}>{opt.name}</option>
+              ))}
+            </datalist>
           </label>
           <label><span>日期（北京时间）</span>
             <input type="date" className="input" value={dayFilter} onChange={(e) => setDayFilter(e.target.value)} />
@@ -962,15 +1075,19 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
           </label>
           <label><span>结果</span>
             <select className="input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="all">全部</option><option value="attention">需关注</option><option value="waiting">待确认</option><option value="confirmed">已确认</option>
+              <option value="all">全部</option>
+              <option value="attention">需关注</option>
+              <option value="failed">未完成</option>
+              <option value="waiting">待确认</option>
+              <option value="confirmed">已确认</option>
             </select>
           </label>
         </div>
       </section>
       <div className="workflow-activity-summary">
-        <span>「已确认」表示该操作或状态已核实。连接恢复后，经验和亲密度仍需单独核对。</span>
+        <span>「已确认」表示该操作或状态已核实。经验和亲密度仍需以平台结算为准。</span>
         <span className="spacer" />
-        <span className="tnum">{loading ? "读取中…" : `显示 ${events.length} 条`}</span>
+        <span className="tnum">{loading ? "读取中…" : `显示 ${events.length} 条${truncated ? "（仅显示最近 200 条）" : ""}`}</span>
         <button type="button" className="link-btn" disabled={loading} onClick={() => setReload((n) => n + 1)}>刷新</button>
       </div>
       {error && <div className="banner" role="alert"><Icon name="alert" size={14} /><span>{error}</span></div>}
@@ -1003,7 +1120,13 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
                   </div>
                   {item.detail && <div className="workflow-activity-detail">{item.detail}</div>}
                   <div className="workflow-activity-meta">
-                    <span>{item.room ? `${item.name ? `${item.name} · ` : ""}房间 ${item.room}` : "账号级事件"}</span>
+                    {item.room ? (
+                      <button type="button" className="link-btn" onClick={() => setRoomFilter(String(item.room))}>
+                        {item.name ? `${item.name} · ` : ""}房间 {item.room}
+                      </button>
+                    ) : (
+                      <span>账号与系统</span>
+                    )}
                     {item.room && onOpenRoom && (
                       <button type="button" className="link-btn" onClick={() => onOpenRoom(item.room, item.account_id)}>查看房间 →</button>
                     )}
@@ -1016,8 +1139,8 @@ function ActivityPanel({ accounts = [], viewId, initialFilters = {}, onOpenRoom 
       ) : (
         <div className="empty card workflow-activity-empty">
           <Icon name="clock" size={24} />
-          <strong>没有符合条件的运行记录</strong>
-          <span>调整筛选条件，或等待后台产生运行记录。</span>
+          <strong>{hasFilter ? "筛选无结果" : "尚无记录"}</strong>
+          <span>{hasFilter ? "当前筛选条件下没有匹配的记录，可尝试调整或清除筛选。" : "等待后台产生运行记录，任务执行后会汇总在这里。"}</span>
           {hasFilter && <button type="button" className="btn sm" onClick={clearFilters}>清除全部筛选</button>}
         </div>
       )}

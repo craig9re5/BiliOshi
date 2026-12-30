@@ -229,8 +229,8 @@ const PAGE_HTML = String.raw`<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="ビリ推し" />
-<title>ビリ推し · 只读看板</title>
+<meta name="apple-mobile-web-app-title" content="BiliOshi" />
+<title>BiliOshi · 只读看板</title>
 <style>
   :root {
     --bg: #f6f7f6;
@@ -238,7 +238,7 @@ const PAGE_HTML = String.raw`<!doctype html>
     --surface-sunk: #eef1ef;
     --ink: #171d1b;
     --ink-2: #4c5854;
-    --ink-3: #788480;
+    --ink-3: #596662;
     --line: rgba(23, 29, 27, 0.1);
     --accent: #2d6763;
     --accent-soft: rgba(45, 103, 99, 0.12);
@@ -283,7 +283,7 @@ const PAGE_HTML = String.raw`<!doctype html>
   .wrap {
     max-width: 680px;
     margin: 0 auto;
-    padding: 14px 14px 40px;
+    padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   }
   .topbar {
     display: flex;
@@ -296,6 +296,7 @@ const PAGE_HTML = String.raw`<!doctype html>
     display: flex;
     align-items: baseline;
     gap: 8px;
+    min-width: 0;
   }
   .brand h1 {
     margin: 0;
@@ -306,25 +307,46 @@ const PAGE_HTML = String.raw`<!doctype html>
   .brand span {
     font-size: 12px;
     color: var(--ink-3);
+    white-space: nowrap;
   }
   .actions {
     display: flex;
+    align-items: center;
     gap: 8px;
+    flex-shrink: 0;
+  }
+  .action-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--line);
+    margin: 0 2px;
   }
   button {
     font: inherit;
     font-size: 13px;
+    min-height: 44px;
     border-radius: 10px;
     border: 1px solid var(--line);
     background: var(--surface);
     color: var(--ink);
-    padding: 6px 12px;
+    padding: 8px 14px;
     cursor: pointer;
   }
   button.primary {
     background: var(--accent);
     border-color: transparent;
     color: #ffffff;
+    font-weight: 600;
+  }
+  button.ghost {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--ink-2);
+  }
+  button.danger-btn {
+    background: var(--danger-soft);
+    border-color: transparent;
+    color: var(--danger);
     font-weight: 600;
   }
   button:disabled { opacity: 0.55; cursor: default; }
@@ -375,7 +397,8 @@ const PAGE_HTML = String.raw`<!doctype html>
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 12px;
+    min-height: 44px;
+    padding: 8px 14px;
     border-radius: 999px;
     border: 1px solid var(--line);
     background: var(--surface);
@@ -505,11 +528,14 @@ const PAGE_HTML = String.raw`<!doctype html>
   }
   .task-chip {
     font-size: 11px;
-    padding: 2px 7px;
+    padding: 3px 7px;
     border-radius: 6px;
     background: var(--surface-sunk);
     color: var(--ink-3);
     font-variant-numeric: tabular-nums;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
   }
   .task-chip.done {
     background: var(--live-soft);
@@ -553,6 +579,13 @@ const PAGE_HTML = String.raw`<!doctype html>
     border-radius: 8px 8px 0 0;
     min-height: 4px;
   }
+  .g-fill.zero {
+    height: 2px !important;
+    min-height: 2px;
+    background: var(--ink-3);
+    opacity: 0.55;
+    border-radius: 2px;
+  }
   .g-fill.empty {
     height: 0 !important;
     min-height: 0;
@@ -575,22 +608,40 @@ const PAGE_HTML = String.raw`<!doctype html>
     font-size: 13px;
     color: var(--ink-2);
   }
-  input[type="password"] {
-    width: 100%;
-    height: 40px;
+  .field-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-2);
+    margin-bottom: 6px;
+  }
+  .input-group {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  input[type="password"],
+  input[type="text"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 44px;
     padding: 0 12px;
     border-radius: 10px;
     border: 1px solid var(--line);
     background: var(--surface-sunk);
     color: var(--ink);
     font: inherit;
-    font-size: 14px;
-    margin-bottom: 10px;
+    font-size: 16px;
+  }
+  .toggle-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
   .err {
     color: var(--danger);
-    font-size: 12px;
-    margin-top: 8px;
+    font-size: 13px;
+    margin-top: 10px;
   }
   .empty {
     text-align: center;
@@ -605,7 +656,19 @@ const PAGE_HTML = String.raw`<!doctype html>
 <script>
 (function () {
   const app = document.getElementById("app");
-  let state = { auth: "loading", snapshot: null, selectedId: null, error: "", busy: false, etag: "" };
+  let state = {
+    auth: "loading",
+    snapshot: null,
+    selectedId: null,
+    error: "",
+    busy: false,
+    etag: "",
+    confirmLogout: false,
+    showToken: false,
+    tokenDraft: "",
+  };
+  let inFlight = false;
+  let justLoggedIn = false;
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -641,60 +704,122 @@ const PAGE_HTML = String.raw`<!doctype html>
     return new Date(ts * 1000).toLocaleString("zh-CN", { hour12: false });
   }
 
-  function accountStatusBadge(acct) {
+  function isAlertAccount(acct) {
+    return Boolean((acct.safety && acct.safety.blocked) || !acct.signed_in || acct.state === "needs_login");
+  }
+
+  function accountAlertText(acct, otherNames) {
+    let base = "";
+    if (acct.safety && acct.safety.blocked) {
+      const title = acct.safety.kind_label || "保护暂停";
+      base = acct.safety.reason ? title + "：" + acct.safety.reason : title + "，请在电脑端处理";
+    } else {
+      base = "登录已失效，请在电脑端重新扫码";
+    }
+    if (otherNames.length) {
+      return base + "（另有 " + otherNames.join("、") + " 需本机处理）";
+    }
+    return base;
+  }
+
+  function accountStatusBadge(acct, stale) {
     if (acct.safety && acct.safety.blocked) return { text: acct.safety.kind_label || "保护暂停", cls: "danger" };
     if (!acct.signed_in || acct.state === "needs_login") return { text: "需要重新扫码", cls: "danger" };
     if (acct.paused || acct.state === "paused" || acct.state === "global_paused") return { text: "已暂停", cls: "warn" };
-    if (acct.running) return { text: "挂机中", cls: "live" };
+    if (acct.running) return stale ? { text: "上次同步时挂机中", cls: "warn" } : { text: "挂机中", cls: "live" };
     return { text: "空闲", cls: "" };
   }
 
-  function roomTone(room) {
+  function roomTone(room, stale) {
     if (room.warning) return { text: room.phase || "需处理", cls: "warn", tier: 0 };
-    if (room.heartbeat_healthy) return { text: "挂机中", cls: "live", tier: 1 };
-    if (room.active) return { text: room.phase || "连接中", cls: "accent", tier: 1 };
+    if (room.heartbeat_healthy) return stale ? { text: "上次同步时挂机中", cls: "warn", tier: 1 } : { text: "挂机中", cls: "live", tier: 1 };
+    if (room.active) return { text: room.phase || "连接中", cls: stale ? "" : "accent", tier: 1 };
     if (room.live_status === 1 && room.daily_complete) return { text: "今日已完成", cls: "live", tier: 2 };
     if (room.live_status === 1) return { text: room.phase || "直播中", cls: "accent", tier: 2 };
     return { text: room.phase || "未开播", cls: "", tier: 3 };
   }
 
-  async function fetchSnapshot() {
-    state.busy = true;
-    render();
+  function rateLimitMessage(res) {
+    const raw = Number(res.headers.get("Retry-After"));
+    if (Number.isFinite(raw) && raw > 0) {
+      return "操作过于频繁，请约 " + Math.ceil(raw) + " 秒后再试";
+    }
+    return "操作过于频繁，请稍后再试";
+  }
+
+  async function fetchSnapshot(opts) {
+    const silent = Boolean(opts && opts.silent);
+    if (inFlight) return;
+    inFlight = true;
+    if (!silent) {
+      state.busy = true;
+      render();
+    }
+    let shouldRender = !silent;
     try {
       const headers = state.etag ? { "If-None-Match": state.etag } : {};
       const res = await fetch("/api/snapshot", { credentials: "same-origin", headers });
       if (res.status === 401) {
-        state = { auth: "login", snapshot: null, selectedId: null, error: "", busy: false, etag: "" };
-        render();
+        const cookieBlocked = justLoggedIn;
+        justLoggedIn = false;
+        state = {
+          auth: "login",
+          snapshot: null,
+          selectedId: null,
+          error: cookieBlocked ? "浏览器未能保存登录 Cookie，请关闭无痕模式或允许本站 Cookie" : "",
+          busy: false,
+          etag: "",
+          confirmLogout: false,
+          showToken: false,
+          tokenDraft: "",
+        };
+        shouldRender = true;
+        return;
+      }
+      if (res.status === 429) {
+        state.error = rateLimitMessage(res);
+        shouldRender = true;
         return;
       }
       if (res.status === 304) {
+        justLoggedIn = false;
         state.auth = "ok";
-        state.error = "";
+        if (state.error) {
+          state.error = "";
+          shouldRender = true;
+        }
         return;
       }
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
+      justLoggedIn = false;
       state.etag = res.headers.get("ETag") || "";
       state.auth = "ok";
       state.snapshot = data;
       state.error = "";
+      state.tokenDraft = "";
       const accounts = Array.isArray(data.accounts) ? data.accounts : [];
       if (accounts.length && !accounts.some((a) => a.id === state.selectedId)) {
         state.selectedId = accounts[0].id;
       }
+      shouldRender = true;
     } catch (err) {
-      state.error = "拉取快照失败，请检查网络连接";
+      const nextErr = "拉取快照失败，请检查网络连接";
+      if (!silent || state.error !== nextErr) {
+        state.error = nextErr;
+        shouldRender = true;
+      }
     } finally {
-      state.busy = false;
-      render();
+      inFlight = false;
+      if (!silent) state.busy = false;
+      if (shouldRender) render();
     }
   }
 
   async function doLogin(token) {
     state.busy = true;
     state.error = "";
+    state.tokenDraft = token;
     render();
     try {
       const res = await fetch("/api/login", {
@@ -705,14 +830,18 @@ const PAGE_HTML = String.raw`<!doctype html>
       });
       if (!res.ok) {
         state.error = res.status === 401
-          ? "只读口令不正确"
+          ? "访问口令不正确"
           : res.status === 429
-            ? "尝试次数过多，请稍后再试"
+            ? rateLimitMessage(res)
             : "登录请求失败";
         state.busy = false;
         render();
         return;
       }
+      justLoggedIn = true;
+      state.tokenDraft = "";
+      state.showToken = false;
+      state.busy = false;
       await fetchSnapshot();
     } catch {
       state.error = "网络异常，无法登录";
@@ -722,45 +851,127 @@ const PAGE_HTML = String.raw`<!doctype html>
   }
 
   async function doLogout() {
+    justLoggedIn = false;
     await fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
-    state = { auth: "login", snapshot: null, selectedId: null, error: "", busy: false, etag: "" };
+    state = {
+      auth: "login",
+      snapshot: null,
+      selectedId: null,
+      error: "",
+      busy: false,
+      etag: "",
+      confirmLogout: false,
+      showToken: false,
+      tokenDraft: "",
+    };
     render();
   }
 
   function renderLogin() {
     let inputNode;
+    let toggleNode;
     const form = el("form", {
       class: "card login-box",
+      novalidate: "true",
       onSubmit: (e) => {
         e.preventDefault();
-        if (inputNode && inputNode.value.trim()) doLogin(inputNode.value.trim());
+        const val = inputNode ? inputNode.value.trim() : "";
+        if (!val) {
+          state.tokenDraft = "";
+          state.error = "请输入访问口令";
+          render();
+          const focused = document.getElementById("ro-token-input");
+          if (focused) focused.focus();
+          return;
+        }
+        doLogin(val);
       },
     }, [
-      el("h2", { text: "ビリ推し · 手机只读看板" }),
-      el("p", { text: "请输入只读访问口令（READ_TOKEN）查看本机同步的账号状态。" }),
-      (inputNode = el("input", { type: "password", placeholder: "输入 READ_TOKEN", autocomplete: "current-password" })),
-      el("button", { type: "submit", class: "primary", style: "width:100%;height:40px;", disabled: state.busy ? "true" : null, text: state.busy ? "验证中…" : "进入看板" }),
-      state.error ? el("div", { class: "err", text: state.error }) : null,
+      el("h2", { text: "BiliOshi · 手机只读看板" }),
+      el("p", { text: "请输入访问口令查看本机同步的账号状态。可在电脑端「设置 → 高级」查看或配置。" }),
+      el("label", { class: "field-label", for: "ro-token-input", text: "访问口令" }),
+      el("div", { class: "input-group" }, [
+        (inputNode = el("input", {
+          id: "ro-token-input",
+          type: state.showToken ? "text" : "password",
+          value: state.tokenDraft || "",
+          placeholder: "请输入访问口令",
+          autocomplete: "current-password",
+          onInput: () => { state.tokenDraft = inputNode.value; },
+        })),
+        (toggleNode = el("button", {
+          type: "button",
+          class: "toggle-btn",
+          "aria-pressed": state.showToken ? "true" : "false",
+          "aria-label": state.showToken ? "隐藏访问口令" : "显示访问口令",
+          text: state.showToken ? "隐藏" : "显示",
+          onClick: () => {
+            state.showToken = !state.showToken;
+            inputNode.type = state.showToken ? "text" : "password";
+            toggleNode.setAttribute("aria-pressed", state.showToken ? "true" : "false");
+            toggleNode.setAttribute("aria-label", state.showToken ? "隐藏访问口令" : "显示访问口令");
+            toggleNode.textContent = state.showToken ? "隐藏" : "显示";
+          },
+        })),
+      ]),
+      el("button", { type: "submit", class: "primary", style: "width:100%;", disabled: state.busy ? "true" : null, text: state.busy ? "验证中…" : "进入看板" }),
+      state.error ? el("div", { class: "err", role: "alert", text: state.error }) : null,
     ]);
     app.replaceChildren(form);
   }
 
   function renderDashboard() {
+    const prevTabs = app.querySelector(".tabs");
+    const prevTabsScroll = prevTabs ? prevTabs.scrollLeft : 0;
+
     const snap = state.snapshot || {};
+    const actionNodes = [
+      el("button", {
+        type: "button",
+        disabled: state.busy ? "true" : null,
+        text: state.busy ? "刷新中…" : "刷新",
+        onClick: () => { state.confirmLogout = false; fetchSnapshot(); },
+      }),
+      el("span", { class: "action-sep", "aria-hidden": "true" }),
+    ];
+    if (state.confirmLogout) {
+      actionNodes.push(
+        el("button", {
+          type: "button",
+          class: "danger-btn",
+          "aria-label": "确认退出只读看板",
+          text: "确认退出",
+          onClick: doLogout,
+        }),
+        el("button", {
+          type: "button",
+          class: "ghost",
+          text: "取消",
+          onClick: () => { state.confirmLogout = false; render(); },
+        }),
+      );
+    } else {
+      actionNodes.push(
+        el("button", {
+          type: "button",
+          class: "ghost",
+          text: "退出",
+          onClick: () => { state.confirmLogout = true; render(); },
+        }),
+      );
+    }
+
     const top = el("div", { class: "topbar" }, [
       el("div", { class: "brand" }, [
-        el("h1", { text: "ビリ推し" }),
+        el("h1", { text: "BiliOshi" }),
         el("span", { text: "只读看板" }),
       ]),
-      el("div", { class: "actions" }, [
-        el("button", { type: "button", disabled: state.busy ? "true" : null, text: state.busy ? "刷新中…" : "刷新", onClick: fetchSnapshot }),
-        el("button", { type: "button", text: "退出", onClick: doLogout }),
-      ]),
+      el("div", { class: "actions" }, actionNodes),
     ]);
 
     const nodes = [top];
     if (state.error) {
-      nodes.push(el("div", { class: "banner danger" }, [el("span", { text: state.error })]));
+      nodes.push(el("div", { class: "banner danger", role: "alert" }, [el("span", { text: state.error })]));
     }
     if (snap.empty) {
       nodes.push(el("div", { class: "card empty", text: "云端尚未收到任何同步快照，请先在电脑端 BiliOshi 点击「立即同步」。" }));
@@ -771,7 +982,7 @@ const PAGE_HTML = String.raw`<!doctype html>
     const genAt = Number(snap.generated_at || 0);
     const age = genAt > 0 ? Math.max(0, Date.now() / 1000 - genAt) : Infinity;
     const stale = age > 600;
-    nodes.push(el("div", { class: stale ? "banner warn" : "banner" }, [
+    nodes.push(el("div", { class: stale ? "banner warn" : "banner", role: stale ? "alert" : null }, [
       el("span", { text: (stale ? "数据可能滞后（电脑离线或暂停同步）· " : "快照更新于 ") + relTime(genAt) }),
       el("span", { text: absTime(genAt) }),
     ]));
@@ -783,31 +994,34 @@ const PAGE_HTML = String.raw`<!doctype html>
       return;
     }
 
-    const alertAccounts = accounts.filter((a) => (a.safety && a.safety.blocked) || !a.signed_in);
-    if (alertAccounts.length) {
-      const names = alertAccounts.map((a) => a.name).join("、");
-      nodes.push(el("div", { class: "banner danger" }, [
-        el("span", { text: "需要本机处理：" + names + " 存在保护暂停或登录失效" }),
+    const acct = accounts.find((a) => a.id === state.selectedId) || accounts[0];
+    const selectedAlert = isAlertAccount(acct);
+    const otherAlertNames = accounts.filter((a) => a.id !== acct.id && isAlertAccount(a)).map((a) => a.name);
+    if (!selectedAlert && otherAlertNames.length) {
+      nodes.push(el("div", { class: "banner danger", role: "alert" }, [
+        el("span", { text: "需要本机处理：" + otherAlertNames.join("、") + " 存在保护暂停或登录失效" }),
       ]));
     }
 
     if (accounts.length > 1) {
-      nodes.push(el("div", { class: "tabs" }, accounts.map((acct) => {
-        const badge = accountStatusBadge(acct);
-        const dotCls = badge.cls === "live" ? "dot live" : (badge.cls === "warn" || badge.cls === "danger" ? "dot warn" : "dot");
+      nodes.push(el("div", { class: "tabs", role: "tablist", "aria-label": "账号切换" }, accounts.map((a) => {
+        const b = accountStatusBadge(a, stale);
+        const dotCls = b.cls === "live" ? "dot live" : (b.cls === "warn" || b.cls === "danger" ? "dot warn" : "dot");
+        const active = a.id === state.selectedId;
         return el("button", {
           type: "button",
-          class: "tab" + (acct.id === state.selectedId ? " active" : ""),
-          onClick: () => { state.selectedId = acct.id; render(); },
+          role: "tab",
+          "aria-selected": active ? "true" : "false",
+          class: "tab" + (active ? " active" : ""),
+          onClick: () => { state.selectedId = a.id; state.confirmLogout = false; render(); },
         }, [
-          el("i", { class: dotCls }),
-          el("span", { text: acct.name }),
+          el("i", { class: dotCls, "aria-hidden": "true" }),
+          el("span", { text: a.name }),
         ]);
       })));
     }
 
-    const acct = accounts.find((a) => a.id === state.selectedId) || accounts[0];
-    const badge = accountStatusBadge(acct);
+    const badge = accountStatusBadge(acct, stale);
     const prof = acct.profile || {};
     const daily = acct.daily || {};
     const levelText = prof.level != null ? "Lv." + prof.level : "—";
@@ -820,10 +1034,12 @@ const PAGE_HTML = String.raw`<!doctype html>
           el("div", { class: "acct-name", text: acct.name }),
           el("div", { class: "acct-sub", text: (acct.uid ? "UID " + acct.uid + " · " : "") + "关注 " + (acct.room_count || 0) + " 位主播" + (acct.live_room_count ? " · " + acct.live_room_count + " 房直播中" : "") }),
         ]),
-        el("span", { class: "pill " + badge.cls, text: badge.text }),
+        !selectedAlert ? el("span", { class: "pill " + badge.cls, text: badge.text }) : null,
       ]),
-      acct.safety && acct.safety.blocked && acct.safety.reason
-        ? el("div", { class: "banner danger", style: "margin-bottom:10px;" }, [el("span", { text: acct.safety.reason })])
+      selectedAlert
+        ? el("div", { class: "banner danger", role: "alert", style: "margin-bottom:10px;" }, [
+          el("span", { text: accountAlertText(acct, otherAlertNames) }),
+        ])
         : null,
       el("div", { class: "metrics" }, [
         el("div", { class: "metric" }, [el("div", { class: "metric-k", text: "今日亲密度" }), el("div", { class: "metric-v", text: gainText })]),
@@ -845,16 +1061,18 @@ const PAGE_HTML = String.raw`<!doctype html>
       const maxVal = Math.max(1, ...growth.totals.map((d) => (typeof d.total === "number" ? d.total : 0)));
       nodes.push(el("div", { class: "sec-title" }, [
         el("span", { text: "近 7 日亲密度" }),
-        el("span", { style: "font-weight:400;font-size:12px;", text: "实线 0 为有效记录，— 为未采样" }),
+        el("span", { style: "font-weight:400;font-size:12px;", text: "0 表示当天无新增，— 表示未记录" }),
       ]));
       nodes.push(el("section", { class: "card" }, [
         el("div", { class: "growth-bars" }, growth.totals.map((d) => {
           const has = typeof d.total === "number";
-          const pct = has ? Math.max(6, Math.round((d.total / maxVal) * 100)) : 0;
+          const isZero = has && d.total <= 0;
+          const pct = has && d.total > 0 ? Math.max(4, Math.round((d.total / maxVal) * 100)) : 0;
+          const fillCls = !has ? "g-fill empty" : (isZero ? "g-fill zero" : "g-fill");
           return el("div", { class: "g-col" }, [
             el("div", { class: "g-val", text: has ? (d.total > 0 ? "+" + d.total : "0") : "—" }),
             el("div", { class: "g-track" }, [
-              el("div", { class: "g-fill" + (has ? "" : " empty"), style: has ? "height:" + pct + "%" : "" }),
+              el("div", { class: fillCls, style: has && d.total > 0 ? "height:" + pct + "%" : "" }),
             ]),
             el("div", { class: "g-day", text: String(d.day || "").slice(5) }),
           ]);
@@ -863,7 +1081,7 @@ const PAGE_HTML = String.raw`<!doctype html>
     }
 
     const rooms = Array.isArray(acct.rooms) ? acct.rooms.slice() : [];
-    rooms.sort((a, b) => roomTone(a).tier - roomTone(b).tier);
+    rooms.sort((a, b) => roomTone(a, stale).tier - roomTone(b, stale).tier);
     nodes.push(el("div", { class: "sec-title" }, [
       el("span", { text: "直播间与粉丝牌" }),
       el("span", { style: "font-weight:400;font-size:12px;", text: rooms.length + " 个房间" }),
@@ -873,10 +1091,10 @@ const PAGE_HTML = String.raw`<!doctype html>
       nodes.push(el("div", { class: "card empty", text: "该账号暂未添加关注主播。" }));
     } else {
       for (const room of rooms) {
-        const tone = roomTone(room);
+        const tone = roomTone(room, stale);
         const taskChips = Array.isArray(room.tasks) ? room.tasks.map((t) => {
           const m = String(t.sub_title || "").match(/(\d+\s*\/\s*\d+)/);
-          const label = String(t.title || "").slice(0, 4) + (m ? " " + m[1].replace(/\s+/g, "") : (t.is_done ? " ✓" : ""));
+          const label = String(t.title || "").trim() + (m ? " " + m[1].replace(/\s+/g, "") : (t.is_done ? " ✓" : ""));
           return el("span", { class: "task-chip" + (t.is_done ? " done" : ""), text: label });
         }) : [];
         if (typeof room.intimacy_gain === "number") {
@@ -893,12 +1111,14 @@ const PAGE_HTML = String.raw`<!doctype html>
             el("span", { class: "pill " + tone.cls, text: tone.text }),
           ]),
           taskChips.length ? el("div", { class: "room-tasks" }, taskChips) : null,
-          room.warning ? el("div", { class: "room-warn", text: room.warning }) : null,
+          room.warning ? el("div", { class: "room-warn", role: "alert", text: room.warning }) : null,
         ]));
       }
     }
 
     app.replaceChildren(...nodes);
+    const nextTabs = app.querySelector(".tabs");
+    if (nextTabs && prevTabsScroll > 0) nextTabs.scrollLeft = prevTabsScroll;
   }
 
   function render() {
@@ -915,8 +1135,8 @@ const PAGE_HTML = String.raw`<!doctype html>
 
   fetchSnapshot();
   window.setInterval(() => {
-    if (state.auth === "ok" && document.visibilityState === "visible" && !state.busy) {
-      fetchSnapshot();
+    if (state.auth === "ok" && document.visibilityState === "visible" && !inFlight && !state.busy) {
+      fetchSnapshot({ silent: true });
     }
   }, 60000);
 })();
@@ -927,10 +1147,10 @@ const PAGE_HTML = String.raw`<!doctype html>
 export default {
   async fetch(request, env) {
     if (!env.BILIOSHI_KV || !env.WRITE_TOKEN || !env.READ_TOKEN) {
-      return jsonResponse({ ok: false, error: "Worker 尚未完成 KV 或口令环境变量绑定" }, 500);
+      return jsonResponse({ ok: false, error: "服务尚未完成配置" }, 500);
     }
     if (String(env.WRITE_TOKEN).length < MIN_TOKEN_LENGTH || String(env.READ_TOKEN).length < MIN_TOKEN_LENGTH) {
-      return jsonResponse({ ok: false, error: "WRITE_TOKEN 和 READ_TOKEN 长度必须至少为 16 位" }, 500);
+      return jsonResponse({ ok: false, error: "服务安全配置无效" }, 500);
     }
     const url = new URL(request.url);
     const isHttps = url.protocol === "https:";

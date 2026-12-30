@@ -39,12 +39,75 @@ test("HTML inline script syntax and CSP sha256 hash", async () => {
   assert.ok(csp.includes(`'sha256-${expectedHash}'`), "CSP hash must match inline script");
 });
 
-test("rejects weak tokens and missing bindings", async () => {
+test("rejects weak tokens and missing bindings without leaking internal names", async () => {
   const weak = await worker.fetch(
     new Request("https://ro.example.test/health"),
     createEnv({ WRITE_TOKEN: "short" }),
   );
   assert.equal(weak.status, 500);
+  const weakBody = await weak.text();
+  assert.ok(!weakBody.includes("WRITE_TOKEN"), "500 response must not leak WRITE_TOKEN");
+  assert.ok(!weakBody.includes("READ_TOKEN"), "500 response must not leak READ_TOKEN");
+
+  const missingKv = await worker.fetch(
+    new Request("https://ro.example.test/health"),
+    createEnv({ BILIOSHI_KV: undefined }),
+  );
+  assert.equal(missingKv.status, 500);
+  const missingBody = await missingKv.text();
+  assert.ok(!missingBody.includes("BILIOSHI_KV"), "500 response must not leak BILIOSHI_KV");
+});
+
+test("mobile ergonomics, accessibility, staleness, and copy regressions", async () => {
+  const env = createEnv();
+  const res = await worker.fetch(new Request("https://ro.example.test/"), env);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+
+  // Safe-area insets
+  for (const inset of [
+    "env(safe-area-inset-top)",
+    "env(safe-area-inset-right)",
+    "env(safe-area-inset-bottom)",
+    "env(safe-area-inset-left)",
+  ]) {
+    assert.ok(html.includes(inset), `missing ${inset} in .wrap padding`);
+  }
+
+  // Token input font-size 16px & no READ_TOKEN jargon in login HTML
+  assert.match(html, /input\[type="password"\][\s\S]*?font-size:\s*16px/);
+  assert.ok(!html.includes("READ_TOKEN"), "HTML must not leak READ_TOKEN env var name");
+  assert.ok(html.includes("请输入访问口令"), "expected friendly token prompt");
+  assert.ok(html.includes("设置 → 高级"), "expected desktop settings hint");
+  assert.ok(html.includes('for: "ro-token-input"'), "expected explicit label association for token input");
+
+  // Touch target >= 44px on button and .tab
+  assert.match(html, /button\s*\{[\s\S]*?min-height:\s*44px/);
+  assert.match(html, /\.tab\s*\{[\s\S]*?min-height:\s*44px/);
+
+  // WCAG AA light-mode --ink-3
+  assert.match(html, /--ink-3:\s*#596662/);
+
+  // ARIA attributes & alert roles
+  assert.ok(html.includes('role: "tablist"'), "expected role=tablist on account tabs");
+  assert.ok(html.includes('role: "tab"'), "expected role=tab on account tab buttons");
+  assert.ok(html.includes('"aria-selected"'), "expected aria-selected on account tab buttons");
+  assert.ok(html.includes('role: "alert"'), "expected role=alert on error/warning banners");
+
+  // Unified branding, staleness downgrade, chart copy, no hard .slice(0, 4)
+  assert.ok(html.includes("<title>BiliOshi · 只读看板</title>"));
+  assert.ok(!html.includes("ビリ推し"), "legacy brand string should be unified to BiliOshi");
+  assert.ok(html.includes("上次同步时挂机中"), "stale snapshot must downgrade live green badge");
+  assert.ok(html.includes("0 表示当天无新增，— 表示未记录"), "expected updated 7-day chart legend");
+  assert.ok(html.includes(".g-fill.zero"), "expected crisp 2px zero baseline style");
+  assert.ok(!html.includes(".slice(0, 4)"), "task titles must not be hard-truncated to 4 chars");
+
+  // Cookie loop guard, 429 Retry-After, inline logout confirm, silent polling & tab scroll preservation
+  assert.ok(html.includes("浏览器未能保存登录 Cookie"), "expected cookie-loop warning message");
+  assert.ok(html.includes("Retry-After"), "expected Retry-After header handling for 429");
+  assert.ok(html.includes("确认退出"), "expected inline logout confirmation step");
+  assert.ok(html.includes("scrollLeft"), "expected tabs.scrollLeft preservation across re-renders");
+  assert.ok(html.includes("fetchSnapshot({ silent: true })"), "background polling must be silent");
 });
 
 test("auth, ETag 304, chunked body limit, and rate limits", async () => {

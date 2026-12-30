@@ -31,7 +31,7 @@ _OVERRIDE = ContextVar("operating_mode", default=None)
 
 def profile_for(mode):
     if not isinstance(mode, str) or mode not in PROFILES:
-        raise ValueError("运行模式应为 stable 或 aggressive")
+        raise ValueError("运行模式无效，请选择稳健或激进。")
     return PROFILES[mode]
 
 

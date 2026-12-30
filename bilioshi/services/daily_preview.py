@@ -164,7 +164,7 @@ def build_coin_preview(root, credentials, config, members, *, quantity=1, with_l
     if type(quantity) is not int or not 1 <= quantity <= 5:
         return {"ok": False, "error": "本次投币数量需为 1 到 5 的整数。"}
     if type(with_like) is not bool:
-        return {"ok": False, "error": "点赞选项必须为布尔值。"}
+        return {"ok": False, "error": "点赞选项无效，请重新勾选后重试。"}
     valid, message, user = check_daily_profile(sessdata, bili_jct)
     if not valid:
         return {"ok": False, "error": message or "登录状态验证失败", "error_kind": "auth"}

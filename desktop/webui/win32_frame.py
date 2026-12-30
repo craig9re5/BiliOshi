@@ -190,7 +190,7 @@ class _Win32FrameMixin:
         y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
         if not user32.GetWindowRect(h, rect_ref):
             return None
-        border = scaled_border_px(self._current_dpi, base=6)
+        border = scaled_border_px(self._current_dpi, base=8)
         left = x < rect.left + border
         right = x >= rect.right - border
         top = y < rect.top + border
@@ -205,6 +205,20 @@ class _Win32FrameMixin:
             return 12
         if bottom:
             return 15
+        return None
+
+    def _hit_test_caption(self, lparam, rect):
+        import ctypes
+
+        x = ctypes.c_short(lparam & 0xFFFF).value
+        y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+        scale = max(0.5, float(self._current_dpi or 96) / 96.0)
+        title_h = round(46 * scale)
+        left_exclude = round(56 * scale)
+        extra_right = max(0, int(getattr(self, "_caption_exclude_right_px", 0) or 0))
+        right_exclude = round(142 * scale) + extra_right
+        if rect.top <= y < rect.top + title_h and rect.left + left_exclude <= x < rect.right - right_exclude:
+            return 2  # HTCAPTION
         return None
 
     def _install_resize_edges_on_ui(self):
@@ -311,6 +325,9 @@ class _Win32FrameMixin:
                 hit = self._hit_test_resize_border(h, lparam, user32, rect, rect_ref, borders, scaled_border_px)
                 if hit is not None:
                     return hit
+                caption_hit = self._hit_test_caption(lparam, rect)
+                if caption_hit is not None:
+                    return caption_hit
             return user32.CallWindowProcW(previous["proc"], h, msg, wparam, lparam)
 
         callback = wndproc(handle)

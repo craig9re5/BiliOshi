@@ -12,7 +12,7 @@ from bilioshi.redaction import redact, redact_paths
 from bilioshi.runtime import APP_VERSION, update_json
 from bilioshi.updater import save_updater_settings
 from desktop.storage import load_config
-from desktop.webui.api_helpers import _SETTING_FLAGS
+from desktop.webui.api_helpers import CLOSE_BEHAVIORS, _SETTING_FLAGS, load_ui_prefs, save_ui_prefs
 
 
 class _ApiSystemMixin:
@@ -32,27 +32,40 @@ class _ApiSystemMixin:
         return ""
 
     def save_settings(self, changes, account_id=None, authorization_token=None):
-        if not isinstance(changes, dict) or set(changes) - {*_SETTING_FLAGS, "coin_target", "run_mode", "check_minutes"}:
+        if not isinstance(changes, dict) or set(changes) - {*_SETTING_FLAGS, "coin_target", "run_mode", "check_minutes", "close_behavior"}:
             return {"ok": False, "error": "设置格式无效，请重新打开设置。"}
         for key in _SETTING_FLAGS:
             if key in changes and type(changes[key]) is not bool:
-                return {"ok": False, "error": "设置开关必须为 true 或 false。"}
-        target_id = account_id or self._view_account_id() or self._active_account_id()
-        if target_id == ALL_ACCOUNTS:
-            target_id = self._active_account_id()
-        try:
-            target_root = self._account_root(target_id) if target_id else self._root
-            if target_id and self._store is not None:
-                self._store.get(target_id)
-        except Exception:
-            logging.exception("Target account lookup failed for settings account_id=%s", target_id)
-            return {"ok": False, "error": "账号不存在或已被移除。"}
+                return {"ok": False, "error": "设置开关无效，请重新切换后保存。"}
         payload = dict(changes)
         app_autostart = payload.pop("autostart", None)
         app_auto_update = payload.pop("auto_update", None)
+        app_close_behavior = payload.pop("close_behavior", None)
+        if app_close_behavior is not None and app_close_behavior not in CLOSE_BEHAVIORS:
+            return {"ok": False, "error": "关闭窗口行为无效，请选择每次询问、隐藏到托盘或直接退出。"}
         if self._store is None and app_autostart is not None:
             # Legacy single-root settings historically stored this flag too.
             payload["autostart"] = app_autostart
+        global_only = not payload
+        target_id = account_id or self._view_account_id() or self._active_account_id()
+        if target_id == ALL_ACCOUNTS:
+            target_id = self._active_account_id()
+        target_root = self._root
+        has_target_account = False
+        try:
+            if target_id:
+                if self._store is not None:
+                    self._store.get(target_id)
+                target_root = self._account_root(target_id)
+                has_target_account = True
+            elif self._store is None:
+                has_target_account = True
+        except Exception:
+            if not global_only:
+                logging.exception("Target account lookup failed for settings account_id=%s", target_id)
+                return {"ok": False, "error": "账号不存在或已被移除。"}
+            target_id = None
+            target_root = self._root
         if "coin_target" in payload:
             val = payload["coin_target"]
             if isinstance(val, str) and val.isascii() and val.isdigit():
@@ -75,7 +88,7 @@ class _ApiSystemMixin:
             payload["check_minutes"] = profile_for(payload["run_mode"]).check_minutes
 
         def save():
-            if self._store is not None and not (target_root / "settings.json").exists():
+            if has_target_account and self._store is not None and not (target_root / "settings.json").exists():
                 from desktop.storage import initialize
 
                 initialize(target_root, [])
@@ -88,37 +101,41 @@ class _ApiSystemMixin:
                 return {**config, **payload}
 
             try:
-                current_config, _ = load_config(target_root)
-                merged_config = {**current_config, **payload}
-                if coin_permission_expanded(current_config, merged_config):
-                    ticket_error = self._auto_coin_ticket_error(
-                        authorization_token, target_id, merged_config
-                    )
-                    if ticket_error:
-                        return {
-                            "ok": False,
-                            "needs_authorization": True,
-                            "error": ticket_error,
-                        }
-                    if not self._previews.consume(authorization_token, "auto_coin"):
-                        return {"ok": False, "needs_authorization": True, "error": "授权预览已使用，请重新确认。"}
-                if payload or (target_root / "settings.json").exists():
-                    update_json(target_root / "settings.json", change, {})
-                if {"auto_daily_exp", "do_coin", "coin_target", "auto_watch"} & set(payload):
-                    self._write_activity(target_root, {
-                        "type": "plan_changed",
-                        "source": "manual",
-                        "summary": "每日签到或直播运行设置已更新",
-                    })
+                if has_target_account:
+                    current_config, _ = load_config(target_root)
+                    merged_config = {**current_config, **payload}
+                    if coin_permission_expanded(current_config, merged_config):
+                        ticket_error = self._auto_coin_ticket_error(
+                            authorization_token, target_id, merged_config
+                        )
+                        if ticket_error:
+                            return {
+                                "ok": False,
+                                "needs_authorization": True,
+                                "error": ticket_error,
+                            }
+                        if not self._previews.consume(authorization_token, "auto_coin"):
+                            return {"ok": False, "needs_authorization": True, "error": "授权预览已使用，请重新确认。"}
+                    if payload or (target_root / "settings.json").exists():
+                        update_json(target_root / "settings.json", change, {})
+                    if {"auto_daily_exp", "do_coin", "coin_target", "auto_watch"} & set(payload):
+                        self._write_activity(target_root, {
+                            "type": "plan_changed",
+                            "source": "manual",
+                            "summary": "每日签到或直播运行设置已更新",
+                        })
+                if app_close_behavior is not None:
+                    save_ui_prefs(self._host_root, close_behavior=app_close_behavior)
                 if app_auto_update is not None:
                     if self._updater is not None:
                         self._updater.set_auto_update(app_auto_update)
                     else:
                         save_updater_settings(self._host_root, auto_update=app_auto_update)
+                if app_auto_update is not None or app_close_behavior is not None:
                     with self._cache_lock:
                         self._settings_signature = object()
                         self._settings_caches.clear()
-                elif payload:
+                elif payload and has_target_account:
                     with self._cache_lock:
                         self._settings_caches.pop(str(target_root), None)
             except (OSError, ValueError, RuntimeError):
@@ -140,14 +157,14 @@ class _ApiSystemMixin:
                     self._settings_signature = object()
                     self._settings_caches.clear()
             active_id = self._active_account_id()
-            if target_id == active_id:
+            if has_target_account and target_id == active_id:
                 try:
                     self._ui.apply_settings()
                 except Exception:
                     logging.exception("Applying saved web settings failed")
                     return {"ok": False, "saved": True, "error": "设置已保存，但应用失败，请重试保存或查看日志。"}
             else:
-                if self._host is not None and target_id:
+                if has_target_account and self._host is not None and target_id:
                     bg_engine = self._host.engine_for(target_id)
                     if bg_engine is not None and not bg_engine.suspended:
                         try:
@@ -156,6 +173,8 @@ class _ApiSystemMixin:
                             logging.exception("Applying background account settings failed account_id=%s", target_id)
                 self._ui.push_now()
             result = {"ok": True}
+            if app_close_behavior is not None:
+                result["close_behavior"] = app_close_behavior
             if warning:
                 result["warning"] = warning
             return result
@@ -217,7 +236,7 @@ class _ApiSystemMixin:
 
     def diagnostic_preview(self, account_id=None, anonymize=True):
         if type(anonymize) is not bool:
-            return {"ok": False, "error": "脱敏参数必须为布尔值。"}
+            return {"ok": False, "error": "脱敏选项无效，请重新勾选。"}
         target_id = account_id if account_id not in ("", ALL_ACCOUNTS) else None
 
         def preview():
@@ -246,7 +265,7 @@ class _ApiSystemMixin:
         anonymize = options.get("anonymize", True)
         include_state = options.get("include_state", True)
         if type(anonymize) is not bool or type(include_state) is not bool:
-            return {"ok": False, "error": "诊断包选项必须为布尔值。"}
+            return {"ok": False, "error": "诊断包选项无效，请重新勾选。"}
         account_id = options.get("account_id")
         target_id = account_id if account_id not in ("", ALL_ACCOUNTS) else None
 
@@ -276,6 +295,39 @@ class _ApiSystemMixin:
             allow_without_engine=True,
             sanitize_exceptions=False,
         )
+
+    def get_ui_prefs(self):
+        return {"ok": True, **load_ui_prefs(self._host_root)}
+
+    def set_theme_hint(self, bg):
+        try:
+            prefs = save_ui_prefs(self._host_root, theme_bg_hint=bg)
+            return {"ok": True, "theme_bg_hint": prefs["theme_bg_hint"]}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        except (OSError, RuntimeError):
+            logging.exception("Saving theme background hint failed")
+            return {"ok": False, "error": "主题背景偏好保存失败，请检查文件权限。"}
+
+    def resolve_close_choice(self, action, remember=False):
+        if action not in ("tray", "exit"):
+            return {"ok": False, "error": "未知关闭操作。"}
+        if type(remember) is not bool:
+            return {"ok": False, "error": "记住选择选项无效，请重新勾选。"}
+        try:
+            handler = getattr(self._ui, "resolve_close_choice", None)
+            if callable(handler):
+                return handler(action, remember)
+            if remember:
+                save_ui_prefs(self._host_root, close_behavior=action)
+            if action == "tray":
+                ok = self._ui.close_window() if hasattr(self._ui, "close_window") else True
+                return {"ok": ok is not False, "action": "tray", "close_behavior": load_ui_prefs(self._host_root)["close_behavior"]}
+            ok = self._ui.quit() if hasattr(self._ui, "quit") else True
+            return {"ok": ok is not False, "action": "exit", "close_behavior": load_ui_prefs(self._host_root)["close_behavior"]}
+        except Exception:
+            logging.exception("Resolving close choice failed")
+            return {"ok": False, "error": "窗口操作失败，请重试。"}
 
     def window(self, action):
         try:

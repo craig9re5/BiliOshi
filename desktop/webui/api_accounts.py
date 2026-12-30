@@ -415,7 +415,7 @@ class _ApiAccountsMixin:
         if self._host is None:
             return {"ok": False, "error": "当前版本只支持单账号。"}
         if type(enabled) is not bool:
-            return {"ok": False, "error": "运行状态必须为 true 或 false。"}
+            return {"ok": False, "error": "运行状态无效，请重试。"}
         try:
             with self._mutations, self._control_mutations:
                 self._host.set_account_running(account_id, enabled)
@@ -436,7 +436,7 @@ class _ApiAccountsMixin:
         if self._host is None:
             return {"ok": False, "error": "当前版本只支持单账号。"}
         if type(paused) is not bool:
-            return {"ok": False, "error": "暂停状态必须为 true 或 false。"}
+            return {"ok": False, "error": "暂停状态无效，请重试。"}
         try:
             self._host.set_account_paused(account_id, paused)
         except Exception:
@@ -449,7 +449,7 @@ class _ApiAccountsMixin:
         if self._host is None:
             return {"ok": False, "error": "当前版本只支持单账号。"}
         if type(paused) is not bool:
-            return {"ok": False, "error": "暂停状态必须为 true 或 false。"}
+            return {"ok": False, "error": "暂停状态无效，请重试。"}
         try:
             self._host.set_global_paused(paused)
         except Exception:
@@ -474,7 +474,7 @@ class _ApiAccountsMixin:
 
     def set_paused(self, paused):
         if type(paused) is not bool:
-            return {"ok": False, "error": "暂停状态必须为 true 或 false。"}
+            return {"ok": False, "error": "暂停状态无效，请重试。"}
         return self._pause(paused)
 
     def toggle_pause(self):
@@ -607,7 +607,7 @@ class _ApiAccountsMixin:
         try:
             target_room = _positive_id(room)
         except ValueError:
-            return {"ok": False, "error": "直播间号必须是正整数。"}
+            return {"ok": False, "error": "直播间编号无效，请重新选择。"}
         if capability not in (None, "", "danmaku", "like"):
             return {"ok": False, "error": "未知的互动限制类型。"}
         cap = capability or None
@@ -637,7 +637,7 @@ class _ApiAccountsMixin:
         try:
             target_room = _positive_id(room)
         except ValueError:
-            return {"ok": False, "error": "直播间号必须是正整数。"}
+            return {"ok": False, "error": "直播间编号无效，请重新选择。"}
 
         def clear():
             ok, message = getattr(self._engine, engine_method)(target_room)
@@ -722,9 +722,11 @@ class _ApiAccountsMixin:
                     except Exception:
                         logging.exception("Removing member failed: %s", room)
             self._reload_target_members(target)
+            preview_names = "、".join(m.get("name", "") for m in removed_items[:8])
+            suffix = f" 等 {len(removed_items)} 位" if len(removed_items) > 8 else ""
             self._write_activity(root, {
                 "type": "members_changed", "source": "manual",
-                "summary": f"移除 {removed} 位主播：{'、'.join(m.get('name', '') for m in removed_items[:8])}",
+                "summary": f"移除 {removed} 位主播：{preview_names}{suffix}",
             })
             undo_token = self._previews.issue("undo_remove", target["id"], {
                 "account_id": target["id"], "members": removed_items,

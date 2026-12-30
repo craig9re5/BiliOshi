@@ -12,6 +12,7 @@ import logging
 import math
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from bilioshi.runtime import file_stat_signature
 from desktop.storage import read_json
+from .api_helpers import CLOSE_BEHAVIORS, load_ui_prefs, save_ui_prefs, ui_prefs_path
 from .tray_bridge import _TrayBridgeMixin
 from .win32_frame import _Win32FrameMixin
 
@@ -29,8 +31,11 @@ HIDDEN_PUSH_INTERVAL = 5.0
 SNAPSHOT_KEEPALIVE_SECONDS = 15.0
 
 
-def _initial_background_color() -> str:
-    """Match the Windows dark-mode preference before WebView2 finishes painting."""
+def _initial_background_color(root=None) -> str:
+    """Use saved WebUI background hint first, then fall back to Windows dark mode."""
+    hint = load_ui_prefs(root).get("theme_bg_hint", "")
+    if hint and _HEX_COLOR_RE.match(hint):
+        return hint
     if sys.platform != "win32":
         return "#fcfcfb"
     try:
@@ -145,9 +150,9 @@ class WebHost(_Win32FrameMixin, _TrayBridgeMixin):
         # hit-testing restores edge resizing and the drag region moves it.
         window = webview.create_window(
             "ビリ推し", url=INDEX.as_uri(), js_api=self._api,
-            width=width, height=height, min_size=min_size, background_color=_initial_background_color(),
-            text_select=False, hidden=False, zoomable=True,
-            frameless=True, easy_drag=True, shadow=True,
+            width=width, height=height, min_size=min_size, background_color=_initial_background_color(self._host_root),
+            text_select=True, hidden=False, zoomable=True,
+            frameless=True, easy_drag=False, shadow=True,
         )
         self._window = window
         self._window_hidden = False
@@ -273,11 +278,75 @@ class WebHost(_Win32FrameMixin, _TrayBridgeMixin):
                 and self._tray_thread is not None and self._tray_thread.is_alive()
                 and bool(self._tray.visible))
 
+    def _is_monitoring_active(self):
+        if self._host is not None:
+            try:
+                return any(
+                    eng is not None and not getattr(eng, "suspended", False) and not getattr(eng, "paused", False)
+                    for eng in list(self._host.engines.values())
+                )
+            except Exception:
+                return False
+        eng = self._engine
+        return bool(eng is not None and not getattr(eng, "suspended", False) and not getattr(eng, "paused", False))
+
     def close_window(self):
-        if not self._closing.is_set() and self._has_tray():
+        if self._closing.is_set():
+            return True
+        behavior = load_ui_prefs(self._host_root).get("close_behavior", "ask")
+        if behavior == "exit":
+            return self.quit()
+        if behavior == "tray":
+            if self._has_tray():
+                return self.hide()
+            if self._is_monitoring_active():
+                self.emit("toast", {"message": "系统托盘暂不可用，已最小化窗口以保持挂机运行。", "tone": "warn"})
+                return self.minimize()
+            return self.quit()
+        # behavior == "ask"
+        if not self._window_hidden and self._ready.is_set():
+            running_count = 0
+            if self._host is not None and hasattr(self._host, "engines"):
+                try:
+                    running_count = sum(
+                        1
+                        for eng in list(self._host.engines.values())
+                        if not getattr(eng, "suspended", False) and not getattr(eng, "paused", False)
+                    )
+                except Exception:
+                    running_count = 0
+            elif self._is_monitoring_active():
+                running_count = 1
+            self.emit("close_prompt", {
+                "has_tray": self._has_tray(),
+                "tray_available": self._has_tray(),
+                "monitoring": running_count > 0,
+                "running_count": running_count,
+            })
+            return True
+        if self._has_tray():
             return self.hide()
+        if self._is_monitoring_active():
+            return self.minimize()
+        return self.quit()
+
+    def resolve_close_choice(self, action, remember=False):
+        if action not in ("tray", "exit"):
+            return {"ok": False, "error": "未知关闭操作。"}
+        if remember:
+            save_ui_prefs(self._host_root, close_behavior=action)
+        current_pref = load_ui_prefs(self._host_root)["close_behavior"]
+        if action == "tray":
+            if self._has_tray():
+                ok = self.hide()
+            elif self._is_monitoring_active():
+                self.emit("toast", {"message": "系统托盘暂不可用，已最小化窗口以保持挂机运行。", "tone": "warn"})
+                ok = self.minimize()
+            else:
+                ok = self.minimize()
+            return {"ok": bool(ok), "action": "tray", "close_behavior": current_pref}
         self.quit()
-        return True
+        return {"ok": True, "action": "exit", "close_behavior": current_pref}
 
     def _suspend_webview(self):
         """Ask hidden Edge WebView2 to suspend JS timers and trim renderer memory."""
@@ -394,7 +463,7 @@ class WebHost(_Win32FrameMixin, _TrayBridgeMixin):
             marker.write_text("1", encoding="ascii")
         except OSError:
             return
-        self._notify("已最小化到系统托盘，挂机继续运行。双击托盘图标可重新打开。",
+        self._notify("已隐藏到系统托盘，挂机继续运行。单击或双击托盘图标可重新打开。",
                      "ビリ推し · 仍在运行")
 
     def show(self):
@@ -795,9 +864,11 @@ class WebHost(_Win32FrameMixin, _TrayBridgeMixin):
                 if command[0] == "notify":
                     _, name, title = command
                     account_prefix = ""
+                    account_key = str(getattr(self._engine, "account_id", "") or getattr(self._engine, "account", "") or "")
                 else:
                     _, aid, name, title = command
                     account_prefix = ""
+                    account_key = str(aid or "")
                     if self._host is not None and len(self._host.active_engine_ids()) > 1:
                         try:
                             acct_name = self._host.store.get(aid).get("name", "")
@@ -808,7 +879,7 @@ class WebHost(_Win32FrameMixin, _TrayBridgeMixin):
                 stale_keys = [k for k, ts in self._live_notice_dedupe.items() if now_m - ts > 300.0]
                 for k in stale_keys:
                     self._live_notice_dedupe.pop(k, None)
-                dedupe_key = (str(name), str(title))
+                dedupe_key = (account_key, str(name), str(title))
                 if dedupe_key in self._live_notice_dedupe:
                     continue
                 self._live_notice_dedupe[dedupe_key] = now_m

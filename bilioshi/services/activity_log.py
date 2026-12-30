@@ -247,7 +247,7 @@ def _matches(item, room, day, source, status):
         return False
     if status == "attention":
         return item["attention"]
-    if status in ("waiting", "confirmed"):
+    if status in ("waiting", "confirmed", "failed"):
         return item["status"] == status
     return True
 

@@ -121,7 +121,7 @@ def _assessment(row, progress, status, recovery, *, inactive, paused, protected)
         return "other_room", "waiting", "本房间进度暂未更新", row["watch_note"]
     if row.get("intimacy_gain") is None:
         return "medal_pending", "waiting", "等待粉丝牌数据", "已有看播进度，今日亲密度要等粉丝牌数据更新后才能确认。"
-    return "tracking", "quiet", "正在跟踪看播进度", "心跳用于确认连接。今日亲密度包含该粉丝牌当日的全部已记录收益。"
+    return "tracking", "quiet", "正在跟踪看播进度", "看播正常"
 
 
 def diagnose_watch(snapshot, row):

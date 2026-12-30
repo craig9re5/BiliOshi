@@ -259,6 +259,26 @@ class QrBridge:
                             account_id = api._complete_login(
                                 uid, account, profile, cookies, result.context, target_id
                             )
+                        except ValueError as exc:
+                            if "不一致" in str(exc):
+                                logging.info("QR login rejected due to account mismatch")
+                                self._emit(
+                                    generation, session, cancel,
+                                    {
+                                        "state": "error",
+                                        "message": "当前扫码账号与目标账号不一致，请切换手机账号后重扫。",
+                                    },
+                                )
+                                return
+                            logging.exception("Saving QR login failed")
+                            self._emit(
+                                generation, session, cancel,
+                                {
+                                    "state": "error",
+                                    "message": "扫码成功，但账号保存失败，请检查本机权限后重试。",
+                                },
+                            )
+                            return
                         except Exception:
                             logging.exception("Saving QR login failed")
                             self._emit(
@@ -269,6 +289,20 @@ class QrBridge:
                                 },
                             )
                             return
+                        safety_blocked = False
+                        try:
+                            from bilioshi import safety
+
+                            acct_root = (
+                                api._store.path_for_id(account_id)
+                                if api._store is not None and account_id
+                                else api._root
+                            )
+                            safety_blocked = bool(
+                                safety.status(cookies["SESSDATA"], acct_root).get("blocked")
+                            )
+                        except Exception:
+                            logging.debug("Unable to read safety state after QR confirmation")
                         api._sync_active()
                         if api._engine is not None and account_id == api._active_account_id():
                             api._engine.confirm_account(account)
@@ -278,6 +312,7 @@ class QrBridge:
                                 "state": "confirmed",
                                 "account": account,
                                 "account_id": account_id,
+                                "safety_blocked": safety_blocked,
                             },
                         )
                     return

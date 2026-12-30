@@ -120,22 +120,49 @@ def recovery_route(snap):
     return {}
 
 
-def build_tray_menu(commands_queue, *, paused, safety_blocked=None, update_ready=None, can_act=None):
+def build_tray_menu(
+    commands_queue,
+    *,
+    paused,
+    safety_blocked=None,
+    update_ready=None,
+    can_act=None,
+    summary=None,
+    multi_account=None,
+    recovery_label="处理账号异常",
+):
     """Build the compact tray context menu shared by WebView2 and legacy Tk hosts."""
     import pystray
 
     def item(label, command, **kwargs):
         return pystray.MenuItem(label, lambda: commands_queue.put(command), **kwargs)
 
-    items = [item("打开主界面", "show", default=True)]
+    items = []
+    if summary is not None:
+        items.append(
+            pystray.MenuItem(
+                lambda _: str(summary() or "ビリ推し · 运行中"),
+                lambda: None,
+                enabled=False,
+            )
+        )
+        items.append(pystray.Menu.SEPARATOR)
+    items.append(item("打开主界面", "show", default=True))
     if update_ready is not None:
         items.append(item("重启以完成更新", "apply_update", visible=lambda _: bool(update_ready())))
     if safety_blocked is not None:
-        items.append(item("处理账号异常", "safety", visible=lambda _: bool(safety_blocked())))
+        items.append(item(recovery_label, "safety", visible=lambda _: bool(safety_blocked())))
     action_opts = {} if can_act is None else {"enabled": lambda _: bool(can_act())}
+
+    def pause_label(_):
+        is_multi = bool(multi_account()) if callable(multi_account) else bool(multi_account)
+        if paused():
+            return "恢复全部挂机" if is_multi else "恢复挂机"
+        return "暂停全部挂机" if is_multi else "暂停挂机"
+
     items.extend([
         pystray.Menu.SEPARATOR,
-        item(lambda _: "恢复挂机" if paused() else "暂停挂机", "toggle", **action_opts),
+        item(pause_label, "toggle", **action_opts),
         item("立即检查", "check", **action_opts),
         pystray.Menu.SEPARATOR,
         item("退出", "exit"),

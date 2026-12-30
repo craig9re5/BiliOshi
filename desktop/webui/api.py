@@ -40,6 +40,7 @@ from desktop.webui.api_accounts import _ApiAccountsMixin
 from desktop.webui.api_daily import _ApiDailyMixin
 from desktop.webui.api_plans import _ApiPlanMixin
 from desktop.webui.api_helpers import (
+    CLOSE_BEHAVIORS,
     _EXCEPTION_NAME,
     _SECRET_FIELDS,
     _SETTING_FLAGS,
@@ -50,6 +51,8 @@ from desktop.webui.api_helpers import (
     _public,
     _qr_data_uri,
     _signature,
+    load_ui_prefs,
+    ui_prefs_path,
 )
 from desktop.webui.api_system import _ApiSystemMixin
 from desktop.webui.qr_bridge import QrBridge
@@ -396,6 +399,7 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiPlanMixin, _ApiSystemMixin):
         value["check_minutes"] = profile_for(value["run_mode"]).check_minutes
         value["auto_update"] = load_updater_settings(self._host_root)["auto_update"]
         value["autostart"] = self._cached_autostart()
+        value["close_behavior"] = load_ui_prefs(self._host_root)["close_behavior"]
         return value
 
     def _cached_settings(self, root):
@@ -404,6 +408,7 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiPlanMixin, _ApiSystemMixin):
             _signature(root / "settings.json"),
             _signature(root / "members.json"),
             _signature(updater_settings_path(self._host_root)),
+            _signature(ui_prefs_path(self._host_root)),
         )
         with self._cache_lock:
             cached = self._settings_caches.get(key)

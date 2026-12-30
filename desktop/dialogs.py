@@ -35,7 +35,7 @@ def apply_saved_settings(panel):
             ok = True
         except Exception as exc:
             logging.exception("Applying saved settings failed")
-            message = f"已保存，但应用失败（{type(exc).__name__}），请重试保存或查看日志。"
+            message = "已保存，但应用失败，请重试保存或查看日志。"
             ok = False
         def finish():
             panel.applying = False
@@ -63,6 +63,7 @@ class SettingsPanel(tk.Frame):
         self.scope = scope
         self.applying = False
         self.qr_panel = None
+        self._wheel_delta = 0
         p = px
         config, _ = load_config(engine.root)
         bottom = tk.Frame(self, bg=BG_WINDOW, pady=p(8))
@@ -106,7 +107,11 @@ class SettingsPanel(tk.Frame):
             self._bind_wheel(child)
 
     def _wheel(self, event):
-        self.canvas.yview_scroll(-int(event.delta / 120), "units")
+        self._wheel_delta = getattr(self, "_wheel_delta", 0) + int(getattr(event, "delta", 0) or 0)
+        steps = int(self._wheel_delta / 120)
+        if steps:
+            self._wheel_delta -= steps * 120
+            self.canvas.yview_scroll(-steps, "units")
         return "break"
 
     def deactivate(self):
@@ -330,8 +335,8 @@ class AddMemberDialog(tk.Toplevel):
         def query_thread():
             try:
                 info, error = self.engine.application.resolve(query), ""
-            except Exception as exc:
-                info, error = None, f"查询失败（{type(exc).__name__}），请检查网络；登录失效可到账号管理重新扫码。"
+            except Exception:
+                info, error = None, "查询失败，请检查网络；登录失效可到账号管理重新扫码。"
             self.engine.dispatcher.post(lambda: self.on_search_done(info, query=query, error=error))
 
         self.engine.dispatcher.submit(query_thread)
@@ -380,8 +385,8 @@ class AddMemberDialog(tk.Toplevel):
             return
         try:
             self.engine.application.add_members([self.resolved_info])
-        except (OSError, ValueError, RuntimeError) as exc:
-            messagebox.showerror("添加失败", f"保存失败（{type(exc).__name__}），请检查文件权限。", parent=self)
+        except (OSError, ValueError, RuntimeError):
+            messagebox.showerror("添加失败", "保存失败，请检查文件权限。", parent=self)
             return
         self.on_added()
         self.destroy()
@@ -441,7 +446,6 @@ class SyncMedalsDialog(tk.Toplevel):
         scrollbar.pack(side="right", fill="y")
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.bind("<Button-1>", self.on_click_item)
-        self.tree.bind("<Double-1>", lambda e: self.on_click_item(e))
         self.tree.bind("<space>", lambda _: self.on_space_key())
         self.btn_row = tk.Frame(container, bg=BG_WINDOW)
         self.btn_row.pack(fill="x")
@@ -473,7 +477,7 @@ class SyncMedalsDialog(tk.Toplevel):
         self.fetching = True
         self.status_var.set("正在查询粉丝牌，请稍候…")
         self.btn_retry.configure(state="disabled")
-        self.btn_import.configure(state="disabled")
+        self.btn_import.configure(text="导入选中主播", state="disabled")
         self.btn_select_all.configure(state="disabled")
         self.tree.delete(*self.tree.get_children())
         self.items_data = []
@@ -483,6 +487,13 @@ class SyncMedalsDialog(tk.Toplevel):
         item_id = self.tree.focus()
         if item_id:
             self.toggle_item(item_id)
+
+    def _update_import_button(self):
+        count = sum(1 for e in self.items_data if e["checked"])
+        if count:
+            self.btn_import.configure(text=f"导入选中主播（{count}）", state="normal")
+        else:
+            self.btn_import.configure(text="导入选中主播", state="disabled")
 
     def toggle_item(self, item_id):
         if not item_id:
@@ -494,6 +505,7 @@ class SyncMedalsDialog(tk.Toplevel):
             vals = list(self.tree.item(item_id, "values"))
             vals[0] = new_sym
             self.tree.item(item_id, values=vals)
+            self._update_import_button()
 
     def on_no_credentials(self):
         if not self.winfo_exists():
@@ -515,7 +527,7 @@ class SyncMedalsDialog(tk.Toplevel):
     def open_settings_and_close(self):
         self.destroy()
         if hasattr(self.parent, "open_settings"):
-            self.parent.open_settings(focus_auth=True)
+            self.parent.open_settings(focus_auth=True, scan=True)
         else:
             self.parent.event_generate("<<OpenAccountLogin>>")
 
@@ -557,13 +569,13 @@ class SyncMedalsDialog(tk.Toplevel):
             f"发现 {len(unmonitored)} 位未添加的主播，勾选后导入："
         )
         self.btn_select_all.configure(state="normal")
-        self.btn_import.configure(state="normal")
         self.items_data = []
         for m in unmonitored:
             item_id = str(m["room"])
-            self.items_data.append({"item_id": item_id, "checked": True, "data": m})
+            self.items_data.append({"item_id": item_id, "checked": False, "data": m})
             medal_str = f"{m['medal_name']} Lv{m['level']}"
-            self.tree.insert("", "end", iid=item_id, values=("☑", m["name"], m["room"], medal_str))
+            self.tree.insert("", "end", iid=item_id, values=("☐", m["name"], m["room"], medal_str))
+        self._update_import_button()
 
     def show_fetch_error(self):
         if self.winfo_exists():
@@ -587,6 +599,7 @@ class SyncMedalsDialog(tk.Toplevel):
             vals = list(self.tree.item(e["item_id"], "values"))
             vals[0] = new_sym
             self.tree.item(e["item_id"], values=vals)
+        self._update_import_button()
 
     def do_import(self):
         selected = [e["data"] for e in self.items_data if e["checked"]]
@@ -595,8 +608,8 @@ class SyncMedalsDialog(tk.Toplevel):
             return
         try:
             self.engine.application.add_members(selected)
-        except (OSError, ValueError, RuntimeError) as exc:
-            messagebox.showerror("导入失败", f"保存失败（{type(exc).__name__}），请检查文件权限。", parent=self)
+        except (OSError, ValueError, RuntimeError):
+            messagebox.showerror("导入失败", "保存失败，请检查文件权限。", parent=self)
             return
         messagebox.showinfo("导入成功", f"已添加 {len(selected)} 位主播。", parent=self)
         self.on_synced()

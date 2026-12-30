@@ -206,7 +206,7 @@ class TrayUI:
                 min(p(760), max(p(240), self.root.winfo_screenheight() - p(80))))
         self.root.geometry(f"{w}x{h}")
         self.root.minsize(min(p(800), w), min(p(540), h))
-        self.root.protocol("WM_DELETE_WINDOW", self.root.withdraw)
+        self.root.protocol("WM_DELETE_WINDOW", self._hide_to_tray)
         self.root.configure(bg=BG_WINDOW)
         self.closed = False
         center_window(self.root, None, w, h, p)
@@ -256,6 +256,25 @@ class TrayUI:
         stream = io.BytesIO()
         icon_image().save(stream, format="PNG")
         return base64.b64encode(stream.getvalue())
+
+    def _hide_to_tray(self):
+        self.root.withdraw()
+        marker = Path(self.commands_root) / "state" / "tray-hint-shown"
+        try:
+            if marker.exists():
+                return
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("1", encoding="ascii")
+        except OSError:
+            return
+        if getattr(self, "tray", None) is not None:
+            try:
+                self.tray.notify(
+                    "已隐藏到系统托盘，挂机继续运行。单击或双击托盘图标可重新打开。",
+                    title="ビリ推し · 仍在运行",
+                )
+            except Exception:
+                logging.exception("Tray hint notification failed")
 
     def show(self):
         self.root.deiconify()
@@ -327,7 +346,7 @@ class TrayUI:
                     message = operation()
             except Exception as exc:
                 logging.error("Room action failed kind=%s error=%s", kind, type(exc).__name__)
-                message = f"操作未成功（{type(exc).__name__}），请重试；登录失效可在账号管理扫码。"
+                message = "操作未成功，请重试；登录失效可在账号管理扫码。"
             self.commands.put(("room_action_done", room, name, kind, message))
         submit = self.engine.dispatcher.submit_control if control else self.engine.dispatcher.submit
         if submit(run) is None:
@@ -345,7 +364,7 @@ class TrayUI:
                 ok, result = returned if isinstance(returned, tuple) and len(returned) == 2 and isinstance(returned[0], bool) else (True, message.replace("正在", "已"))
             except Exception as exc:
                 logging.exception("Desktop control failed action=%s", key)
-                ok, result = False, f"操作失败（{type(exc).__name__}），可重试或查看日志。"
+                ok, result = False, "操作失败，请重试或查看日志。"
             self.commands.put(("control_done", key, ok, result))
         if self.engine.dispatcher.submit_control(run) is None:
             self.commands.put(("control_done", key, False, "程序正在退出，操作未提交。"))
@@ -419,7 +438,7 @@ class TrayUI:
 
     def _callback_error(self, kind, value, traceback):
         logging.error("Tk callback failed", exc_info=(kind, value, traceback))
-        self.ui_error = "界面操作失败，请重试界面。"
+        self.ui_error = "界面操作失败，请重新加载。"
         self.summary.set(self.ui_error)
 
     def refresh(self):
@@ -454,7 +473,7 @@ class TrayUI:
             # Preserve a visible recovery entry even when rendering itself failed.
             if isinstance(getattr(self, "workbench", None), Workbench):
                 self.recovery_target = recovery_route({"ui_error": self.ui_error})
-                self.safety_button.configure(text="重试界面", state="normal")
+                self.safety_button.configure(text="重新加载", state="normal")
                 if not self.safety_button.winfo_manager():
                     self.safety_button.pack(side="right", before=self.pause_button, padx=(self.px(6), 0))
         finally:
@@ -547,8 +566,12 @@ class TrayUI:
         self.tray.title = f"ビリ推し · {title}"
         account = snap.get("account", "")
         if account and snap.get("account_confirmed"):
-            checked = time.strftime("%H:%M", time.localtime(snap.get("account_checked_at") or 0))
-            self.account_label.configure(text=f"● {account} · {checked} 验证", fg="#176a49")
+            checked_at = snap.get("account_checked_at")
+            if isinstance(checked_at, (int, float)) and checked_at > 0:
+                checked = time.strftime("%H:%M", time.localtime(checked_at))
+                self.account_label.configure(text=f"● {account} · {checked} 验证", fg="#176a49")
+            else:
+                self.account_label.configure(text=f"● {account} · 已验证", fg="#176a49")
             self.badge_frame.configure(bg="#e9f6ef", highlightbackground="#b7e2ce")
         elif account:
             self.account_label.configure(text="● 登录状态待确认", fg="#8a5a12")
@@ -743,7 +766,7 @@ class TrayUI:
                 try:
                     self.tray.notify(
                         f"【{name}】{block.get('reason', '该直播间互动权限受限，不影响看播')}",
-                        title="ビリ推し · 单房间权限降级",
+                        title="ビリ推し · 该直播间互动已暂停",
                     )
                 except Exception:
                     logging.exception("Room safety notification failed")

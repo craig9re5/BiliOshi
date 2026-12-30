@@ -344,7 +344,7 @@ class _DiagnosticSession:
         self.click('button[aria-label="成长记录"]')
         self.wait("document.querySelectorAll('.growth-row').length === 2")
         self.check("growth lists all followed rooms", self.host._window.evaluate_js(
-            "document.querySelector('.growth-rooms-summary')?.textContent.includes('当前关注 2 位')"
+            "document.querySelector('.growth-rooms-summary')?.textContent.includes('当前监控 2 位')"
         ))
         report_button = '.growth-panel-note button[aria-haspopup="dialog"]'
         self.click(report_button)
@@ -435,6 +435,9 @@ class _DiagnosticSession:
         self.wait("!document.querySelector('.statusbar').textContent.includes('已暂停')")
         self.check("IPC resume", not self.accounts_host.active_engine().paused)
         if self.host._has_tray():
+            from desktop.webui.window import save_ui_prefs
+
+            save_ui_prefs(self.root, close_behavior="tray")
             self.check("close hides to tray", self.host.close_window())
             self.check("engine remains running", not self.host._closing.is_set())
             send_command(self.root, "show")

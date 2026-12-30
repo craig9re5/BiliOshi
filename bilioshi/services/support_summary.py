@@ -103,12 +103,16 @@ def build_support_summary(history, snapshot):
         return {"ok": False, "error": "监控状态正在更新，请稍后重试。"}
     safety = snapshot.get("safety") or {}
     paused = snapshot.get("paused") or snapshot.get("global_paused") or history.get("paused")
-    inactive = snapshot.get("inactive") or snapshot.get("suspended") or snapshot.get("stale")
+    not_running = bool(snapshot.get("inactive") or snapshot.get("suspended"))
+    stale_only = bool(not not_running and snapshot.get("stale"))
+    inactive = not_running or stale_only
     note = ""
     if blocks_watch(safety):
         note = "账号保护已暂停看播，请在账号管理中查看恢复步骤。"
-    elif inactive:
+    elif not_running:
         note = "该账号未运行，仅显示本机已记录的今日数据。"
+    elif stale_only:
+        note = "快照暂未更新，以下为本机最近记录。"
     elif paused:
         note = "监控已暂停，显示暂停前的记录。"
     elif safety.get("blocked"):

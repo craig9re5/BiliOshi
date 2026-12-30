@@ -300,7 +300,7 @@ class _ApiPreviewMixin:
         if not isinstance(options, dict) or set(options) - {"revive", "danmaku", "like"}:
             return {"ok": False, "error": "互动选项格式无效。"}
         if any(type(value) is not bool for value in options.values()):
-            return {"ok": False, "error": "互动选项必须为 true 或 false。"}
+            return {"ok": False, "error": "互动选项无效，请重新勾选后重试。"}
         found, error = self._consume_for_target(token, "room_task", account_id)
         if error:
             return error

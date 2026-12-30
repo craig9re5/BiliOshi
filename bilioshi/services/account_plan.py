@@ -155,5 +155,5 @@ def validate_onboarding(payload):
         clean_members.append({"name": name, "uid": uid, "room": room})
     start_now = payload.get("start_now", True)
     if type(start_now) is not bool:
-        raise ValueError("启动选项必须为布尔值")
+        raise ValueError("启动选项无效，请重新选择。")
     return settings, clean_members, start_now

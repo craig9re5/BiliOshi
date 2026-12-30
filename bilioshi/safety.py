@@ -153,50 +153,82 @@ def describe_hold(hold, members=None):
     op_label = OPERATION_LABELS.get(op_kind, "账号请求" if op else "")
     scope = hold.get("scope") or _infer_scope(kind, op)
     interaction_only = scope == "interaction"
+    is_main_site = op_kind in DAILY_EXP_OPS and not room_id
 
     if kind == "review":
-        steps = [
-            f"打开{room_desc or '任意已关注的 B 站直播间'}，确认网页端登录正常且能正常加载直播画面。",
-            "在直播间尝试手动发送 1 条弹幕或点赞，观察是否弹出滑块/安全验证并完成验证。",
-            "若近期切换过网络环境或同时挂机多个直播间，建议等待 15 分钟冷却后再点下方「检测并自动恢复」。",
-        ]
-        action_url = f"https://live.bilibili.com/{room_id}" if room_id else "https://live.bilibili.com/"
-        action_label = "打开触发直播间" if room_id else "打开 B 站直播"
+        if is_main_site:
+            steps = [
+                "打开 B 站网页端，确认账号登录正常且能正常访问视频页面。",
+                "尝试手动完成一次观看、分享或投币操作，观察是否弹出滑块/安全验证并完成验证。",
+                "若近期切换过网络环境或同时运行多个任务，建议等待 15 分钟冷却后再使用「检测并自动恢复」。",
+            ]
+            action_url = "https://www.bilibili.com/"
+            action_label = "打开 B 站"
+        else:
+            steps = [
+                f"打开{room_desc or '任意已关注的 B 站直播间'}，确认网页端登录正常且能正常加载直播画面。",
+                "在直播间尝试手动发送 1 条弹幕或点赞，观察是否弹出滑块/安全验证并完成验证。",
+                "若近期切换过网络环境或同时挂机多个直播间，建议等待 15 分钟冷却后再使用「检测并自动恢复」。",
+            ]
+            action_url = f"https://live.bilibili.com/{room_id}" if room_id else "https://live.bilibili.com/"
+            action_label = "打开触发直播间" if room_id else "打开 B 站直播"
     elif kind == "permission":
-        steps = [
-            f"打开{room_desc or '对应 B 站直播间'}，检查当前账号是否被房管禁言、未满足发言等级或仅允许粉丝发言。",
-            "前往 B 站账号安全中心确认账号未处于受限/封禁状态。",
-            "若只是单个直播间被禁言，建议在设置中关闭自动弹幕或暂时移除该主播，再点击「确认已处理并恢复」。",
-        ]
-        action_url = f"https://live.bilibili.com/{room_id}" if room_id else "https://account.bilibili.com/account/home"
-        action_label = "打开触发直播间" if room_id else "打开账号中心"
+        if is_main_site:
+            steps = [
+                "主站任务触发权限限制，请前往 B 站账号安全中心确认账号未处于受限/封禁状态。",
+                "确认权限恢复或调整任务设置后，再确认已处理并恢复。",
+            ]
+            action_url = "https://account.bilibili.com/account/home"
+            action_label = "打开账号中心"
+        else:
+            limit_hint = (
+                "是否存在点赞频率或权限受限"
+                if op_kind == "like"
+                else "当前账号是否被房管禁言、未满足发言等级或仅允许粉丝发言"
+            )
+            steps = [
+                f"打开{room_desc or '对应 B 站直播间'}，检查{limit_hint}。",
+                "前往 B 站账号安全中心确认账号未处于受限/封禁状态。",
+                "若只是单个直播间受限，建议在设置中关闭对应互动或暂时移除该主播，再确认已处理并恢复。",
+            ]
+            action_url = f"https://live.bilibili.com/{room_id}" if room_id else "https://account.bilibili.com/account/home"
+            action_label = "打开触发直播间" if room_id else "打开账号中心"
     elif kind in ("rate", "edge_limit"):
         steps = [
             (
-                "当前互动触发了短时访问限制，已仅暂停自动弹幕与点赞，各直播间挂机看播正常继续。"
+                "当前互动触发了短时访问限制，仅暂停互动与签到操作，看播正常继续。"
                 if interaction_only
                 else "当前操作触发了平台短时访问限制，通常无需在 B 站做额外操作。"
             ),
-            "等待下方倒计时结束后，程序会自动恢复正常任务。",
-            "如频繁出现限制，可适当减少同时开启自动弹幕与点赞的房间或账号数量。",
+            "等待冷却倒计时结束后，程序会自动恢复正常任务。",
+            "如频繁出现限制，可适当减少同时开启互动与签到任务的房间或账号数量。",
         ]
-        action_url = "https://live.bilibili.com/"
-        action_label = "打开 B 站直播"
+        action_url = "https://www.bilibili.com/" if is_main_site else "https://live.bilibili.com/"
+        action_label = "打开 B 站" if is_main_site else "打开 B 站直播"
     elif kind == "uncertain":
+        where_desc = room_desc or ("主站任务" if is_main_site else "直播间")
         steps = [
             (
-                f"刚才在{room_desc or '直播间'}执行「{op_label or '互动操作'}」时遇到网络超时或服务端异常，"
-                + ("已仅暂停重复发送互动，看播正常继续。" if interaction_only else "为避免重复执行已暂时停机。")
+                f"刚才在{where_desc}执行「{op_label or '互动操作'}」时遇到网络超时或服务端异常，"
+                + ("仅暂停互动与签到操作，看播正常继续。" if interaction_only else "为避免重复执行已暂时停机。")
             ),
-            "可打开直播间或粉丝团任务面板，确认今日任务进度是否已实际到账。",
-            "程序会在约 1 分钟后自动检测状态并进入试探恢复；也可直接点击下方「检测并自动恢复」。",
+            (
+                "可打开 B 站对应视频或任务页面，确认今日经验进度是否已实际到账。"
+                if is_main_site
+                else "可打开直播间或粉丝团任务面板，确认今日任务进度是否已实际到账。"
+            ),
+            "程序会在约 1 分钟后自动检测状态并进入观察期试探恢复；也可直接执行「检测并自动恢复」。",
         ]
-        action_url = f"https://live.bilibili.com/{room_id}" if room_id else "https://live.bilibili.com/"
-        action_label = "打开触发直播间" if room_id else "打开 B 站直播"
+        action_url = (
+            f"https://live.bilibili.com/{room_id}"
+            if room_id
+            else ("https://www.bilibili.com/" if is_main_site else "https://live.bilibili.com/")
+        )
+        action_label = "打开触发直播间" if room_id else ("打开 B 站" if is_main_site else "打开 B 站直播")
     elif kind in ("auth", "credentials"):
         steps = [
             "当前 B 站登录状态已失效或需要重新授权。",
-            "请直接点击下方「重新扫码登录」，使用哔哩哔哩手机客户端扫码即可恢复。",
+            "请使用「重新扫码登录」，通过哔哩哔哩手机客户端扫码即可恢复。",
         ]
         action_url = "https://live.bilibili.com/"
         action_label = "打开 B 站直播"
@@ -210,9 +242,10 @@ def describe_hold(hold, members=None):
 
     return {
         "kind_label": KIND_LABELS.get(kind, "账号保护暂停"),
+        "code": hold.get("code"),
         "scope": scope,
         "scope_label": (
-            "仅暂停互动与签到操作 · 挂机看播正常继续"
+            "仅暂停互动与签到操作，看播正常继续"
             if interaction_only
             else "全账号暂停（含挂机看播与日常操作）"
         ),
@@ -974,11 +1007,12 @@ def observe(sessdata, url, response, *, mutation=False, op=None):
             and op_info.get("kind") in ("danmaku", "like")
             and not any(word in raw_msg for word in ACCOUNT_BAN_WORDS)
         ):
+            detail_label = "禁言或发言限制" if op_info.get("kind") == "danmaku" else "点赞频率或权限受限"
             block_room_capability(
                 sessdata,
                 op_info["room"],
                 op_info["kind"],
-                "该直播间互动权限受限（禁言或发言限制），已仅暂停此房操作，不影响看播与其他主播",
+                f"该直播间互动权限受限（{detail_label}），已仅暂停此房操作，不影响看播与其他主播",
                 code=response.get("code", -1),
                 raw_message=raw_msg,
             )

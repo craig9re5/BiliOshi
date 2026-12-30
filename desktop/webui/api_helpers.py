@@ -4,10 +4,70 @@ import base64
 from functools import lru_cache
 import io
 import math
+from pathlib import Path
 import re
 
 from bilioshi.redaction import _SECRET_KEYS, redact
-from bilioshi.runtime import file_stat_signature
+from bilioshi.runtime import file_stat_signature, read_json, update_json
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+CLOSE_BEHAVIORS = ("ask", "tray", "exit")
+
+
+def ui_prefs_path(root=None) -> Path:
+    if root is not None:
+        return Path(root) / "ui-prefs.json"
+    from bilioshi.runtime import data_dir
+
+    return data_dir() / "ui-prefs.json"
+
+
+def load_ui_prefs(root=None) -> dict:
+    path = ui_prefs_path(root)
+    try:
+        raw = read_json(path, {})
+    except (OSError, ValueError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    close_behavior = raw.get("close_behavior", "ask")
+    if close_behavior not in CLOSE_BEHAVIORS:
+        close_behavior = "ask"
+    hint = raw.get("theme_bg_hint", "")
+    if isinstance(hint, str) and _HEX_COLOR_RE.match(hint):
+        hint = hint.lower()
+    else:
+        hint = ""
+    return {
+        "close_behavior": close_behavior,
+        "theme_bg_hint": hint,
+    }
+
+
+def save_ui_prefs(root=None, **updates) -> dict:
+    path = ui_prefs_path(root)
+    allowed = {}
+    if "close_behavior" in updates:
+        val = updates["close_behavior"]
+        if val not in CLOSE_BEHAVIORS:
+            raise ValueError("关闭窗口行为无效，请选择每次询问、隐藏到托盘或直接退出。")
+        allowed["close_behavior"] = val
+    if "theme_bg_hint" in updates:
+        val = updates["theme_bg_hint"]
+        if val in ("", None):
+            allowed["theme_bg_hint"] = ""
+        elif isinstance(val, str) and _HEX_COLOR_RE.match(val):
+            allowed["theme_bg_hint"] = val.lower()
+        else:
+            raise ValueError("主题背景色格式无效。")
+
+    def _apply(current):
+        base = dict(current) if isinstance(current, dict) else {}
+        base.update(allowed)
+        return base
+
+    update_json(path, _apply, {})
+    return load_ui_prefs(root)
 
 _EXCEPTION_NAME = re.compile(r"[（(][\w.]*?(?:Error|Exception)[）)]|[：:]\s*[\w.]*?(?:Error|Exception)\b")
 _SECRET_FIELDS = {

@@ -23,7 +23,7 @@ class _ApiPlanMixin(_ApiPreviewMixin):
             return {"ok": False, "error": "自动投币设置格式无效。"}
         for key, value in changes.items():
             if key != "coin_target" and type(value) is not bool:
-                return {"ok": False, "error": "自动投币开关必须为布尔值。"}
+                return {"ok": False, "error": "自动投币开关设置无效，请重新勾选后保存。"}
         target = self._account_target(account_id)
         if not target:
             return {"ok": False, "error": "账号不存在。"}
@@ -62,7 +62,7 @@ class _ApiPlanMixin(_ApiPreviewMixin):
         start_now = payload.get("start_now", None)
         confirmed = payload.get("confirm_interactions", False)
         if type(daily) is not bool or (start_now is not None and type(start_now) is not bool):
-            return {"ok": False, "error": "计划开关必须为布尔值。"}
+            return {"ok": False, "error": "计划开关设置无效，请重新选择。"}
         if mode == "interact" and confirmed is not True:
             return {
                 "ok": False, "needs_confirmation": True,
@@ -209,9 +209,12 @@ class _ApiPlanMixin(_ApiPreviewMixin):
             except ValueError:
                 return {"ok": False, "error": "房间号筛选无效。"}
         source = filters.get("source") if filters.get("source") in ("auto", "manual") else "all"
-        status = filters.get("status") if filters.get("status") in ("attention", "waiting", "confirmed") else "all"
+        status = filters.get("status") if filters.get("status") in ("attention", "waiting", "confirmed", "failed") else "all"
         day = str(filters.get("day") or "")[:10]
         result = load_activity(target["root"], room=room, day=day, source=source, status=status)
+        if status == "failed":
+            # Guard until activity_log._matches filters "failed" natively.
+            result["events"] = [item for item in result["events"] if item.get("status") == "failed"]
         names = {m["room"]: m["name"] for m in load_account_members(target["root"])}
         for item in result["events"]:
             item["name"] = item.get("member") or names.get(item.get("room"), "")

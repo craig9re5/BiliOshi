@@ -495,7 +495,7 @@ const DiagnosticModal = ({
     <dialog ref={dialogRef} className="modal wide diag-dialog" closedby={exporting ? "none" : "any"} aria-labelledby="diag-dialog-title">
       <div className="diag-head">
         <div>
-          <h3 id="diag-dialog-title">导出脱敏诊断包</h3>
+          <h3 id="diag-dialog-title">导出诊断包</h3>
           <p className="diag-sub">用于排查问题，已自动移除登录凭证与本机隐私路径。</p>
         </div>
         {env.app_version && <span className="version-pill">v{env.app_version}</span>}
@@ -747,22 +747,22 @@ const SafetyModal = ({
       </details>
 
       <div className="modal-actions">
-        <button type="button" className="btn" onClick={() => dialogRef.current?.close()} disabled={busy || checking}>
+        <button type="button" className="btn" autoFocus={!(canAct && (needsLogin || !cooldown))} onClick={() => dialogRef.current?.close()} disabled={busy || checking}>
           关闭
         </button>
         {canAct && needsLogin && (
-          <button type="button" className="btn primary" onClick={() => { onClose(); onScan(account?.id || ""); }} disabled={busy}>
+          <button type="button" className="btn primary" autoFocus onClick={() => { onClose(); onScan(account?.id || ""); }} disabled={busy}>
             重新扫码登录
           </button>
         )}
         {canAct && !needsLogin && !cooldown && (
-          <button type="button" className="btn primary" onClick={() => onCheck(true)} disabled={busy || checking}>
+          <button type="button" className="btn primary" autoFocus onClick={() => onCheck(true)} disabled={busy || checking}>
             <Icon name="refresh" size={13} className={checking ? "spin" : ""} />
             {checking ? "检测中…" : "检测并自动恢复"}
           </button>
         )}
         {!canAct && (
-          <button type="button" className="btn primary" onClick={() => dialogRef.current?.close()}>
+          <button type="button" className="btn primary" autoFocus onClick={() => dialogRef.current?.close()}>
             知道了
           </button>
         )}

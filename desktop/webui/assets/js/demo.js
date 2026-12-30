@@ -580,7 +580,7 @@
         reason: scope === "interaction"
           ? "弹幕发送结果连续未确认，已暂停公开互动；直播观看与亲密度结算正常继续。"
           : "平台返回安全验证提示，已暂停此账号全部自动化任务以保护账号。",
-        steps: ["打开直播间确认当前账号可以正常访问。", "完成平台安全验证或等待冷却结束。", "点击下方「检测并恢复」，通过后重新预览互动。"],
+        steps: ["打开直播间确认当前账号可以正常访问。", "完成平台安全验证或等待冷却结束。", "点击「检测并自动恢复」，通过后重新预览互动。"],
         room_label: scope === "interaction" ? "星野明里 · 2104801" : "", operation_label: "发送弹幕", since: Date.now() / 1000 - 180,
       };
       addEvent(a.id, { source: "auto", group: "safety", status: "failed", attention: true, title: a.safety.kind_label, detail: a.safety.reason });

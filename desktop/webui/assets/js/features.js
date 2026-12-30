@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"f1b53005fcb833367f1a2ce7d53bff0536d95db7f39859e445569090556751f9","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"92a03284618aaac40e625b24284d5fad486273225fd0b64ed96fd86dd9b9a21f"} */
+/* BiliOshi JSX {"code_sha256":"10a31b9192415fadf7684e3edac077d82eb66866166ae6f10083ea21167046c5","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"features.jsx","source_sha256":"69bac575e210dca2a244d05ff177162149fdb91315ef69cd16d7f90f30de886d"} */
 (function () {
 "use strict";
 /* Account plans, action previews, setup and activity history. */
@@ -159,7 +159,7 @@ function AccountPlanModal({
   };
   return /*#__PURE__*/React.createElement(Modal, {
     title: `账号计划 · ${account?.name || ""}`,
-    desc: "\u76F4\u64AD\u76D1\u63A7\u3001\u6BCF\u65E5\u7B7E\u5230\u4E0E\u81EA\u52A8\u6295\u5E01\u5206\u522B\u63A7\u5236\uFF0C\u70B9\u51FB\u300C\u4FDD\u5B58\u5E76\u5E94\u7528\u300D\u540E\u7EDF\u4E00\u751F\u6548\u3002",
+    desc: "\u9009\u62E9\u8FD0\u884C\u65B9\u5F0F\u540E\u70B9\u300C\u4FDD\u5B58\u5E76\u5E94\u7528\u300D\u751F\u6548\u3002",
     wide: true,
     className: "workflow-modal",
     busy: busy,
@@ -172,6 +172,7 @@ function AccountPlanModal({
     }, "\u53D6\u6D88"), /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn primary",
+      autoFocus: true,
       disabled: busy || needsConfirm && !confirmed,
       onClick: applyPlan
     }, busy ? "正在应用…" : "保存并应用"))
@@ -277,7 +278,7 @@ function WatchCheckModal({
     title: window.absoluteTime(at)
   }, formatTime(at)))))), /*#__PURE__*/React.createElement("div", {
     className: "workflow-inline-note"
-  }, "\u53EA\u8BFB\u67E5\u770B\uFF0C\u968F\u76D1\u63A7\u66F4\u65B0\u3002\u5404\u9879\u65F6\u95F4\u53EF\u80FD\u4E0D\u540C\uFF0C\u5FC3\u8DF3\u6210\u529F\u4E0D\u4EE3\u8868\u4EB2\u5BC6\u5EA6\u5DF2\u5230\u8D26\u3002")) : room && /*#__PURE__*/React.createElement("p", {
+  }, "\u968F\u76D1\u63A7\u66F4\u65B0\uFF1B\u5404\u65F6\u95F4\u70B9\u53EF\u80FD\u7565\u6709\u5DEE\u5F02\uFF0C\u4EE5\u5E73\u53F0\u5230\u8D26\u4E3A\u51C6\u3002")) : room && /*#__PURE__*/React.createElement("p", {
     role: "status"
   }, "\u7B49\u5F85\u76D1\u63A7\u63D0\u4F9B\u6838\u5BF9\u6570\u636E\u3002"));
 }
@@ -499,7 +500,7 @@ function RoomTaskPreviewModal({
     className: "workflow-scope-block"
   }, /*#__PURE__*/React.createElement("div", {
     className: "workflow-scope-head"
-  }, /*#__PURE__*/React.createElement("span", null, "\u623F\u95F4\u8303\u56F4"), /*#__PURE__*/React.createElement("small", null, "\u53EA\u6536\u7A84\u6743\u9650\uFF0C\u4E0D\u4F1A\u653E\u5927\u8D26\u53F7\u8BA1\u5212")), /*#__PURE__*/React.createElement(ScopeSegment, {
+  }, /*#__PURE__*/React.createElement("span", null, "\u623F\u95F4\u8303\u56F4"), /*#__PURE__*/React.createElement("small", null, "\u4EC5\u53EF\u8BBE\u5F97\u66F4\u4FDD\u5B88")), /*#__PURE__*/React.createElement(ScopeSegment, {
     value: preview?.room_watch_mode || "account",
     onChange: changeScope,
     disabled: busy || scopeBusy || loading || !preview
@@ -534,7 +535,7 @@ function RoomTaskPreviewModal({
     }))
   }), /*#__PURE__*/React.createElement("span", {
     className: "grow"
-  }, /*#__PURE__*/React.createElement("b", null, item.label), /*#__PURE__*/React.createElement("small", null, item.allowed && !locked ? item.detail : item.reason || item.detail))))), preview?.auto_wear && !locked && /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("b", null, item.label), /*#__PURE__*/React.createElement("small", null, item.allowed && !locked ? item.detail : preview.blocked_reason && item.reason === preview.blocked_reason ? "当前受限暂停" : item.reason || item.detail))))), preview?.auto_wear && !locked && /*#__PURE__*/React.createElement("div", {
     className: "workflow-inline-note"
   }, "\u53D1\u5F39\u5E55\u524D\u5C06\u6309\u8D26\u53F7\u8BBE\u7F6E\u4F69\u6234\u8BE5\u4E3B\u64AD\u7684\u7C89\u4E1D\u724C\u3002"), Array.isArray(preview?.message_preview) && preview.message_preview.length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "workflow-inline-note"
@@ -543,12 +544,12 @@ function RoomTaskPreviewModal({
     role: "alert"
   }, error), preview && /*#__PURE__*/React.createElement("div", {
     className: "workflow-link-row"
-  }, /*#__PURE__*/React.createElement("button", {
+  }, !locked && !noActions ? /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "link-btn",
     disabled: busy || loading || scopeBusy,
     onClick: loadPreview
-  }, "\u91CD\u65B0\u68C0\u67E5\u8FDB\u5EA6"), /*#__PURE__*/React.createElement("span", {
+  }, "\u91CD\u65B0\u68C0\u67E5\u8FDB\u5EA6") : /*#__PURE__*/React.createElement("span", null), /*#__PURE__*/React.createElement("span", {
     className: "workflow-hint"
   }, "\u5DF2\u9009 ", selectedCount, " \u9879 \xB7 \u786E\u8BA4\u4EC5\u672C\u6B21\u6709\u6548")));
 }
@@ -696,14 +697,14 @@ function DailyPreviewModal({
   }
   return /*#__PURE__*/React.createElement(Modal, {
     title: "\u9884\u89C8\u6BCF\u65E5\u7B7E\u5230",
-    desc: "\u672C\u6B21\u53EA\u6267\u884C\u4E0B\u65B9\u6838\u5BF9\u8FC7\u7684\u57FA\u7840\u7ECF\u9A8C\u4EFB\u52A1\uFF0C\u7EDD\u4E0D\u5305\u542B\u6295\u5E01\uFF0C\u4E5F\u4E0D\u4FEE\u6539\u81EA\u52A8\u8BA1\u5212\u3002",
+    desc: "\u672C\u6B21\u4EC5\u6267\u884C\u57FA\u7840\u7ECF\u9A8C\u4EFB\u52A1\uFF0C\u4E0D\u542B\u6295\u5E01\uFF0C\u4E5F\u4E0D\u4FEE\u6539\u81EA\u52A8\u8BA1\u5212\u3002",
     wide: true,
     className: "workflow-modal",
     busy: busy,
     onClose: onClose,
     actions: actionsNode
   }, /*#__PURE__*/React.createElement(Receipt, {
-    pairs: [["执行账号", preview?.account_name || accountName || "当前账号"], ["本次内容", done ? "基础任务已完成" : blocked ? "等待进度核对" : scopeLabel], ["签到计划", `${summary.plan_progress ?? "—"} / ${summary.plan_target_exp ?? "—"} 计划经验`], ["平台实际", `${summary.earned_exp ?? "—"} / ${summary.platform_limit || 65} 经验`], ["本次投币", "0 枚（投币需在投币预览中单独授权）"]]
+    pairs: [["执行账号", preview?.account_name || accountName || "当前账号"], ["本次内容", done ? "基础任务已完成" : blocked ? "等待进度核对" : scopeLabel], ["签到计划", `${summary.plan_progress ?? "—"} / ${summary.plan_target_exp ?? "—"} 计划经验`], ["平台实际", `${summary.earned_exp ?? "—"} / ${summary.platform_limit || 65} 经验`], ["本次投币", "0 枚（投币需单独确认）"]]
   }), loading && !preview && /*#__PURE__*/React.createElement("div", {
     className: "workflow-loading"
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -899,7 +900,7 @@ function CoinPreviewModal({
       className: "btn",
       onClick: onClose,
       disabled: busy
-    }, error ? "关闭" : "取消（不扣币）"), !preview && !loading ? /*#__PURE__*/React.createElement("button", {
+    }, error ? "关闭" : "取消"), !preview && !loading ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn primary",
       disabled: busy,
@@ -946,7 +947,7 @@ function CoinPreviewModal({
     className: "spin"
   }), "\u6B63\u5728\u6309\u5F53\u524D\u6570\u91CF\u4E0E\u70B9\u8D5E\u9009\u9879\u6838\u5BF9\u5019\u9009\u2026"), preview && !submitted && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "workflow-candidate-head"
-  }, /*#__PURE__*/React.createElement("b", null, "\u9009\u62E9\u6295\u5E01\u89C6\u9891"), /*#__PURE__*/React.createElement("span", null, "\u5DF2\u9009 ", selected.length, " / ", preview.quantity, " \xB7 \u4E0D\u81EA\u52A8\u66FF\u6362\u5019\u9009")), /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("b", null, "\u9009\u62E9\u6295\u5E01\u89C6\u9891"), /*#__PURE__*/React.createElement("span", null, "\u5DF2\u9009 ", selected.length, " / ", preview.quantity, " \xB7 \u4EC5\u6295\u6240\u9009\u89C6\u9891")), /*#__PURE__*/React.createElement("div", {
     className: "workflow-candidate-list"
   }, (preview.candidates || []).map(video => {
     const checked = selected.includes(video.aid);
@@ -1305,9 +1306,11 @@ function OnboardingModal({
       className: "link-btn"
     }, !hasRoom ? "不可用" : added ? "已添加" : "+ 加入"));
   }))), /*#__PURE__*/React.createElement("div", {
+    className: "workflow-candidate-box"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "workflow-candidate-head"
   }, /*#__PURE__*/React.createElement("b", null, "\u76D1\u63A7\u8349\u7A3F\uFF08", draft.length, "\uFF09"), /*#__PURE__*/React.createElement("span", null, "\u5B8C\u6210\u540E\u5199\u5165\u6B64\u8D26\u53F7\u76D1\u63A7\u5217\u8868")), /*#__PURE__*/React.createElement("div", {
-    className: "workflow-draft-list"
+    className: "workflow-draft-list in-box"
   }, draft.length ? draft.map(item => /*#__PURE__*/React.createElement("div", {
     key: item.room,
     className: "workflow-draft-item"
@@ -1319,8 +1322,8 @@ function OnboardingModal({
     disabled: busy || existing.has(item.room),
     onClick: () => setDraft(draft.filter(entry => entry.room !== item.room))
   }, existing.has(item.room) ? "已监控" : "移除"))) : /*#__PURE__*/React.createElement("div", {
-    className: "workflow-inline-note"
-  }, "\u6682\u672A\u9009\u62E9\u4E3B\u64AD\uFF0C\u4E5F\u53EF\u76F4\u63A5\u4E0B\u4E00\u6B65\u7A0D\u540E\u5728\u76F4\u64AD\u603B\u89C8\u6DFB\u52A0\u3002"))), step === 1 && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(ModeOptions, {
+    className: "workflow-inline-note padded"
+  }, "\u6682\u672A\u9009\u62E9\u4E3B\u64AD\uFF0C\u4E5F\u53EF\u76F4\u63A5\u4E0B\u4E00\u6B65\u7A0D\u540E\u5728\u76F4\u64AD\u603B\u89C8\u6DFB\u52A0\u3002")))), step === 1 && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(ModeOptions, {
     value: mode,
     onChange: nextMode => {
       setMode(nextMode);

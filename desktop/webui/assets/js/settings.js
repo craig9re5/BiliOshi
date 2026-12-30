@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"89ac924310e5246838a98c186a7004a5eceddd19a30eec3c0b08fd5979aa7153","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"88586059d66cb3834d170cf8a9fa6a381ee7513b5d0ce2bdd1ab97882aed958b"} */
+/* BiliOshi JSX {"code_sha256":"bca0fa1d6639d80b9331feded6358257b8624116f1ce61f8576f82af41e0b3c9","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"settings.jsx","source_sha256":"5b339010cec2bbe82f69b0039d8114131ac108367cb2dacf4a1c535b41658f5a"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -396,7 +396,7 @@ const MobileSyncCard = ({
     }
   }), /*#__PURE__*/React.createElement("button", {
     type: "button",
-    className: "btn sm ghost",
+    className: "btn sm",
     disabled: busy,
     "aria-pressed": showToken,
     onClick: () => setShowToken(cur => !cur)
@@ -471,7 +471,7 @@ const MobileSyncCard = ({
     name: "refresh",
     size: 13
   }), /*#__PURE__*/React.createElement("span", null, data.syncing ? "同步中…" : "立即同步")))), /*#__PURE__*/React.createElement("div", {
-    className: "setting"
+    className: "mobile-sync-help"
   }, /*#__PURE__*/React.createElement("details", {
     className: "info-disclosure"
   }, /*#__PURE__*/React.createElement("summary", null, /*#__PURE__*/React.createElement(Icon, {
@@ -976,7 +976,7 @@ const SettingsPage = ({
     className: "dev-summary-right"
   }, /*#__PURE__*/React.createElement("span", {
     className: "dev-summary-hint"
-  }, "\u65E5\u5FD7\u76EE\u5F55 \xB7 \u8131\u654F\u8BCA\u65AD\u5305"), /*#__PURE__*/React.createElement(Icon, {
+  }, "\u65E5\u5FD7\u76EE\u5F55 \xB7 \u8BCA\u65AD\u5305"), /*#__PURE__*/React.createElement(Icon, {
     name: "chevron",
     size: 14
   }))), scope && onLogs && /*#__PURE__*/React.createElement(SettingRow, {
@@ -1204,7 +1204,7 @@ const AccountRow = ({
     className: "account-item-meta"
   }, "UID ", account.uid, account.room_count > 0 ? ` · 监控 ${account.room_count} 位` : "", account.auto_watch !== false && account.live_room_count > 0 ? ` · ${account.live_room_count} 房直播中` : ""), /*#__PURE__*/React.createElement("div", {
     className: "account-item-plan"
-  }, account.plan?.scope_text || state.label), issueText && /*#__PURE__*/React.createElement("div", {
+  }, account.plan?.scope_text || state.label), issueText && !isActive && /*#__PURE__*/React.createElement("div", {
     className: "account-item-sub warn"
   }, issueText)), /*#__PURE__*/React.createElement("div", {
     className: "account-item-actions"
@@ -1387,7 +1387,7 @@ const AccountPage = ({
     className: "btn sm",
     onClick: onCheck,
     disabled: busy || !onCheck,
-    title: !onCheck ? "立即检查仅作用于主挂机账号" : ""
+    title: !onCheck ? "需切为主控账号后操作" : ""
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "refresh",
     size: 13

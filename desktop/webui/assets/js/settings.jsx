@@ -307,7 +307,7 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
             disabled={busy}
             onChange={(event) => { setWriteToken(event.target.value); setDirty(true); }}
           />
-          <button type="button" className="btn sm ghost" disabled={busy}
+          <button type="button" className="btn sm" disabled={busy}
             aria-pressed={showToken}
             onClick={() => setShowToken((cur) => !cur)}>
             {showToken ? "隐藏" : "显示"}
@@ -363,7 +363,7 @@ const MobileSyncCard = ({ mobileSync, onSave, onSyncNow, busy }) => {
           )}
         </div>
       </SettingRow>
-      <div className="setting">
+      <div className="mobile-sync-help">
         <details className="info-disclosure">
           <summary><Icon name="info" size={12} /><span>自建部署说明</span></summary>
           <div className="info-disclosure-body">
@@ -746,7 +746,7 @@ const SettingsPage = ({
             <summary className="group-head group-head-meta dev-summary">
               <span>开发者与诊断</span>
               <span className="dev-summary-right">
-                <span className="dev-summary-hint">日志目录 · 脱敏诊断包</span>
+                <span className="dev-summary-hint">日志目录 · 诊断包</span>
                 <Icon name="chevron" size={14} />
               </span>
             </summary>
@@ -918,7 +918,7 @@ const AccountRow = ({
           {account.auto_watch !== false && account.live_room_count > 0 ? ` · ${account.live_room_count} 房直播中` : ""}
         </div>
         <div className="account-item-plan">{account.plan?.scope_text || state.label}</div>
-        {issueText && <div className="account-item-sub warn">{issueText}</div>}
+        {issueText && !isActive && <div className="account-item-sub warn">{issueText}</div>}
       </div>
       <div className="account-item-actions">
         {protection ? (
@@ -1040,7 +1040,7 @@ const AccountPage = ({ accounts, activeId, account, avatar, avatars = {}, maxCon
               </>
             )}
             {account.signed_in && !needsLogin && !hold.blocked && (
-              <button type="button" className="btn sm" onClick={onCheck} disabled={busy || !onCheck} title={!onCheck ? "立即检查仅作用于主挂机账号" : ""}>
+              <button type="button" className="btn sm" onClick={onCheck} disabled={busy || !onCheck} title={!onCheck ? "需切为主控账号后操作" : ""}>
                 <Icon name="refresh" size={13} />
                 <span>立即检查</span>
               </button>

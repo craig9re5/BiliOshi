@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"9326f074d44bdfdb24c86b37d3d83f758863ca16733345272279d42b9ae661e9","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"ce6ccb52c806351545825ed0790bf865476f5cc52d19beff900a13b96734b50d"} */
+/* BiliOshi JSX {"code_sha256":"76586dbcde71c0b4ef82c9d07f181b8cc29471d3fed5a85de76b758826a123f9","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"b1dddb03c83358e70ed4060267ccc045605a6d61589800366dee7a8d6ec66db2"} */
 (function () {
 "use strict";
 /* Dialogs keep focus inside the active view and restore it on close. */
@@ -677,7 +677,7 @@ const DiagnosticModal = ({
     className: "diag-head"
   }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h3", {
     id: "diag-dialog-title"
-  }, "\u5BFC\u51FA\u8131\u654F\u8BCA\u65AD\u5305"), /*#__PURE__*/React.createElement("p", {
+  }, "\u5BFC\u51FA\u8BCA\u65AD\u5305"), /*#__PURE__*/React.createElement("p", {
     className: "diag-sub"
   }, "\u7528\u4E8E\u6392\u67E5\u95EE\u9898\uFF0C\u5DF2\u81EA\u52A8\u79FB\u9664\u767B\u5F55\u51ED\u8BC1\u4E0E\u672C\u673A\u9690\u79C1\u8DEF\u5F84\u3002")), env.app_version && /*#__PURE__*/React.createElement("span", {
     className: "version-pill"
@@ -916,11 +916,13 @@ const SafetyModal = ({
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn",
+    autoFocus: !(canAct && (needsLogin || !cooldown)),
     onClick: () => dialogRef.current?.close(),
     disabled: busy || checking
   }, "\u5173\u95ED"), canAct && needsLogin && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn primary",
+    autoFocus: true,
     onClick: () => {
       onClose();
       onScan(account?.id || "");
@@ -929,6 +931,7 @@ const SafetyModal = ({
   }, "\u91CD\u65B0\u626B\u7801\u767B\u5F55"), canAct && !needsLogin && !cooldown && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn primary",
+    autoFocus: true,
     onClick: () => onCheck(true),
     disabled: busy || checking
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -938,6 +941,7 @@ const SafetyModal = ({
   }), checking ? "检测中…" : "检测并自动恢复"), !canAct && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn primary",
+    autoFocus: true,
     onClick: () => dialogRef.current?.close()
   }, "\u77E5\u9053\u4E86")));
 };

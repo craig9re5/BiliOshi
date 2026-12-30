@@ -3031,8 +3031,6 @@ dialog.safety-dialog { width: min(540px, calc(100vw - 32px)); max-width: none; }
   .growth-row { grid-template-columns: minmax(0, 1fr) 66px 66px; }
   .growth-cols span:nth-child(2),
   .growth-mini { display: none; }
-}
-@media (max-width: 720px) {
   .side { width: 60px; flex-basis: 60px; padding: 8px 8px 12px; }
   .brand-text, .nav-item span { display: none; }
   .brand { justify-content: center; padding: 4px 0 16px; }
@@ -3040,9 +3038,13 @@ dialog.safety-dialog { width: min(540px, calc(100vw - 32px)); max-width: none; }
   .sidebar-account-text { display: none; }
   .sidebar-account { justify-content: center; padding: 10px 0 6px; }
   .chrome { padding: 0 4px 0 10px; gap: 6px; }
+  .chrome-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chrome-actions .btn { padding: 0 8px; }
   .win-buttons { margin-left: 2px; gap: 0; }
   .win-btn { width: 34px; }
+}
+@media (max-width: 720px) {
+  .chrome-name, .chrome-divider { display: none; }
   .workspace { padding: 10px 12px 14px; }
   .statusbar { white-space: nowrap; overflow: hidden; padding: 8px 12px; }
   .statusbar .sep,
@@ -3660,6 +3662,8 @@ html[data-theme="dark"] .scope-segment button.active { color: var(--accent); }
 .workflow-medal-item b { font-weight: 500; color: var(--ink); }
 .workflow-medal-item small { margin-left: 8px; font-size: 12px; color: var(--ink-3); }
 .workflow-draft-list { margin-top: 6px; max-height: 150px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+.workflow-draft-list.in-box { margin-top: 0; border: 0; border-radius: 0; }
+.workflow-inline-note.padded { margin: 0; padding: 10px 12px; }
 .workflow-draft-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .workflow-draft-item:last-child { border-bottom: 0; }
 .workflow-draft-item b { font-weight: 500; font-size: 12px; }
@@ -3777,10 +3781,11 @@ select.input {
 .workflow-activity-time b { font-size: 12px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
 .workflow-activity-time span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .workflow-activity-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.workflow-activity-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.workflow-activity-title strong { font-size: 13px; font-weight: 500; color: var(--ink); }
+.workflow-activity-title { display: flex; align-items: flex-start; flex-wrap: nowrap; gap: 8px; }
+.workflow-activity-title strong { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 500; color: var(--ink); line-height: 1.45; }
+.workflow-activity-title .mini-tag { flex: 0 0 auto; margin-top: 1px; }
 .workflow-activity-title .pill,
-.workflow-activity-title .activity-status-muted { margin-left: auto; }
+.workflow-activity-title .activity-status-muted { flex: 0 0 auto; margin-left: 6px; margin-top: 1px; }
 .activity-status-muted { font-size: 12px; color: var(--ink-3); font-weight: 400; white-space: nowrap; }
 .workflow-activity-detail { font-size: 12px; color: var(--ink-2); line-height: 1.5; }
 .workflow-activity-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--ink-3); }
@@ -4020,7 +4025,18 @@ select.input {
 .daily-status-bar .grow {
   flex: 1 1 auto;
 }
-@media (max-width: 760px) {
+.gain-value.empty { color: var(--ink-3); font-weight: 500; }
+.mobile-sync-help {
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.safety-reason-box strong { font-weight: 500; line-height: 1.55; }
+html[data-theme="dark"] .workflow-activity-filters select.input,
+html[data-theme="dark"] select.input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b5bfbb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+@media (max-width: 480px) {
   .daily-split-metrics { grid-template-columns: minmax(0, 1fr); }
 }
 

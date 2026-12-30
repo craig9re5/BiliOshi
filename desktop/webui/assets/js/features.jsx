@@ -111,10 +111,10 @@ function AccountPlanModal({ account, onClose, onRefresh, onOpenOnboarding, toast
 
   return (
     <Modal title={`账号计划 · ${account?.name || ""}`}
-      desc="直播监控、每日签到与自动投币分别控制，点击「保存并应用」后统一生效。"
+      desc="选择运行方式后点「保存并应用」生效。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={<>
         <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
-        <button type="button" className="btn primary" disabled={busy || (needsConfirm && !confirmed)} onClick={applyPlan}>
+        <button type="button" className="btn primary" autoFocus disabled={busy || (needsConfirm && !confirmed)} onClick={applyPlan}>
           {busy ? "正在应用…" : "保存并应用"}
         </button>
       </>}>
@@ -183,7 +183,7 @@ function WatchCheckModal({ room, accountName, onClose, onActivity }) {
             </div>
           ))}
         </dl>
-        <div className="workflow-inline-note">只读查看，随监控更新。各项时间可能不同，心跳成功不代表亲密度已到账。</div>
+        <div className="workflow-inline-note">随监控更新；各时间点可能略有差异，以平台到账为准。</div>
       </> : room && <p role="status">等待监控提供核对数据。</p>}
     </Modal>
   );
@@ -323,7 +323,7 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
       <div className="workflow-scope-block">
         <div className="workflow-scope-head">
           <span>房间范围</span>
-          <small>只收窄权限，不会放大账号计划</small>
+          <small>仅可设得更保守</small>
         </div>
         <ScopeSegment value={preview?.room_watch_mode || "account"} onChange={changeScope}
           disabled={busy || scopeBusy || loading || !preview} />
@@ -346,7 +346,7 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
                 onChange={(e) => setChosen((cur) => ({ ...cur, [item.key]: e.target.checked }))} />
               <span className="grow">
                 <b>{item.label}</b>
-                <small>{item.allowed && !locked ? item.detail : (item.reason || item.detail)}</small>
+                <small>{item.allowed && !locked ? item.detail : (preview.blocked_reason && item.reason === preview.blocked_reason ? "当前受限暂停" : (item.reason || item.detail))}</small>
               </span>
             </label>
           ))}
@@ -361,7 +361,11 @@ function RoomTaskPreviewModal({ roomId, taskType = "all", accountId, accountName
       {error && <div className="field-error" role="alert">{error}</div>}
       {preview && (
         <div className="workflow-link-row">
-          <button type="button" className="link-btn" disabled={busy || loading || scopeBusy} onClick={loadPreview}>重新检查进度</button>
+          {!locked && !noActions ? (
+            <button type="button" className="link-btn" disabled={busy || loading || scopeBusy} onClick={loadPreview}>重新检查进度</button>
+          ) : (
+            <span />
+          )}
           <span className="workflow-hint">已选 {selectedCount} 项 · 确认仅本次有效</span>
         </div>
       )}
@@ -459,14 +463,14 @@ function DailyPreviewModal({ onlyTask = null, accountId, accountName, onClose, o
   }
 
   return (
-    <Modal title="预览每日签到" desc="本次只执行下方核对过的基础经验任务，绝不包含投币，也不修改自动计划。"
+    <Modal title="预览每日签到" desc="本次仅执行基础经验任务，不含投币，也不修改自动计划。"
       wide className="workflow-modal" busy={busy} onClose={onClose} actions={actionsNode}>
       <Receipt pairs={[
         ["执行账号", preview?.account_name || accountName || "当前账号"],
         ["本次内容", done ? "基础任务已完成" : blocked ? "等待进度核对" : scopeLabel],
         ["签到计划", `${summary.plan_progress ?? "—"} / ${summary.plan_target_exp ?? "—"} 计划经验`],
         ["平台实际", `${summary.earned_exp ?? "—"} / ${summary.platform_limit || 65} 经验`],
-        ["本次投币", "0 枚（投币需在投币预览中单独授权）"],
+        ["本次投币", "0 枚（投币需单独确认）"],
       ]} />
       {loading && !preview && <div className="workflow-loading"><Icon name="refresh" size={14} className="spin" />正在只读核对今日任务与到账状态…</div>}
       {preview?.will_watch || preview?.will_share ? (
@@ -601,7 +605,7 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
           </>
         ) : (
           <>
-            <button type="button" className="btn" onClick={onClose} disabled={busy}>{error ? "关闭" : "取消（不扣币）"}</button>
+            <button type="button" className="btn" onClick={onClose} disabled={busy}>{error ? "关闭" : "取消"}</button>
             {!preview && !loading ? (
               <button type="button" className="btn primary" disabled={busy} onClick={() => load(quantity, withLike)}>重新预览</button>
             ) : (
@@ -649,7 +653,7 @@ function CoinPreviewModal({ accountId, accountName, onClose, onRefresh, toast })
         <>
           <div className="workflow-candidate-head">
             <b>选择投币视频</b>
-            <span>已选 {selected.length} / {preview.quantity} · 不自动替换候选</span>
+            <span>已选 {selected.length} / {preview.quantity} · 仅投所选视频</span>
           </div>
           <div className="workflow-candidate-list">
             {(preview.candidates || []).map((video) => {
@@ -882,15 +886,17 @@ function OnboardingModal({ accountId, accountName, initialMode = "notify", initi
                   </>}
             </div>
           )}
-          <div className="workflow-candidate-head"><b>监控草稿（{draft.length}）</b><span>完成后写入此账号监控列表</span></div>
-          <div className="workflow-draft-list">
-            {draft.length ? draft.map((item) => (
-              <div key={item.room} className="workflow-draft-item">
-                <span className="grow"><b>{item.name}</b><small>房间 {item.room} · UID {item.uid}</small></span>
-                <button type="button" className="btn ghost sm" disabled={busy || existing.has(item.room)}
-                  onClick={() => setDraft(draft.filter((entry) => entry.room !== item.room))}>{existing.has(item.room) ? "已监控" : "移除"}</button>
-              </div>
-            )) : <div className="workflow-inline-note">暂未选择主播，也可直接下一步稍后在直播总览添加。</div>}
+          <div className="workflow-candidate-box">
+            <div className="workflow-candidate-head"><b>监控草稿（{draft.length}）</b><span>完成后写入此账号监控列表</span></div>
+            <div className="workflow-draft-list in-box">
+              {draft.length ? draft.map((item) => (
+                <div key={item.room} className="workflow-draft-item">
+                  <span className="grow"><b>{item.name}</b><small>房间 {item.room} · UID {item.uid}</small></span>
+                  <button type="button" className="btn ghost sm" disabled={busy || existing.has(item.room)}
+                    onClick={() => setDraft(draft.filter((entry) => entry.room !== item.room))}>{existing.has(item.room) ? "已监控" : "移除"}</button>
+                </div>
+              )) : <div className="workflow-inline-note padded">暂未选择主播，也可直接下一步稍后在直播总览添加。</div>}
+            </div>
           </div>
         </div>
       )}

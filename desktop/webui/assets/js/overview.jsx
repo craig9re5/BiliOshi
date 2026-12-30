@@ -85,10 +85,12 @@ const ROOM_SCOPE_LABELS = {
 const formatRoomScope = (mode) => ROOM_SCOPE_LABELS[mode] || "跟随账号";
 
 const RoomRow = React.memo(({ room, selected, onSelect, onContextMenu, image, managing, checked, onToggleCheck, focusable }) => {
-  const displayState = room.protectedAccount
-    ? (room.live ? (room.daily_complete ? "今日已完成" : "直播中") : "未开播")
+  const hasRoomIssue = Boolean(room.task_error || (Array.isArray(room.room_blocks) && room.room_blocks.length > 0));
+  const hideAccountHold = room.protectedAccount || (room.interactionPaused && !hasRoomIssue);
+  const displayState = hideAccountHold
+    ? (room.live ? (room.daily_complete ? "今日已完成" : (room.interactionPaused && room.healthy ? "看播中" : "直播中")) : "未开播")
     : room.state;
-  const displayTone = room.protectedAccount ? "muted" : room.tone;
+  const displayTone = hideAccountHold ? (room.interactionPaused && room.healthy ? "live" : "muted") : room.tone;
   const metaParts = [];
   if (room.healthy) metaParts.push(`已连接 ${durationLabel(room.minutes)}`);
   else if (room.live && room.live_duration) metaParts.push(room.live_duration);
@@ -307,12 +309,14 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
           </span>
           {/* A status line reads better with a quiet link than a button that
               competes with the page actions at the bottom. */}
-          <button type="button" className="link-btn state-action" onClick={() => onAction("reconnect", room.room)}
-            disabled={pending || !canDirectControl || Boolean(room.actions.reconnect)}
-            title={!canDirectControl ? "需切为主控账号后操作" : (room.actions.reconnect || "重新建立看播连接")}>
-            <Icon name="reconnect" size={11} className={room.reconnecting ? "spin" : ""} />
-            {room.reconnecting ? "重连中…" : "重新连接"}
-          </button>
+          {!room.inactive && (
+            <button type="button" className="link-btn state-action" onClick={() => onAction("reconnect", room.room)}
+              disabled={pending || !canDirectControl || Boolean(room.actions.reconnect)}
+              title={!canDirectControl ? "需切为主控账号后操作" : (room.actions.reconnect || "重新建立看播连接")}>
+              <Icon name="reconnect" size={11} className={room.reconnecting ? "spin" : ""} />
+              {room.reconnecting ? "重连中…" : "重新连接"}
+            </button>
+          )}
         </div>}
         {room.reconnect_message && <div className="inline-status" role="status">{room.reconnect_message}</div>}
         {visibleNotices.length > 0 && (
@@ -379,7 +383,7 @@ const DetailPanel = ({ room, image, busy, autoWatch = true, safetyHold = {}, onA
               </span>
             )}
           </div>
-          <div className="gain-value">{room.gain === null ? "—" : `+${numberLabel(room.gain)}`}</div>
+          <div className={`gain-value${room.gain === null ? " empty" : ""}`}>{room.gain === null ? "—" : `+${numberLabel(room.gain)}`}</div>
           <div className="gain-foot">
             <span>{room.gain === null ? (room.no_medal ? "无此主播粉丝牌" : "等待更新") : "今日已获得"}</span>
             {room.day_limit > 0 && <span className="tnum">每日上限 {numberLabel(room.day_limit)}</span>}
@@ -492,7 +496,9 @@ const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
   const searchInputRef = React.useRef(null);
 
   const liveCount = rooms.filter((r) => r.live).length;
-  const warnCount = rooms.filter((r) => !r.protectedAccount && r.tone === "warn").length;
+  const hasRoomWarn = (r) => Boolean(r.task_error || (Array.isArray(r.room_blocks) && r.room_blocks.length > 0));
+  const isRowWarn = (r) => !r.protectedAccount && (!r.interactionPaused || hasRoomWarn(r)) && r.tone === "warn";
+  const warnCount = rooms.filter(isRowWarn).length;
   const activeFilter = roomFilter;
   const keyword = roomQuery.trim().toLowerCase();
   const showToolbar = managing || rooms.length >= 1;
@@ -514,7 +520,7 @@ const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
       showToolbar
         ? rooms.filter((r) => {
             if (activeFilter === "live" && !r.live) return false;
-            if (activeFilter === "warn" && (r.protectedAccount || r.tone !== "warn")) return false;
+            if (activeFilter === "warn" && !isRowWarn(r)) return false;
             if (!keyword) return true;
             return [r.name, r.title, r.medal_name, r.area_name, r.room, r.uid]
               .some((field) => String(field || "").toLowerCase().includes(keyword));
@@ -643,7 +649,11 @@ const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
     {showBlockedStrip && (
       <div className="view-status-bar warn" role="status">
         <Icon name="alert" size={14} />
-        <span>「{accountName || "此账号"}」保护暂停中。</span>
+        <span>
+          {safetyHold?.scope === "interaction"
+            ? `「${accountName || "此账号"}」公开互动已暂停，看播正常继续。`
+            : `「${accountName || "此账号"}」保护暂停中。`}
+        </span>
         {onOpenSafety && (
           <button type="button" className="btn sm" onClick={onOpenSafety} disabled={closing}>
             查看原因
@@ -667,10 +677,10 @@ const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
       </div>
     )}
     <div className="workspace">
-      <section className="list card" aria-label="关注的直播间">
+      <section className="list card" aria-label="监控的直播间">
         {!managing ? (
           <header className="list-head">
-            <span className="list-title">关注的直播间</span><span className="list-count tnum">{rooms.length}</span>
+            <span className="list-title">监控的直播间</span><span className="list-count tnum">{rooms.length}</span>
             <span className="spacer" />
             <button type="button" className="btn ghost sm" onClick={onAddMember} disabled={listMutationDisabled}
               title={readOnlyInactive ? inactiveTip : ""}>
@@ -692,11 +702,13 @@ const Overview = ({ rooms, selectedId, onSelect, paused, globalPaused,
                 <span className={`room-check ${filteredAllChecked ? "checked" : ""}`} aria-hidden="true">
                   {filteredAllChecked && <Icon name="check" size={11} />}
                 </span>
-                <span>全选当前 ({filteredRooms.length})</span>
+                <span>{filteredRooms.length < rooms.length ? `全选当前 (${filteredRooms.length})` : `全选 (${rooms.length})`}</span>
               </button>
-              <button type="button" className="link-btn" onClick={() => setSelectedBatch(new Set(rooms.map((r) => r.room)))}>
-                全部 ({rooms.length})
-              </button>
+              {filteredRooms.length < rooms.length && (
+                <button type="button" className="link-btn" onClick={() => setSelectedBatch(new Set(rooms.map((r) => r.room)))}>
+                  全部 ({rooms.length})
+                </button>
+              )}
             </div>
             <span className="spacer" />
             <button type="button" className="btn danger sm" disabled={validSelectedRooms.length === 0 || closing}

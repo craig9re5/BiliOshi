@@ -58,5 +58,5 @@ python tools/check_architecture.py  # 改动了模块边界或导入时运行
   powershell -ExecutionPolicy Bypass -File .\build_desktop.ps1 -Mode onefile
   powershell -ExecutionPolicy Bypass -File .\Install-Desktop.ps1 -Activate
   ```
-- 替换前先检查是否有正在运行中的 `BiliOshi.exe` 及直播间 Worker 进程：若用户未明确要求立即重启且当前存在活跃挂机，先在回复中明确告知本机 GUI 尚未更新，询问立即替换或等本轮全部改动完成后一次性重建替换，避免反复中断正在观看的直播连接。
+- 替换前先检查是否有正在运行中的 `BiliOshi.exe` 及直播间 Worker 进程；完成验证与提交后**默认直接重新构建并替换**正在运行的桌面客户端（不必逐次询问）。
 - 替换完成后核对 `%LOCALAPPDATA%\Programs\BiliOshi\build-info.json` 中的 `source_commit` / `exe_sha256` 与最新构建一致，并在回复中向用户确认已更换完成。

@@ -551,6 +551,8 @@
       publish(); return { ok: true, message: payload.start_now === false ? "首次配置已保存" : "首次配置已完成，计划已开始运行", started: payload.start_now !== false };
     },
     skip_onboarding(accountId) { onboardingCheckedSession.add(accountId || viewId); return { ok: true }; },
+    set_caption_exclude() { return { ok: true }; },
+    dismiss_unclean_exit() { return { ok: true }; },
   };
   const onboardingCheckedSession = new Set();
   const watchedConfig = (cfg) => ({
@@ -598,5 +600,5 @@
       publish();
     },
   };
-  window.pywebview = { api };
+  window.pywebview = Object.assign(window.pywebview || {}, { api });
 })();

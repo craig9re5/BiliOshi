@@ -1,0 +1,55 @@
+name: 问题反馈 (Bug Report)
+description: 报告 BiliOshi 桌面端或命令行工具的异常行为
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先通过设置页「导出诊断包」或 `--export-diagnostic` 生成脱敏诊断包。
+        **切勿在 Issue 中粘贴 Cookie、`SESSDATA`、`bili_jct` 或手机同步口令。**
+  - type: input
+    id: version
+    attributes:
+      label: BiliOshi 版本
+      description: 可在安装目录 `build-info.json` 或设置页底部查看
+      placeholder: 例如 2026.10.18.3
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: 使用形态
+      options:
+        - Windows 桌面端（WebView2）
+        - Windows 桌面端（Tk 兼容界面 / --tk）
+        - 命令行工具（CLI）
+        - 手机只读看板（Cloudflare Worker）
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 系统环境
+      placeholder: 例如 Windows 11 24H2 / Python 3.14
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤与现象
+      description: 描述你做了什么操作、预期发生什么、实际发生了什么
+      placeholder: |
+        1. 打开...
+        2. 点击...
+        预期：...
+        实际：...
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断包 / 日志摘录（可选）
+      description: 可拖入导出的 `.zip` 诊断包或粘贴关键报错行（已自动移除凭证）
+    validations:
+      required: false

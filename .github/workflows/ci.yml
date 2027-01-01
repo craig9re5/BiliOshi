@@ -42,6 +42,9 @@ jobs:
       - name: Windows real widget smoke
         if: runner.os == 'Windows'
         run: python tools/desktop_smoke.py
+      - name: Windows WebView2 geometry smoke
+        if: runner.os == 'Windows'
+        run: python tools/webui_smoke.py
   security-audit:
     runs-on: ubuntu-latest
     steps:

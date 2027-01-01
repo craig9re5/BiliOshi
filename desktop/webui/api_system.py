@@ -345,6 +345,12 @@ class _ApiSystemMixin:
             logging.exception("Window action failed")
             return {"ok": False, "error": "窗口操作失败，请重试。"}
 
+    def set_caption_exclude(self, width_px):
+        setter = getattr(self._ui, "set_caption_exclude", None)
+        if setter is None:
+            return {"ok": False}
+        return {"ok": bool(setter(width_px))}
+
     def quit(self):
         return self.window("quit")
 
@@ -418,4 +424,13 @@ class _ApiSystemMixin:
             return result
 
         return self._run("sync_mobile_now", sync, allow_without_engine=True)
+
+    def dismiss_unclean_exit(self):
+        from desktop.supervisor import clear_unclean_exit
+
+        clear_unclean_exit(self._host_root)
+        with self._cache_lock:
+            self._unclean_exit = None
+        self._ui.push_now()
+        return {"ok": True}
 

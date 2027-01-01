@@ -616,6 +616,24 @@ class WebUiTests(unittest.TestCase):
         self.assertEqual(ctypes.windll.user32.GetWindowRect.argtypes, orig_get_rect)
         self.assertEqual(ctypes.windll.user32.IsZoomed.argtypes, orig_is_zoomed)
 
+    def test_caption_hit_test_excludes_dynamic_chrome_actions(self):
+        from types import SimpleNamespace
+
+        web_host = WebHost(self.engine)
+        web_host._current_dpi = 96
+        rect = SimpleNamespace(left=100, top=100, right=1100, bottom=800)
+        make_lp = lambda x, y: ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+
+        # Middle of empty title bar drags.
+        self.assertEqual(web_host._hit_test_caption(make_lp(500, 120), rect), 2)
+        # Dynamic right exclusion (e.g. 200px chrome-actions beside 142px window controls).
+        self.assertTrue(web_host.set_caption_exclude(200))
+        self.assertIsNone(web_host._hit_test_caption(make_lp(1100 - 200, 120), rect))
+        self.assertEqual(web_host._hit_test_caption(make_lp(1100 - 360, 120), rect), 2)
+        # At 192 DPI (2x), the exclusion scales cleanly with DPI.
+        web_host._current_dpi = 192
+        self.assertIsNone(web_host._hit_test_caption(make_lp(1100 - 600, 120), rect))
+
     def test_wait_for_io_times_out_and_qr_poll_clears_expired_session(self):
         with self.api._state:
             self.api._active = 1

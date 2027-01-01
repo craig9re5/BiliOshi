@@ -114,6 +114,7 @@ class WebHost(_Win32FrameMixin, _TrayBridgeMixin):
         self._last_zoomed = False
         self._min_logical_size = (680, 480)
         self._current_dpi = 96
+        self._caption_exclude_right_logical = 0
         self._in_bounds_sync = False
         self._resize_proc = None
         self._resize_hwnd = 0
@@ -125,6 +126,14 @@ class WebHost(_Win32FrameMixin, _TrayBridgeMixin):
         self._last_pump_rev = None
         self._last_pump_at = 0.0
         self._last_pushed_at = 0.0
+
+    def set_caption_exclude(self, width_px):
+        try:
+            value = float(width_px or 0)
+        except (TypeError, ValueError):
+            return False
+        self._caption_exclude_right_logical = max(0.0, min(1200.0, value))
+        return True
 
     def _create_and_start_window(self):
         import webview

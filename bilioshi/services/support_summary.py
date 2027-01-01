@@ -94,6 +94,36 @@ def _level_estimate(room, row, today):
     return estimate
 
 
+def _build_conclusion(safety, not_running, stale_only, paused, attention, waiting, tracked, rows, done, known, pending):
+    if blocks_watch(safety):
+        return "账号保护暂停中，今日自动看播暂未继续。"
+    if not_running:
+        return "该账号未运行，仅显示本机已记录的今日数据。"
+    if stale_only:
+        return "数据暂未同步，以下为本机最近记录。"
+    if paused:
+        return "挂机已暂停，恢复后会继续自动任务。"
+    if attention:
+        first = attention[0]["reason"]
+        suffix = "等" if len(attention) > 1 else ""
+        return f"有 {len(attention)} 个房间需关注：{first}{suffix}。"
+    if waiting > 0:
+        return f"{waiting} 个房间正在等待恢复或核对，暂无需操作。"
+    if safety.get("blocked"):
+        return "公开互动已暂停（看播正常继续），弹幕/点赞需先处理保护提示。"
+    if tracked and all(rows.get(rid, {}).get("live_status") == 0 for rid in tracked):
+        return "监控的主播今日暂未开播，看播与互动任务尚未开始。"
+    if tracked and known == 0 and any(rows.get(rid, {}).get("no_medal") for rid in tracked):
+        return "监控的主播暂未持有粉丝牌，无法累计亲密度任务。"
+    if known > 0 and done < known:
+        return f"看播任务已完成 {done} / {known} 间，仍有 {known - done} 间待完成。"
+    if pending:
+        return "今日签到经验已提交，正在等待平台结算。"
+    if known > 0 and done == known:
+        return "今日已核对的看播任务已全部完成。"
+    return ""
+
+
 def build_support_summary(history, snapshot):
     """Day and account must agree even when the user switches during an async read."""
     account_id, today = history["account_id"], history["today"]
@@ -140,9 +170,12 @@ def build_support_summary(history, snapshot):
             elif row.get("watch_warning") or row.get("worker_retry") or row.get("reconnecting"):
                 waiting += 1
     exp, pending = _daily_exp(snapshot, today)
+    conclusion = _build_conclusion(
+        safety, not_running, stale_only, paused, attention, waiting, tracked, rows, done, known, pending
+    )
     return {
         "ok": True, "account_id": account_id, "account_name": history.get("account_name") or "",
-        "day": today, "note": note, "growth": _today_growth(history),
+        "day": today, "note": note, "conclusion": conclusion, "growth": _today_growth(history),
         "watch_done": done, "watch_known": known, "earned_exp": exp, "pending_exp": pending,
         "attention": attention, "waiting": waiting,
         "levels": {str(rid): _level_estimate(room, rows.get(rid, {}), today) for rid, room in tracked.items()},

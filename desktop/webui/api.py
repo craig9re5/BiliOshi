@@ -118,6 +118,12 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiPlanMixin, _ApiSystemMixin):
         self._settings_caches = {}
         self._autostart_cache = None
         self._autostart_checked_at = 0.0
+        try:
+            from desktop.supervisor import read_unclean_exit
+
+            self._unclean_exit = read_unclean_exit(self._host_root)
+        except Exception:
+            self._unclean_exit = None
         self._credentials_signature = object()
         self._credentials_cache = (False, "")
         self._medals_cache = None
@@ -332,6 +338,8 @@ class Api(_ApiAccountsMixin, _ApiDailyMixin, _ApiPlanMixin, _ApiSystemMixin):
         snap["version"] = snap.get("version") or APP_VERSION
         snap["update"] = self._update_snapshot()
         snap["mobile_sync"] = self._mobile_sync_snapshot()
+        with self._cache_lock:
+            snap["unclean_exit"] = dict(self._unclean_exit) if isinstance(self._unclean_exit, dict) else None
         from bilioshi.services.account_plan import account_plan_summary
 
         settings = snap.get("settings") if isinstance(snap.get("settings"), dict) else {}

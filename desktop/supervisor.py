@@ -88,11 +88,40 @@ def request_stop(root):
     }, {})
 
 
+def record_unclean_exit(root, reason="exited"):
+    """Persist a lightweight notice so the next UI session can offer diagnostics."""
+    try:
+        write_json(Path(root) / "last-unclean-exit.json", {
+            "at": time.time(), "reason": str(reason or "exited"),
+        })
+    except OSError:
+        logging.exception("Cannot record unclean exit marker")
+
+
+def read_unclean_exit(root):
+    path = Path(root) / "last-unclean-exit.json"
+    if not path.is_file():
+        return None
+    data = read_json(path, {})
+    if not isinstance(data, dict) or not data.get("at"):
+        return None
+    return {"at": data.get("at"), "reason": str(data.get("reason") or "exited")}
+
+
+def clear_unclean_exit(root):
+    try:
+        (Path(root) / "last-unclean-exit.json").unlink(missing_ok=True)
+    except OSError:
+        logging.exception("Cannot clear unclean exit marker")
+
+
 def register_desktop(root, *, tk=False, supervised=False):
     """Publish after taking the UI mutex; delayed recovery cannot undo user exit."""
     identity = process_identity(os.getpid())
     if identity is None:
         raise OSError("Cannot identify the desktop process")
+    if supervised and read_unclean_exit(root) is None:
+        record_unclean_exit(root, "supervised_restart")
 
     def register(state):
         if supervised and (state or {}).get("running") is not True:
@@ -221,6 +250,7 @@ class Supervisor:
         if not identity or identity != record:
             if self.target is not None:
                 logging.warning("Guardian noticed desktop process exited or changed pid=%s", self.target.get("pid"))
+                record_unclean_exit(self.root, "exited")
                 self._backoff(now)
                 self.target = None
             self.stale_checks = 0
@@ -273,6 +303,7 @@ class Supervisor:
                 # same handle to terminate; a reused PID cannot be killed.
                 if terminate_verified(identity):
                     logging.warning("Guardian terminated unresponsive desktop pid=%s", identity["pid"])
+                    record_unclean_exit(self.root, "unresponsive")
                     self._backoff(now)
                     self.exit_requested = now
             return True

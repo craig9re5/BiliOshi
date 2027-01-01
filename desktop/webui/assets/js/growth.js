@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"c106d914f21a75063e791143f4f542e4474195b2bee5d28bec0cff41c7f3d213","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"e37ff9f2b2d6e0ac4eaddf28198390772d8e89354c76a5d0101362762801f91e"} */
+/* BiliOshi JSX {"code_sha256":"c284288507e6a8e70c71f62e183b5f4506c9ea61f4d4da4115924d65f78cdf76","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"growth.jsx","source_sha256":"5f2688516ae706765eff6e3e1e1ce782bca9287005be718417b57dd4609f72a9"} */
 (function () {
 "use strict";
 /* Growth page: daily fan-medal intimacy per room, from Api.growth.
@@ -673,7 +673,15 @@ function SupportTotals({
     attention
   } = report;
   const coverage = "已记录 " + growth.recorded + " / " + growth.tracked + " 位";
-  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("dl", {
+  return /*#__PURE__*/React.createElement(React.Fragment, null, report.conclusion && /*#__PURE__*/React.createElement("div", {
+    className: "notice neutral",
+    role: "status"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "info",
+    size: 14
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "notice-body"
+  }, report.conclusion)), /*#__PURE__*/React.createElement("dl", {
     className: "workflow-receipt support-totals tnum"
   }, /*#__PURE__*/React.createElement("div", {
     className: "workflow-receipt-row"
@@ -681,7 +689,7 @@ function SupportTotals({
     className: "workflow-receipt-row"
   }, /*#__PURE__*/React.createElement("dt", null, "\u770B\u64AD\u4EFB\u52A1"), /*#__PURE__*/React.createElement("dd", null, known ? done + " 间已完成" : "待更新"), /*#__PURE__*/React.createElement("dd", null, known ? "已核对 " + known + " 间" : "暂无可核对进度")), /*#__PURE__*/React.createElement("div", {
     className: "workflow-receipt-row"
-  }, /*#__PURE__*/React.createElement("dt", null, "\u7B7E\u5230\u7ECF\u9A8C"), /*#__PURE__*/React.createElement("dd", null, exp === null ? "待更新" : "+" + numberText(exp)), /*#__PURE__*/React.createElement("dd", null, report.pending_exp ? "另有提交待确认" : exp === null ? "暂无今日记录" : "平台已确认"))), report.note && /*#__PURE__*/React.createElement("p", null, report.note), attention.length > 0 && /*#__PURE__*/React.createElement("section", {
+  }, /*#__PURE__*/React.createElement("dt", null, "\u7B7E\u5230\u7ECF\u9A8C"), /*#__PURE__*/React.createElement("dd", null, exp === null ? "待更新" : "+" + numberText(exp)), /*#__PURE__*/React.createElement("dd", null, report.pending_exp ? "另有提交待确认" : exp === null ? "暂无今日记录" : "平台已确认"))), report.note && !report.conclusion && /*#__PURE__*/React.createElement("p", null, report.note), attention.length > 0 && /*#__PURE__*/React.createElement("section", {
     className: "support-issues",
     "aria-label": "\u5F53\u524D\u9700\u5173\u6CE8\u7684\u623F\u95F4"
   }, /*#__PURE__*/React.createElement("h4", null, "\u9700\u5173\u6CE8 ", /*#__PURE__*/React.createElement("span", null, attention.length)), attention.map(issue => /*#__PURE__*/React.createElement("div", {

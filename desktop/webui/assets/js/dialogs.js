@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"e35163875db33fbbc8e611626bd0361ad6f2a0658c7daa5135aaf163dc93c5ed","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"10e3d36e4d8437467e8a827eef6c8143b6389cd0eda373f01890df6abf871d6a"} */
+/* BiliOshi JSX {"code_sha256":"362f00a92e4fee932885d76163a6d7706044173cd1d4b2e7dfa460fde243e110","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"dialogs.jsx","source_sha256":"c3f4eae9ffcd59ae0bb3e8c50d91ccfe7fc19a83bdf8bfcc10af217f0ab8090a"} */
 (function () {
 "use strict";
 /* Dialogs keep focus inside the active view and restore it on close. */
@@ -667,6 +667,12 @@ function useModalDialog(onClose, busy = false) {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
     if (!dialog.open) dialog.showModal();
+    const preferred = dialog.querySelector(".modal-actions .btn.primary:not(:disabled), [data-modal-autofocus]:not(:disabled)");
+    if (preferred && !preferred.matches(":focus")) {
+      preferred.focus({
+        preventScroll: true
+      });
+    }
     const handleCancel = event => {
       if (busyRef.current) event.preventDefault();
     };

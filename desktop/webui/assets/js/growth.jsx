@@ -631,6 +631,12 @@ function SupportTotals({ report, onRoom }) {
   const { growth, watch_done: done, watch_known: known, earned_exp: exp, attention } = report;
   const coverage = "已记录 " + growth.recorded + " / " + growth.tracked + " 位";
   return <>
+    {report.conclusion && (
+      <div className="notice neutral" role="status">
+        <Icon name="info" size={14} />
+        <span className="notice-body">{report.conclusion}</span>
+      </div>
+    )}
     <dl className="workflow-receipt support-totals tnum">
       <div className="workflow-receipt-row">
         <dt>亲密度</dt>
@@ -646,7 +652,7 @@ function SupportTotals({ report, onRoom }) {
         <dd>{report.pending_exp ? "另有提交待确认" : exp === null ? "暂无今日记录" : "平台已确认"}</dd>
       </div>
     </dl>
-    {report.note && <p>{report.note}</p>}
+    {report.note && !report.conclusion && <p>{report.note}</p>}
     {attention.length > 0 && <section className="support-issues" aria-label="当前需关注的房间">
       <h4>需关注 <span>{attention.length}</span></h4>
       {attention.map((issue) => (

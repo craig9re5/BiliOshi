@@ -481,6 +481,10 @@ function useModalDialog(onClose, busy = false) {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
     if (!dialog.open) dialog.showModal();
+    const preferred = dialog.querySelector(".modal-actions .btn.primary:not(:disabled), [data-modal-autofocus]:not(:disabled)");
+    if (preferred && !preferred.matches(":focus")) {
+      preferred.focus({ preventScroll: true });
+    }
 
     const handleCancel = (event) => {
       if (busyRef.current) event.preventDefault();

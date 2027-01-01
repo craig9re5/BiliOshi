@@ -1,4 +1,4 @@
-/* BiliOshi JSX {"code_sha256":"a8e44882f086d4a0b9e0359ed0d353f8ddb3905cf439adbb0a2ae74a5cf08d99","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"98c5e0f5132ba9556ca16d3e7c77d1133d0ba7d20b1ec3f32011c3f3dae07ee5"} */
+/* BiliOshi JSX {"code_sha256":"9f46d2a8cffe4db06eda81cfa58e966d6de085488f76cf7a36b6b528644409ce","compiler_sha256":"2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0","pipeline_sha256":"38ef510e7adae30e369b652f15eb1f93f974ca68daef2928f8b826127cbf0bc2","schema":1,"source":"app.jsx","source_sha256":"bac14f2e8f3da8901fde77cc1e954bd6e948526476485173708d18ff722fb1ef"} */
 (function () {
 "use strict";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
@@ -459,6 +459,24 @@ function App() {
   const [avatarVersion, setAvatarVersion] = useState(0);
   const [toasts, setToasts] = useState([]);
   const [batchResetSignal, setBatchResetSignal] = useState(0);
+  const chromeActionsRef = useRef(null);
+  const lastCaptionExcludeRef = useRef(-1);
+  useEffect(() => {
+    const el = chromeActionsRef.current;
+    if (!el) return undefined;
+    const sync = () => {
+      const width = Math.ceil(el.getBoundingClientRect().width);
+      const next = width > 0 ? width + 12 : 0;
+      if (next === lastCaptionExcludeRef.current) return;
+      lastCaptionExcludeRef.current = next;
+      call("set_caption_exclude", next).catch(() => {});
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const [scopeBusy, setScopeBusy] = useState(false);
   const [activityFilters, setActivityFilters] = useState({});
   const [growthSelection, setGrowthSelection] = useState({
@@ -1757,7 +1775,8 @@ function App() {
   }, pageTitles[page]), /*#__PURE__*/React.createElement("span", {
     className: "spacer"
   }), /*#__PURE__*/React.createElement("div", {
-    className: "chrome-actions"
+    className: "chrome-actions",
+    ref: chromeActionsRef
   }, snap.update?.status === "ready" && snap.update?.can_self_update && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn sm primary update-ready-btn",
@@ -1813,7 +1832,30 @@ function App() {
   }), "\u8D26\u53F7\u8BA1\u5212"))), /*#__PURE__*/React.createElement("div", {
     className: "page",
     id: "monitor-body"
-  }, page === "monitor" && /*#__PURE__*/React.createElement(window.Overview, {
+  }, snap.unclean_exit && /*#__PURE__*/React.createElement("div", {
+    className: "view-status-bar warn",
+    role: "status"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "alert",
+    size: 14
+  }), /*#__PURE__*/React.createElement("span", null, "\u4E0A\u6B21\u7A0B\u5E8F\u5F02\u5E38\u9000\u51FA\uFF0C\u53EF\u5BFC\u51FA\u8BCA\u65AD\u5305\u534F\u52A9\u6392\u67E5\u3002"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm",
+    onClick: openDiagnostics,
+    disabled: closing
+  }, "\u5BFC\u51FA\u8BCA\u65AD\u5305"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    onClick: async () => {
+      try {
+        await call("dismiss_unclean_exit");
+      } catch {}
+      setSnap(cur => cur ? {
+        ...cur,
+        unclean_exit: null
+      } : cur);
+    }
+  }, "\u5FFD\u7565")), page === "monitor" && /*#__PURE__*/React.createElement(window.Overview, {
     key: viewId,
     rooms: rooms,
     selectedId: selectedId,

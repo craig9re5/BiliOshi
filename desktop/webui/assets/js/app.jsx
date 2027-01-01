@@ -243,6 +243,25 @@ function App() {
   const [avatarVersion, setAvatarVersion] = useState(0);
   const [toasts, setToasts] = useState([]);
   const [batchResetSignal, setBatchResetSignal] = useState(0);
+  const chromeActionsRef = useRef(null);
+  const lastCaptionExcludeRef = useRef(-1);
+
+  useEffect(() => {
+    const el = chromeActionsRef.current;
+    if (!el) return undefined;
+    const sync = () => {
+      const width = Math.ceil(el.getBoundingClientRect().width);
+      const next = width > 0 ? width + 12 : 0;
+      if (next === lastCaptionExcludeRef.current) return;
+      lastCaptionExcludeRef.current = next;
+      call("set_caption_exclude", next).catch(() => {});
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const [scopeBusy, setScopeBusy] = useState(false);
   const [activityFilters, setActivityFilters] = useState({});
   const [growthSelection, setGrowthSelection] = useState({ day: null, room: null });
@@ -1294,7 +1313,7 @@ function App() {
           <span className="chrome-divider" aria-hidden="true" />
           <h1 className="chrome-title" tabIndex={-1} ref={titleRef}>{pageTitles[page]}</h1>
           <span className="spacer" />
-          <div className="chrome-actions">
+          <div className="chrome-actions" ref={chromeActionsRef}>
             {snap.update?.status === "ready" && snap.update?.can_self_update && (
               <button type="button" className="btn sm primary update-ready-btn" disabled={updateBusy || closing}
                 title={snap.update.waiting_reason || `重启以更新至 v${snap.update.ready_version}`}
@@ -1335,6 +1354,17 @@ function App() {
           </div>
         )}
         <div className="page" id="monitor-body">
+        {snap.unclean_exit && (
+          <div className="view-status-bar warn" role="status">
+            <Icon name="alert" size={14} />
+            <span>上次程序异常退出，可导出诊断包协助排查。</span>
+            <button type="button" className="btn sm" onClick={openDiagnostics} disabled={closing}>导出诊断包</button>
+            <button type="button" className="btn ghost sm" onClick={async () => {
+              try { await call("dismiss_unclean_exit"); } catch {}
+              setSnap((cur) => cur ? { ...cur, unclean_exit: null } : cur);
+            }}>忽略</button>
+          </div>
+        )}
         {/* Keyed by account: batch selections must never survive an account
             switch, or they would apply to the other account's follow list. */}
         {page === "monitor" && <window.Overview key={viewId} rooms={rooms} selectedId={selectedId} onSelect={select}

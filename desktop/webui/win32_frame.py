@@ -215,8 +215,9 @@ class _Win32FrameMixin:
         scale = max(0.5, float(self._current_dpi or 96) / 96.0)
         title_h = round(46 * scale)
         left_exclude = round(56 * scale)
+        extra_logical = max(0.0, float(getattr(self, "_caption_exclude_right_logical", 0) or 0))
         extra_right = max(0, int(getattr(self, "_caption_exclude_right_px", 0) or 0))
-        right_exclude = round(142 * scale) + extra_right
+        right_exclude = round((142 + extra_logical) * scale) + extra_right
         if rect.top <= y < rect.top + title_h and rect.left + left_exclude <= x < rect.right - right_exclude:
             return 2  # HTCAPTION
         return None

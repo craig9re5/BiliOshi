@@ -549,8 +549,11 @@ class DesktopMergeIntegrationTests(unittest.TestCase):
             acc_root = src_store.ensure_root("uid-999", 999)
             write_json(acc_root / "members.json", [{"name": "收藏主播", "room": 8080, "uid": 1080}])
             write_json(acc_root / "settings.json", {"do_coin": True, "coin_target": 2})
-            write_json(acc_root / "credentials.json", {"SESSDATA": "synthetic-bilicheckin", "bili_jct": "synthetic-jct"})
-            # Rewrite with bilicheckin envelope marker on non-Windows or plaintext compat check
+            (acc_root / "credentials.json").write_text(
+                json.dumps({"SESSDATA": "synthetic-bilicheckin", "bili_jct": "synthetic-jct"}),
+                encoding="utf-8",
+            )
+            # Rewrite with bilicheckin envelope marker on Windows DPAPI
             if os.name == "nt":
                 from bilioshi.secret_store import seal
 

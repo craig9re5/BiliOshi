@@ -979,7 +979,8 @@ class DailyCompletionRetirementTests(unittest.TestCase):
             _last_tray_color="#ffffff",
             _last_safety_blocked=False,
         )
-        WebHost._update_tray(tray_host, {"rows": [{**row, "live_status": 1}]})
+        with patch("desktop.webui.tray_bridge._tray_icon_image", return_value=object()):
+            WebHost._update_tray(tray_host, {"rows": [{**row, "live_status": 1}]})
         self.assertEqual(tray_host._tray.title, "ビリ推し · 1 个直播间今日已完成")
 
         # Enabling auto_like wakes the room back up because like is not done.

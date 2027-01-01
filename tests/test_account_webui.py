@@ -540,10 +540,11 @@ class AccountWebUiTests(unittest.TestCase):
             _last_tray_color="#ffffff",
             _last_safety_blocked=False,
         )
-        WebHost._update_tray(tray_host, {
-            **snap,
-            "rows": [{"live_status": 1, "active": True, "heartbeat_healthy": True}],
-        })
+        with patch("desktop.webui.tray_bridge._tray_icon_image", return_value=object()):
+            WebHost._update_tray(tray_host, {
+                **snap,
+                "rows": [{"live_status": 1, "active": True, "heartbeat_healthy": True}],
+            })
         self.assertEqual(tray_host._tray.title, "ビリ推し · 1 个直播间挂机中")
 
 

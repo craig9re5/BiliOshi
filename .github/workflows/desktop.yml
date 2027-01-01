@@ -45,7 +45,7 @@ jobs:
         with:
           name: BiliOshi-Windows
           path: dist/onefile/
-      - name: Package & publish signed GitHub Release
+      - name: Package & publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
@@ -55,14 +55,32 @@ jobs:
           New-Item -ItemType Directory -Path dist/release -Force | Out-Null
           Compress-Archive -Path 'dist/onefile/*' -DestinationPath 'dist/release/BiliOshi-Windows-x64.zip' -Force
           Copy-Item -LiteralPath 'dist/onefile/BiliOshi.exe','dist/onefile/build-info.json' -Destination dist/release
+          $isPre = $env:GITHUB_REF_NAME -match '-(alpha|beta|rc|pre)'
           $tagNotes = (git tag -l --format='%(contents)' $env:GITHUB_REF_NAME | Out-String).Trim()
-          python tools/release_update.py --manifest --exe dist/release/BiliOshi.exe --output dist/release/latest.json --repo $env:GITHUB_REPOSITORY --tag $env:GITHUB_REF_NAME --notes $tagNotes
-          if ($LASTEXITCODE -ne 0) { throw 'Signing latest.json manifest failed' }
-          gh release create $env:GITHUB_REF_NAME `
-            dist/release/BiliOshi.exe `
-            dist/release/BiliOshi-Windows-x64.zip `
-            dist/release/latest.json `
-            dist/release/build-info.json `
-            --title "BiliOshi $($env:GITHUB_REF_NAME)" `
-            --generate-notes
+          $assets = @(
+            'dist/release/BiliOshi.exe',
+            'dist/release/BiliOshi-Windows-x64.zip',
+            'dist/release/build-info.json'
+          )
+          if ($env:BILIOSHI_SIGNING_KEY) {
+            python tools/release_update.py --manifest --exe dist/release/BiliOshi.exe --output dist/release/latest.json --repo $env:GITHUB_REPOSITORY --tag $env:GITHUB_REF_NAME --notes $tagNotes
+            if ($LASTEXITCODE -ne 0) { throw 'Signing latest.json manifest failed' }
+            $assets += 'dist/release/latest.json'
+          } elseif ($isPre) {
+            Write-Warning 'BILIOSHI_SIGNING_KEY is not configured; publishing prerelease without signed latest.json.'
+          } else {
+            throw 'BILIOSHI_SIGNING_KEY secret is required for stable releases'
+          }
+          $releaseArgs = @('release', 'create', $env:GITHUB_REF_NAME) + $assets + @(
+            '--title', "BiliOshi $($env:GITHUB_REF_NAME)"
+          )
+          if ($isPre) {
+            $releaseArgs += '--prerelease'
+          }
+          if ($tagNotes) {
+            $releaseArgs += @('--notes', $tagNotes)
+          } else {
+            $releaseArgs += '--generate-notes'
+          }
+          & gh @releaseArgs
           if ($LASTEXITCODE -ne 0) { throw 'Creating GitHub Release failed' }

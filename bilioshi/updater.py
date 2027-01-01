@@ -178,20 +178,48 @@ def ed25519_verify(public_key, message, signature):
 # ---------- Version & Manifest Validation ----------
 
 
-def normalize_version(version):
+_PRERELEASE_RE = re.compile(r"^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$")
+
+
+def _split_version(version):
     if not isinstance(version, str):
         raise ValueError("版本号必须为字符串")
     cleaned = version.strip()
     if cleaned.startswith(("v", "V")):
         cleaned = cleaned[1:]
-    parts = cleaned.split(".")
+    if "-" in cleaned:
+        core_raw, pre_raw = cleaned.split("-", 1)
+    else:
+        core_raw, pre_raw = cleaned, ""
+    parts = core_raw.split(".")
     if not 2 <= len(parts) <= 6 or any(not part.isascii() or not part.isdigit() for part in parts):
         raise ValueError(f"无效版本号格式：{version!r}")
-    return ".".join(str(int(part)) for part in parts)
+    core = tuple(int(part) for part in parts)
+    if pre_raw:
+        if not _PRERELEASE_RE.match(pre_raw):
+            raise ValueError(f"无效预发布标识：{version!r}")
+        pre_parts = [
+            str(int(tok)) if tok.isascii() and tok.isdigit() else tok.lower()
+            for tok in pre_raw.split(".")
+        ]
+        pre = ".".join(pre_parts)
+    else:
+        pre = ""
+    return core, pre
+
+
+def normalize_version(version):
+    core, pre = _split_version(version)
+    base = ".".join(str(part) for part in core)
+    return f"{base}-{pre}" if pre else base
 
 
 def parse_version(version):
-    return tuple(int(part) for part in normalize_version(version).split("."))
+    core, pre = _split_version(version)
+    if not pre:
+        return (core, 1, ())
+    pre_key = tuple((0, int(p)) if p.isascii() and p.isdigit() else (1, p) for p in pre.split("."))
+    return (core, 0, pre_key)
 
 
 def is_newer_version(candidate, current=APP_VERSION):

@@ -2,7 +2,7 @@
 
 本文件记录 BiliOshi 的主要用户可见变更。版本号遵循 `bilioshi.runtime.APP_VERSION`。
 
-## Unreleased
+## 1.0.0-beta.1 (2027-01-01) — Pre-release
 
 ### 界面与交互
 - 移除首次配置引导弹窗与设置页「配置向导」入口，改由外部文档与视频承接新手上手（保留后端兼容接口）。

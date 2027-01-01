@@ -16,7 +16,9 @@ from bilioshi.updater import (
     ed25519_sign,
     ed25519_verify,
     fetch_manifest,
+    is_newer_version,
     load_updater_state,
+    normalize_version,
     updater_state_path,
     validate_manifest,
 )
@@ -54,6 +56,10 @@ class UpdaterContractTests(unittest.TestCase):
         self.assertEqual(ed25519_sign(rfc_seed, b"\x72").hex(), expected_sig)
         self.assertTrue(ed25519_verify(expected_pub, b"\x72", expected_sig))
         self.assertFalse(ed25519_verify(expected_pub, b"\x73", expected_sig))
+        self.assertEqual(normalize_version("v1.0.0-beta.1"), "1.0.0-beta.1")
+        self.assertTrue(is_newer_version("1.0.0-beta.2", "1.0.0-beta.1"))
+        self.assertTrue(is_newer_version("1.0.0", "1.0.0-beta.2"))
+        self.assertFalse(is_newer_version("1.0.0-beta.1", "1.0.0"))
 
         exe_bytes = b"MZ-synthetic-release-binary"
         exe_sha = hashlib.sha256(exe_bytes).hexdigest()

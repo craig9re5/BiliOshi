@@ -1,6 +1,6 @@
 {
   "name": "bilioshi",
-  "version": "2026.10.18.3",
+  "version": "1.0.0-beta.1",
   "description": "BiliOshi Windows desktop and shared Python CLI",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",

@@ -15,7 +15,7 @@ from .secret_store import is_envelope, seal, unseal, discard
 from .redaction import redact, register_secrets, forget_secrets
 
 EVENT_CONTEXT = ContextVar("activity_context", default=None)
-APP_VERSION = "2026.10.18.3"
+APP_VERSION = "1.0.0-beta.1"
 
 
 def disable_proxies():

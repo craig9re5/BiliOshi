@@ -84,6 +84,7 @@ class ConfigTests(unittest.TestCase):
         # 5. Anchor without fans medal
         self.assertEqual(format_task_mini_badge([], is_lighted=0, has_medal=False), "无勋章")
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows-only autostart test")
     def test_autostart_toggle(self):
         import base64
         from unittest.mock import patch

@@ -130,9 +130,9 @@ def main():
                 ui.refresh()
                 ui.refresh()
                 assert "挂机 0" in ui.summary.get() and "连接异常 1" in ui.summary.get()
-                assert "重连此直播间" in ui.footer.get()
+                assert "查看连接异常" in ui.footer.get()
                 assert ui.workbench.reconnect_button.cget("state") == "normal"
-                assert "长时间没有成功心跳" in ui.workbench.detail_warning.cget("text")
+                assert "长时间未收到成功心跳" in ui.workbench.detail_warning.cget("text")
                 connection_children = ui.workbench.connection_card.pack_slaves()
                 assert ui.workbench.detail_phase.master.master == ui.workbench.connection_card
                 assert connection_children.index(ui.workbench.detail_heartbeat) < connection_children.index(ui.workbench.detail_warning)
@@ -160,7 +160,7 @@ def main():
                 engine.safety = {"blocked": True, "kind": "review", "reason": "测试账号保护暂停"}
                 ui.refresh()
                 assert "测试账号保护暂停" in ui.footer.get()
-                assert "解除异常暂停" in ui.footer.get()
+                assert "查看原因与恢复" in ui.footer.get()
                 assert ui.safety_button.winfo_manager() == "pack"
                 assert ui.safety_button.cget("state") == "normal"
                 engine.safety = {"blocked": True, "kind": "network", "until": time.time() + 60,
@@ -190,10 +190,11 @@ def main():
                         submit.call_args.args[0]()
                     ui.refresh()
                     assert not ui.room_actions[2]["pending"]
-                    assert "RuntimeError" in ui.workbench.detail_warning.cget("text")
+                    assert "操作未成功" in ui.workbench.detail_warning.cget("text")
+                    assert "RuntimeError" not in ui.workbench.detail_warning.cget("text")
                     assert "synthetic-secret" not in ui.workbench.detail_warning.cget("text")
                     ui.refresh()
-                    assert "RuntimeError" in ui.workbench.detail_warning.cget("text")
+                    assert "操作未成功" in ui.workbench.detail_warning.cget("text")
                 ui.room_actions.clear()
                 ui.task_notice = ("", 0)
                 settings = SettingsDialog(ui.root, engine, ui.px, lambda: None)

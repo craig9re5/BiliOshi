@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -116,6 +117,7 @@ class UpdaterContractTests(unittest.TestCase):
             )
             self.assertFalse(downgrade["has_update"])
 
+    @unittest.skipUnless(os.name == "nt", "Windows-only executable replacement test")
     def test_updater_defers_while_room_is_live_and_silently_applies_once_offline(self):
         seed = bytes(range(1, 33))
         pub = ed25519_public_key(seed).hex()
